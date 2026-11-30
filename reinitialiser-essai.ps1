@@ -85,6 +85,24 @@ function Lire-Reponse([string]$Question) {
     return Read-Host $Question
 }
 
+function Aligner-ExceptionsProxy([string]$FichierEnv) {
+    # 2.0.3 (recette du 30/11, R9) : pour ${NO_PROXY} dans docker-compose.yml, docker compose préfère la valeur du
+    # terminal (sous Ubuntu, celle des réglages du proxy : « localhost,127.0.0.0/8,::1 ») à celle du .env. Le service
+    # argos perdait ainsi les exceptions de J-ed (db, redis, argos, ollama, web, 127.0.0.1). Elles sont mises en tête.
+    if (-not $FichierEnv -or -not (Test-Path -LiteralPath $FichierEnv)) { return }
+    $jed = ''
+    foreach ($l in [System.IO.File]::ReadAllLines($FichierEnv, [System.Text.Encoding]::UTF8)) {
+        if ($l -match '^\s*NO_PROXY\s*=(.*)$') { $jed = $Matches[1].Trim() }
+    }
+    if (-not $jed) { return }
+    $liste = New-Object System.Collections.Generic.List[string]
+    foreach ($e in (($jed + ',' + [Environment]::GetEnvironmentVariable('NO_PROXY')) -split ',')) {
+        $e = $e.Trim()
+        if ($e -and -not ($liste -contains $e)) { $liste.Add($e) }
+    }
+    [Environment]::SetEnvironmentVariable('NO_PROXY', ($liste -join ','))
+}
+
 function Docker-Sortie {
     # Exécute docker et renvoie la sortie standard (les avertissements de Docker sont ignorés).
     param([string[]]$Arguments)
@@ -112,6 +130,7 @@ if (-not (Test-Path -LiteralPath 'docker-compose.yml') -or -not (Test-Path -Lite
 }
 $Version = (Get-Content -LiteralPath 'VERSION' -Raw).Trim()
 
+Aligner-ExceptionsProxy ([System.IO.Path]::Combine($PSScriptRoot, '.env'))
 if (-not (Test-Path -LiteralPath '.env')) {
     Arreter 'fichier .env absent : l''installation d''essai n''a pas encore été configurée (guide d''installation, étape 4).'
 }

@@ -5,6 +5,7 @@
 echo "$(pwd) | $*" >> "$FAKE_DOCKER_LOG"
 # 2.0.3 (Linux) : proxy vu par la commande docker (variable du processus), pour chaque appel.
 echo "$* | ${HTTPS_PROXY:-}" >> "${FAKE_DOCKER_LOG%/*}/proxy.log"
+echo "$* | ${NO_PROXY:-}" >> "${FAKE_DOCKER_LOG%/*}/no_proxy.log"   # 2.0.3 (R9) : exceptions vues par docker compose
 IMAGES="${FAKE_DOCKER_LOG%/*}/images.txt"
 env_value() { sed -n "s/^$1=//p" .env 2>/dev/null | head -n 1; }
 if [ ! -f "$IMAGES" ]; then

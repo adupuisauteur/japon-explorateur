@@ -27,6 +27,8 @@ RUN useradd --create-home --uid 1000 argos \
 USER argos
 # Port interne au réseau Docker du projet : il n'est PAS publié sur le poste.
 EXPOSE 5000
+# 2.0.3 (recette du 30/11, R9) : jamais par un proxy. La question reste dans le conteneur ; sinon, derrière un proxy
+# dont les exceptions s'écrivent « 127.0.0.0/8 » (forme que Python ne comprend pas), elle partait vers le proxy (502).
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=4)"
+  CMD python -c "import urllib.request as u; u.build_opener(u.ProxyHandler({})).open('http://127.0.0.1:5000/health', timeout=4)"
 CMD ["python", "server.py"]

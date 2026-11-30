@@ -80,6 +80,9 @@ function Invoke-DockerJed {
         if ($script:SousLinux) { $absent = "docker n'est pas reconnu : Docker n'est pas installé." }
         return [pscustomobject]@{ Code = 127; Texte = $absent }
     }
+    if ($Dossier -and $Arguments.Count -and $Arguments[0] -eq 'compose') {
+        Set-ExceptionsProxyJed ([System.IO.Path]::Combine($Dossier, '.env'))
+    }
     if ($SurAttente -or $SurLigne) {
         # Depuis la fenêtre : processus à part, pour qu'elle reste active pendant une longue commande.
         $moteur = (Get-Command docker).Source
@@ -101,6 +104,25 @@ function Invoke-DockerJed {
         if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.Exception.Message } else { "$_" }
     })
     return [pscustomobject]@{ Code = $code; Texte = ($lignes -join "`n").Trim() }
+}
+
+function Set-ExceptionsProxyJed([string]$FichierEnv) {
+    # 2.0.3 (recette du 30/11, R9) : pour ${NO_PROXY} dans docker-compose.yml, docker compose préfère la valeur du
+    # terminal (sous Ubuntu, celle des réglages du proxy : « localhost,127.0.0.0/8,::1 ») à celle du .env. Le service
+    # argos perdait ainsi les exceptions de J-ed (db, redis, argos, ollama, web, 127.0.0.1). Elles sont mises en tête
+    # (même règle dans mettre-a-jour.ps1, installer-j-ed.ps1 et reinitialiser-essai.ps1).
+    if (-not $FichierEnv -or -not (Test-Path -LiteralPath $FichierEnv)) { return }
+    $jed = ''
+    foreach ($l in [System.IO.File]::ReadAllLines($FichierEnv, [System.Text.Encoding]::UTF8)) {
+        if ($l -match '^\s*NO_PROXY\s*=(.*)$') { $jed = $Matches[1].Trim() }
+    }
+    if (-not $jed) { return }
+    $liste = New-Object System.Collections.Generic.List[string]
+    foreach ($e in (($jed + ',' + [Environment]::GetEnvironmentVariable('NO_PROXY')) -split ',')) {
+        $e = $e.Trim()
+        if ($e -and -not ($liste -contains $e)) { $liste.Add($e) }
+    }
+    [Environment]::SetEnvironmentVariable('NO_PROXY', ($liste -join ','))
 }
 
 function Read-EnvJed([string]$Fichier) {

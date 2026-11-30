@@ -674,6 +674,39 @@ class MiseAJourLinuxTests(LinuxTestCase):
         return subprocess.run(args, capture_output=True, text=True, timeout=300,
                               env=self.env(FAKE_ACTUEL=str(self.install), FAKE_BUILD_ARGS=self.build_args, **env))
 
+    def test_jed_proxy_exceptions_win_over_the_terminal_ones(self):
+        # Recette du 30/11 (R9) : le terminal d'Ubuntu a NO_PROXY=localhost,127.0.0.0/8,::1 (réglages du proxy) ;
+        # docker compose prenait cette valeur pour ${NO_PROXY}, et Argos perdait les exceptions de J-ed.
+        exceptions = "localhost,127.0.0.1,db,redis,argos,ollama,web"
+        env = self.install / ".env"
+        env.write_text(env.read_text(encoding="utf-8") + f"HTTP_PROXY={PROXY}\nHTTPS_PROXY={PROXY}\nNO_PROXY={exceptions}\n",
+                       encoding="utf-8")
+        r = self.script(NO_PROXY="localhost,127.0.0.0/8,::1")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        lignes = (self.tmp / "no_proxy.log").read_text().splitlines()
+        attendu = f"{exceptions},127.0.0.0/8,::1"
+        self.assertIn(f"compose build | {attendu}", lignes)
+        self.assertIn(f"compose up -d | {attendu}", lignes)
+
+    def test_module_gives_jed_proxy_exceptions_to_compose(self):
+        # Le menu (Démarrer, Arrêter…) passe par Invoke-DockerJed : mêmes exceptions que les scripts (R9).
+        dossier = self.tmp / "inst-no-proxy"
+        dossier.mkdir()
+        (dossier / ".env").write_text("NO_PROXY=localhost,127.0.0.1,db,redis,argos,ollama,web\n", encoding="utf-8")
+        code = (f"Import-Module '{ROOT / 'assistant' / 'AssistantJed.psm1'}'; "
+                f"$r = Invoke-DockerJed -Dossier '{dossier}' -Arguments @('compose','ps'); "
+                "Write-Output ('VU=' + $env:NO_PROXY)")
+        r = subprocess.run([PWSH, "-NoProfile", "-NonInteractive", "-Command", code], capture_output=True, text=True,
+                           timeout=120, env=self.env(NO_PROXY="localhost,127.0.0.0/8,::1"))
+        self.assertIn("VU=localhost,127.0.0.1,db,redis,argos,ollama,web,127.0.0.0/8,::1", r.stdout, r.stdout + r.stderr)
+        self.assertIn("compose ps | localhost,127.0.0.1,db,redis,argos,ollama,web,127.0.0.0/8,::1",
+                      (self.tmp / "no_proxy.log").read_text().splitlines())
+
+    def test_argos_health_check_never_uses_a_proxy(self):
+        source = (ROOT / "docker" / "argos" / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("u.build_opener(u.ProxyHandler({})).open('http://127.0.0.1:5000/health'", source)
+        self.assertNotIn("urllib.request.urlopen('http://127.0.0.1:5000/health'", source)
+
     def test_update_script_refuses_root(self):
         r = self.script(JED_UID_ACTUEL="0")
         self.assertEqual(r.returncode, 1, r.stdout)

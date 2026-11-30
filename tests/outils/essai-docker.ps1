@@ -159,6 +159,23 @@ function New-DonneesEssai([string]$Ici) {
     return $n
 }
 
+function Test-SanteArgos([string]$Ici, [string]$Quand) {
+    # Docker juge-t-il le conteneur Argos en bonne santé ? (son contrôle interroge 127.0.0.1 dans le conteneur)
+    $id = ((Docker-Dans $Ici @('compose', 'ps', '-q', 'argos')).Texte -split "`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
+    if (-not $id) { Verifier $false "$Quand : conteneur Argos introuvable"; return }
+    $etat = ''
+    for ($i = 0; $i -lt 40; $i++) {
+        $etat = (Docker-Dans $Ici @('inspect', '--format', '{{.State.Health.Status}}', $id.Trim())).Texte.Trim()
+        if ($etat -eq 'healthy') { break }
+        Start-Sleep -Seconds 10
+    }
+    if ($etat -ne 'healthy') {
+        Write-Host (Docker-Dans $Ici @('inspect', '--format', '{{json .State.Health}}', $id.Trim())).Texte
+        Write-Host (Docker-Dans $Ici @('exec', $id.Trim(), 'sh', '-c', 'echo "NO_PROXY=$NO_PROXY"')).Texte
+    }
+    Verifier ($etat -eq 'healthy') "$Quand : Docker juge Argos en bonne santé (état : $etat)"
+}
+
 function Get-ArgumentsProxy {
     if ($Proxy) { return @('-Proxy', $Proxy) }
     return @()
@@ -215,6 +232,9 @@ if ($Proxy) {
     foreach ($nom in @('HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy', 'ALL_PROXY', 'all_proxy')) {
         [Environment]::SetEnvironmentVariable($nom, $null)
     }
+    # Comme la session Ubuntu de l'utilisateur (recette du 30/11, R9) : exceptions de GNOME dans le terminal.
+    [Environment]::SetEnvironmentVariable('NO_PROXY', 'localhost,127.0.0.0/8,::1')
+    [Environment]::SetEnvironmentVariable('no_proxy', $null)
     & curl -sS -m 20 -o /dev/null https://github.com/ 2>&1 | Out-Host
     Verifier ($LASTEXITCODE -ne 0) 'sans proxy, Internet est injoignable (comme un réseau qui impose son proxy)'
     & curl -sS -m 30 -o /dev/null -x $Proxy https://github.com/ 2>&1 | Out-Host
@@ -319,19 +339,25 @@ if ($Scenario -eq 'depuis-2.0.2') {
 }
 
 # --- E1 Installation ----------------------------------------------------------------------------------------
-Etape 'E1 Installation (installer-j-ed.ps1, sans Argos)'
+# Derrière le proxy, avec Argos (R9 : son contrôle de santé partait vers le proxy) ; sinon sans Argos (plus court).
+$AvecArgos = [bool]$Proxy
+$OptionArgos = @('-SansArgos')
+if ($AvecArgos) { $OptionArgos = @() }
+if ($AvecArgos) { Etape 'E1 Installation (installer-j-ed.ps1, avec Argos)' } else { Etape 'E1 Installation (installer-j-ed.ps1, sans Argos)' }
 $A = [System.IO.Path]::Combine($Dossier, "jed-essai-ci-$Version")
 $SauvA = [System.IO.Path]::Combine($Dossier, 'sauvegardes-jed-essai-ci')
 New-Item -ItemType Directory -Force -Path $SauvA | Out-Null
 & chmod o+rwx $SauvA   # comme le conseille le guide : le conteneur (utilisateur 1000) y copie ses sauvegardes
 $script:Installations.Add($A)
-$code = Lancer ([System.IO.Path]::Combine($Racine, 'installer-j-ed.ps1')) @('-Archive', $Normale, '-Destination', $A,
-    '-Nom', 'jed-essai-ci', '-Port', "$Port", '-DossierSauvegardes', $SauvA, '-SansArgos' + (Get-ArgumentsProxy))
+$argumentsE1 = @('-Archive', $Normale, '-Destination', $A, '-Nom', 'jed-essai-ci', '-Port', "$Port",
+    '-DossierSauvegardes', $SauvA) + $OptionArgos + (Get-ArgumentsProxy)
+$code = Lancer ([System.IO.Path]::Combine($Racine, 'installer-j-ed.ps1')) $argumentsE1
 Verifier ($code -eq 0) "installation réussie (code $code, attendu 0)"
 if ($code -ne 0) { Terminer }
 Verifier (Test-Sante $A) 'la page de santé répond'
 Test-Protections $A 'après l''installation'
 Test-ProxyEnv $A 'après l''installation'
+if ($AvecArgos) { Test-SanteArgos $A 'après l''installation' }
 
 # --- E2 Compte et jeu d'essai --------------------------------------------------------------------------------
 Etape 'E2 Compte administrateur fictif et jeu d''essai'
@@ -372,6 +398,7 @@ Verifier (Test-Sante $B) 'la nouvelle version répond'
 Verifier ((Get-NombreNotices $B) -eq $Notices) "mêmes notices après la mise à jour ($Notices)"
 Test-Protections $B 'après la mise à jour'
 Test-ProxyEnv $B 'après la mise à jour'
+if ($AvecArgos) { Test-SanteArgos $B 'après la mise à jour' }
 
 # --- E8 Restauration dans une nouvelle installation ------------------------------------------------------------
 Etape 'E8 Restauration de la sauvegarde dans une nouvelle installation'

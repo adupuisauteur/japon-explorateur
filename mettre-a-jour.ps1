@@ -97,6 +97,24 @@ $TexteDockerLinux = 'Docker ne répond pas. Vérifiez qu''il est démarré (« s
 # authorize: DeadlineExceeded » (essai du 26/11/2026 sur Ubuntu 26.04). Docker Desktop (Windows) s'en charge seul :
 # rien ne change sous Windows. Le proxy n'est donné qu'à ce script et aux commandes qu'il lance ; un proxy déjà
 # réglé dans le terminal est gardé tel quel.
+function Aligner-ExceptionsProxy([string]$FichierEnv) {
+    # 2.0.3 (recette du 30/11, R9) : pour ${NO_PROXY} dans docker-compose.yml, docker compose préfère la valeur du
+    # terminal (sous Ubuntu, celle des réglages du proxy : « localhost,127.0.0.0/8,::1 ») à celle du .env. Le service
+    # argos perdait ainsi les exceptions de J-ed (db, redis, argos, ollama, web, 127.0.0.1). Elles sont mises en tête.
+    if (-not $FichierEnv -or -not (Test-Path -LiteralPath $FichierEnv)) { return }
+    $jed = ''
+    foreach ($l in [System.IO.File]::ReadAllLines($FichierEnv, [System.Text.Encoding]::UTF8)) {
+        if ($l -match '^\s*NO_PROXY\s*=(.*)$') { $jed = $Matches[1].Trim() }
+    }
+    if (-not $jed) { return }
+    $liste = New-Object System.Collections.Generic.List[string]
+    foreach ($e in (($jed + ',' + [Environment]::GetEnvironmentVariable('NO_PROXY')) -split ',')) {
+        $e = $e.Trim()
+        if ($e -and -not ($liste -contains $e)) { $liste.Add($e) }
+    }
+    [Environment]::SetEnvironmentVariable('NO_PROXY', ($liste -join ','))
+}
+
 function Donner-Proxy-A-Docker([string]$Adresse) {
     if (-not $SousLinux -or -not $Adresse) { return }
     foreach ($nom in @('HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy')) {
@@ -595,6 +613,7 @@ Etape '4/7 Reprise du fichier .env'
 $EnvNouveau = [System.IO.Path]::Combine($Destination, '.env')
 Copy-Item -LiteralPath $EnvActuel -Destination $EnvNouveau
 Proteger-Fichier $EnvNouveau
+Aligner-ExceptionsProxy $EnvNouveau
 if ($PSBoundParameters.ContainsKey('DossierSauvegardes') -and -not (Lire-Env $EnvNouveau 'DOSSIER_SAUVEGARDES')) {
     $ouVisible = 'visible dans Windows'
     if ($SousLinux) { $ouVisible = 'visible sur l''ordinateur' }   # 2.0.3
