@@ -48,8 +48,10 @@ $manquants = @(foreach ($f in @('.env.example', 'VERSION', 'docker/Dockerfile', 
     if (-not (Test-Path -LiteralPath ([System.IO.Path]::Combine($Source, $f)) -PathType Leaf)) { $f }
 })
 if ($manquants.Count -gt 0) {
-    throw ("Dossier source incomplet ($Source) : il manque $($manquants -join ', '). " +
+    # Message simple, sans la mise en forme des erreurs de PowerShell (qui coupe les lignes selon la largeur).
+    [Console]::Error.WriteLine("ARRÊT : dossier source incomplet ($Source) : il manque $($manquants -join ', '). " +
         "Décompressez de nouveau l'archive d'origine (les fichiers cachés, dont le nom commence par un point, doivent être gardés).")
+    exit 1
 }
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Version attendue sous la forme 2.0.3 (reçu : $Version)." }
 if (-not $Sortie) { $Sortie = [System.IO.Path]::Combine([Environment]::GetFolderPath('UserProfile'), 'J-ed', 'archives-essai') }

@@ -50,7 +50,8 @@ class LinuxTestCase(SimpleTestCase):
 
     def env(self, **extra):
         env = {k: v for k, v in os.environ.items()
-               if k.lower() not in ("http_proxy", "https_proxy", "all_proxy", "no_proxy", "xdg_data_home")}
+               if k.lower() not in ("http_proxy", "https_proxy", "all_proxy", "no_proxy", "xdg_data_home",
+                                    "xdg_config_home")}
         env.update(HOME=str(self.home), TMPDIR=str(self.tmp), FAKE_DOCKER_LOG=str(self.log), FAKE_ACTUEL=str(self.tmp),
                    JED_UID_ACTUEL="1000", JED_UID_CONTENEUR=str(os.getuid()),
                    PATH=os.pathsep.join([str(self.outils), str(FAKE_DOCKER_DIR), os.environ.get("PATH", "")]))

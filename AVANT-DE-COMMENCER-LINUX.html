@@ -180,8 +180,11 @@ Docker a téléchargé une petite image (à travers le proxy s'il y en a un), l'
 
 <h2 id="powershell">7. PowerShell 7</h2>
 <p>L'assistant J-ed et ses scripts sont écrits en <strong>PowerShell</strong>, le même programme sous Windows et sous
-Linux (une seule logique à entretenir). Pour Ubuntu 26.04, on prend le paquet de PowerShell 7.6 (version à support
-long) sur la page des versions de PowerShell sur GitHub.</p>
+Linux (une seule logique à entretenir). PowerShell n'est donc pas réservé à Windows : c'est un logiciel libre et
+gratuit de Microsoft (licence MIT), qui s'installe sous Ubuntu comme n'importe quel programme. Il sert seulement à
+faire tourner l'assistant : <strong>vous ne taperez aucune commande PowerShell</strong>, et rien de Windows n'est
+installé. Pour Ubuntu 26.04, on prend le paquet de PowerShell 7.6 (version à support long) sur la page des versions de
+PowerShell sur GitHub.</p>
 <span class="commande">curl -fL -x http://NOM-DU-PROXY:PORT -o ~/powershell_7.6.10-1.deb_amd64.deb https://github.com/PowerShell/PowerShell/releases/download/v7.6.10/powershell_7.6.10-1.deb_amd64.deb</span>
 <p class="attendu">Attendu : une barre de progression jusqu'à 100 % (environ 54 Mo). (Sans proxy : sans
 <code>-x http://NOM-DU-PROXY:PORT</code>.)</p>

@@ -2,7 +2,7 @@
 
 Textes fictifs. DeepL simulé (réponses programmées), Argos en mode simulé : aucun envoi réel.
 """
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 
 from django.utils import timezone
@@ -41,7 +41,13 @@ class UsageTests(ProjectTestCase):
             TranslationJobItem.objects.create(job=job, position=i, segment=version.segment, status="done",
                                               version=version, ai_task=task, chars=chars)
         if months_ago:
-            TranslationJob.objects.filter(pk=job.pk).update(created_at=timezone.now() - timedelta(days=40 * months_ago))
+            # Le 15 du mois voulu, à midi : « maintenant moins 40 jours » tombait deux mois plus tôt les dix premiers
+            # jours d'un mois (constat des tests GitHub du 01/12/2026).
+            jour = timezone.localdate().replace(day=1)
+            for _ in range(months_ago):
+                jour = (jour - timedelta(days=1)).replace(day=1)
+            moment = timezone.make_aware(datetime.combine(jour.replace(day=15), time(12, 0)))
+            TranslationJob.objects.filter(pk=job.pk).update(created_at=moment)
         return job
 
     def test_monthly_totals_per_engine_equal_the_sum_of_tasks_ai_included(self):
