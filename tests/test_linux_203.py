@@ -579,7 +579,29 @@ class MiseAJourLinuxTests(LinuxTestCase):
         return self.menu("1", *avant_archive, "2", str(archive), *apres_archive, "", "0", **env)
 
     def nouveau(self):
-        return self.tmp / "japon-explorateur-2.0.3"
+        # 2.0.3 (R13) : « nom-version », comme à l'installation, et non le nom de l'archive.
+        return self.tmp / "jed-essai-2.0.3"
+
+    def test_r13_new_folder_is_name_version_never_one_already_taken(self):
+        # Recette du 01/12 : sous Linux, toutes les installations sont dans ~/J-ed ; une seconde installation mise à
+        # jour avec la même archive demandait le même dossier et s'arrêtait.
+        (self.tmp / "jed-essai-2.0.3").mkdir()
+        (self.tmp / "japon-explorateur-2.0.3").mkdir()   # dossier au nom de l'archive, déjà pris : sans importance
+        r = self.mise_a_jour("", "", "o")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        attendu = self.tmp / "jed-essai-2.0.3-2"
+        self.assertIn(f"La nouvelle version sera dans : {attendu}", self.sortie)
+        self.assertIn(f"Nouvelle version dans : {attendu}", self.sortie)
+        self.assertIn("OK — Mise à jour réussie", self.sortie)
+        self.assertEqual(list((self.tmp / "jed-essai-2.0.3").iterdir()), [], "dossier déjà pris : pas touché")
+
+    def test_r13_destination_skips_the_current_folder_on_reinstall(self):
+        commande = (f"Import-Module '{MODULE}'; $i = [pscustomobject]@{{ Nom = 'jed-essai'; "
+                    f"Dossier = '{self.tmp / 'jed-essai-2.0.3'}' }}; Get-DestinationMiseAJourJed -Installation $i -Version '2.0.3'")
+        r = subprocess.run([PWSH, "-NoProfile", "-NonInteractive", "-Command", commande],
+                           capture_output=True, text=True, timeout=120, env=self.env())
+        self.assertEqual(r.stdout.strip(), str(self.tmp / "jed-essai-2.0.3-2"), r.stderr)
+        self.assertFalse((self.tmp / "jed-essai-2.0.3-2").exists(), "rien n'est créé")
 
     def test_update_through_the_menu(self):
         # sauvegardes : proposé ; Docker joint Internet : oui ; confirmation de la nouvelle version : o

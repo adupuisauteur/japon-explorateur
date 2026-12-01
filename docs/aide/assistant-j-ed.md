@@ -141,6 +141,8 @@ bash ~/J-ed/jed-2.0.3/j-ed.sh
 - Les installations sont rangées dans `~/J-ed` (par exemple `~/J-ed/jed-2.0.3`), leurs sauvegardes à côté (par
   exemple `~/J-ed/sauvegardes-jed`).
 - **Mettre à jour** : la question avant l'arrêt de l'ancienne version se répond par **o** (oui).
+- **Mettre à jour une installation** : la nouvelle version va dans un nouveau dossier nommé d'après l'installation et
+  la version (par exemple `~/J-ed/jed-2.0.4`, avec `-2` si ce nom est déjà pris) ; l'ancien dossier est gardé.
 - **Mot de passe oublié** : le mot de passe ne s'affiche pas pendant la saisie ; s'il est trop court (moins de
   10 caractères), l'assistant le dit tout de suite et le redemande.
 - **Créer les raccourcis** : deux raccourcis (« J-ed - » suivi du nom de l'installation, qui ouvre J-ed dans le

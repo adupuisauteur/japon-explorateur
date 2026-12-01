@@ -772,7 +772,10 @@ function Update-InstallationJed {
         Wait-Entree
         return
     }
-    $arguments = New-ArgumentsMiseAJourJed -Script $scriptMaj -Archive $a.Archive -Actuel $i.Dossier -DossierSauvegardes $sauvegardes -Empreinte $a.Empreinte
+    # 2.0.3 (recette du 01/12, R13) : nouveau dossier « nom-version » (comme à l'installation), jamais déjà pris.
+    $destination = Get-DestinationMiseAJourJed -Installation $i -Version $a.Version
+    $arguments = New-ArgumentsMiseAJourJed -Script $scriptMaj -Archive $a.Archive -Actuel $i.Dossier -DossierSauvegardes $sauvegardes -Empreinte $a.Empreinte -Autres @('-Destination', $destination)
+    Write-Host "  La nouvelle version sera dans : $destination"
     Write-Titre "Mettre à jour « $($i.Nom) » vers la version $($a.Version) (la construction prend plusieurs minutes)"
     $question = {
         param($q)

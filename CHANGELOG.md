@@ -62,6 +62,10 @@ même module (`assistant/AssistantJed.psm1`). Aucun changement des données ; Wi
 - Guide « Avant de commencer (Linux) » : ouvrir l'assistant par un clic droit sur `j-ed.sh` → « Exécuter comme un
   programme » ; commandes à copier sans accent (`xdg-user-dir DOWNLOAD` au lieu de « Téléchargements »).
 - Outil de recette `archives-essai.ps1` : refuse un dossier source incomplet (par exemple sans `.env.example`).
+- **Mise à jour par le menu Linux** (1er décembre) : la nouvelle version va dans un dossier « nom-version »
+  (`~/J-ed/jed-essai-2.0.4`), comme à l'installation, et non plus au nom de l'archive. Deux installations mises à jour
+  avec la même archive ne demandent donc plus le même dossier (la seconde s'arrêtait : « le dossier de destination
+  existe déjà »). Si le nom est pris, l'assistant ajoute `-2`, `-3`…
 
 ## 2.0.2 — 24 novembre 2026
 

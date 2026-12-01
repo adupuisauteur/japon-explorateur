@@ -573,6 +573,25 @@ function Get-EmplacementParDefautJed {
     return Join-CheminJed $parent $feuille
 }
 
+function Get-DestinationMiseAJourJed {
+    <# 2.0.3 (recette du 01/12, R13) : dossier de la nouvelle version pour le menu Linux, « nom-version » à côté du
+       dossier actuel, comme à l'installation (décision D5), au lieu du nom de l'archive. Sous Linux, toutes les
+       installations sont dans ~/J-ed : deux installations mises à jour avec la même archive demandaient le même
+       dossier, et la seconde s'arrêtait (« le dossier de destination existe déjà »). Si le nom est pris (ou si c'est
+       le dossier actuel, pour une réinstallation de la même version) : « -2 », « -3 »… Rien n'est créé ici. #>
+    param($Installation, [string]$Version)
+    $parent = Split-Path -Parent $Installation.Dossier
+    $base = "$($Installation.Nom)-$Version"
+    $actuel = $Installation.Dossier.TrimEnd('\', '/')
+    $d = Join-CheminJed $parent $base
+    $n = 2
+    while ((Test-Path -LiteralPath $d) -or $d.TrimEnd('\', '/') -eq $actuel) {
+        $d = Join-CheminJed $parent "$base-$n"
+        $n++
+    }
+    return $d
+}
+
 # --- Archive et empreinte ------------------------------------------------------------------------------
 
 function Find-FichierEmpreinteJed([string]$Archive) {

@@ -104,7 +104,7 @@ Les tests `tests/test_contrat_scripts.py` vérifient que les scripts et ce docum
 | `-Archive` | archive `.zip` de la nouvelle version (obligatoire) |
 | `-Empreinte` | fichier `.sha256` de l'archive, s'il n'est pas à côté d'elle (facultatif, depuis 2.0.2) |
 | `-Actuel` | dossier de l'installation actuelle (obligatoire) |
-| `-Destination` | dossier de la nouvelle version (facultatif) |
+| `-Destination` | dossier de la nouvelle version (facultatif ; sinon le nom de l'archive, à côté du dossier actuel). Le menu Linux le donne toujours depuis la 2.0.3 (recette du 01/12, R13) : `<nom>-<version>` à côté du dossier actuel, avec `-2`, `-3`… si ce nom est pris ; la fenêtre Windows ne le donne pas |
 | `-DossierSauvegardes` | dossier des sauvegardes et du journal (facultatif) |
 | `-Oui` | pas de question avant l'arrêt de l'ancienne version |
 | `-DelaiControle` | secondes laissées au contrôle final (300 par défaut) |
