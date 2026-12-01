@@ -676,6 +676,21 @@ class MiseAJourLinuxTests(LinuxTestCase):
         self.assertIn("http://localhost:8001/", sortie)
         self.assertNotIn("http://localhost:8002/", sortie)
 
+    def test_r22_answer_that_is_not_a_number_is_asked_again(self):
+        # Recette du 01/12 : l'archive glissée à la question du numéro ramenait à l'accueil sans rien dire.
+        nouvelle = self.make_install("jed-essai-2.0.3", "jed-essai", port=8001, version="2.0.3", sauvegardes=str(self.sauv))
+        autre = self.make_install("autre-2.0.3", "autre", port=8002, version="2.0.3")
+        self.liste.write_text(f"{self.install}\n{nouvelle}\n{autre}\n", encoding="utf-8")
+        en_marche = json.dumps([
+            {"Name": "jed-essai", "Status": "running(8)", "ConfigFiles": str(nouvelle / "docker-compose.yml")},
+            {"Name": "autre", "Status": "running(7)", "ConfigFiles": str(autre / "docker-compose.yml")}])
+        r = self.menu("5", f"'{self.tmp / 'japon-explorateur-2.0.3-rc7.zip'}' ", "9", "1", "", "0",
+                      fake_compose_ls=en_marche)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.sortie.count("Réponse non comprise : tapez un numéro de la liste ci-dessus (0 : retour)."), 2)
+        self.assertEqual(self.sortie.count("Numéro de l'installation à ouvrir (0 : retour)"), 3)
+        self.assertIn("http://localhost:8002/", self.sortie)
+
     def test_r13_destination_skips_the_current_folder_on_reinstall(self):
         commande = (f"Import-Module '{MODULE}'; $i = [pscustomobject]@{{ Nom = 'jed-essai'; "
                     f"Dossier = '{self.tmp / 'jed-essai-2.0.3'}' }}; Get-DestinationMiseAJourJed -Installation $i -Version '2.0.3'")

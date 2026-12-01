@@ -197,7 +197,13 @@ function Select-Installation([string]$Pour, [switch]$Facultatif) {
     while ($true) {
         $r = Read-Ligne "Numéro de l'installation $Pour (0 : retour)" $parDefaut
         $num = 0
-        if (-not [int]::TryParse($r, [ref]$num) -or $num -lt 1 -or $num -gt $script:Installations.Count) { return $null }
+        # 2.0.3 (recette du 01/12, R22) : une réponse qui n'est pas un numéro de la liste (par exemple une archive
+        # glissée trop tôt) est signalée et la question reposée ; seuls « 0 » et Entrée seule reviennent en arrière.
+        if (-not $r -or $r.Trim() -eq '0') { return $null }
+        if (-not [int]::TryParse($r.Trim(), [ref]$num) -or $num -lt 1 -or $num -gt $script:Installations.Count) {
+            Write-Host 'Réponse non comprise : tapez un numéro de la liste ci-dessus (0 : retour).' -ForegroundColor Yellow
+            continue
+        }
         $i = $script:Installations[$num - 1]
         if (-not $i.Valide) { Write-Host "Ce dossier n'est pas une installation utilisable : $($i.Probleme)" -ForegroundColor Yellow; return $null }
         if ($i.Ancien) {

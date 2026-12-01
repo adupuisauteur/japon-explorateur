@@ -81,6 +81,8 @@ même module (`assistant/AssistantJed.psm1`). Aucun changement des données ; Wi
 - **Menu Linux ouvert depuis une installation** (1er décembre, idée de l'utilisateur) : quand le `j-ed.sh` lancé est
   celui d'une installation (par exemple par le raccourci « Assistant J-ed »), cette installation est marquée « celle de
   cet assistant » et proposée à chaque choix : Entrée la choisit, un autre numéro en choisit une autre.
+  Une réponse qui n'est pas un numéro de la liste (une archive glissée trop tôt, par exemple) est signalée et la
+  question reposée, au lieu de revenir à l'accueil sans rien dire.
 
 ## 2.0.2 — 24 novembre 2026
 
