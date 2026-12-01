@@ -643,7 +643,7 @@ class MiseAJourLinuxTests(LinuxTestCase):
             {"Name": "autre", "Status": "running(7)", "ConfigFiles": str(autre / "docker-compose.yml")}])
         r = self.menu("10", "3", "2", "", "3", "0", "0", "0", fake_compose_ls=en_marche)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("Choisissez un autre numéro (0 : retour).", self.sortie)
+        self.assertIn("Choisissez un autre numéro (0 : le fichier vient d'ailleurs).", self.sortie)   # R24
         self.assertIn(f"Fichier de sauvegarde (.tar ; 0 : retour)", self.sortie)
         self.assertEqual(self.sortie.count("Fichier de sauvegarde (.tar ; 0 : retour)"), 1, "demandé une fois, après le bon numéro")
         # R17 (demande de l'utilisateur) : les installations proposées sont rappelées juste au-dessus de la question,
@@ -675,6 +675,31 @@ class MiseAJourLinuxTests(LinuxTestCase):
         self.assertIn("Numéro de l'installation à ouvrir (0 : retour) [3] :", sortie)
         self.assertIn("http://localhost:8001/", sortie)
         self.assertNotIn("http://localhost:8002/", sortie)
+
+    def test_r24_restore_says_what_the_first_question_asks(self):
+        # Remarque de l'utilisateur (01/12, L12) : « 0 : retour » et l'installation de l'assistant proposée par défaut
+        # prêtaient à confusion à la première question de « Restaurer ».
+        nouvelle = self.make_install("jed-essai-2.0.3", "jed-essai", port=8001, version="2.0.3", sauvegardes=str(self.sauv))
+        autre = self.make_install("autre-2.0.3", "autre", port=8002, version="2.0.3")
+        self.liste.write_text(f"{self.install}\n{nouvelle}\n{autre}\n", encoding="utf-8")
+        (nouvelle / "assistant").mkdir()
+        for f in ("menu-j-ed.ps1", "AssistantJed.psm1"):
+            shutil.copy(ROOT / "assistant" / f, nouvelle / "assistant" / f)
+        en_marche = json.dumps([
+            {"Name": "jed-essai", "Status": "running(8)", "ConfigFiles": str(nouvelle / "docker-compose.yml")},
+            {"Name": "autre", "Status": "running(7)", "ConfigFiles": str(autre / "docker-compose.yml")}])
+        r = subprocess.run([PWSH, "-NoProfile", "-File", str(nouvelle / "assistant" / "menu-j-ed.ps1")],
+                           capture_output=True, text=True, timeout=300,
+                           env=self.env(FAKE_ACTUEL=str(nouvelle), FAKE_COMPOSE_LS=en_marche),
+                           input="10\n3\n0\n0\n0\n0\n")
+        sortie = r.stdout
+        self.assertEqual(r.returncode, 0, sortie + r.stderr)
+        self.assertIn("D'abord, où est la sauvegarde ?", sortie)
+        self.assertIn("ou 0 si le fichier vient d'ailleurs (autre ordinateur, clé USB…).", sortie)
+        self.assertIn("← celle de cet assistant", sortie)
+        self.assertIn("Numéro de l'installation dont vient la sauvegarde (0 : le fichier vient d'ailleurs) :", sortie)
+        self.assertNotIn("(0 : le fichier vient d'ailleurs) [", sortie, "aucune installation proposée par défaut")
+        self.assertIn("Fichier de sauvegarde (.tar ; 0 : retour)", sortie, "0 mène bien à la question du fichier")
 
     def test_r22_answer_that_is_not_a_number_is_asked_again(self):
         # Recette du 01/12 : l'archive glissée à la question du numéro ramenait à l'accueil sans rien dire.

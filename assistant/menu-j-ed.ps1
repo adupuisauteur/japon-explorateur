@@ -164,9 +164,11 @@ function Show-Installations {
     }
 }
 
-function Select-Installation([string]$Pour, [switch]$Facultatif) {
+function Select-Installation([string]$Pour, [switch]$Facultatif, [string]$SensDeZero = 'retour') {
     <# Installation choisie (valide), ou $null. Une seule installation : elle est prise d'office.
-       -Facultatif (« Ça ne marche pas ») : aucune installation n'est pas une erreur. #>
+       -Facultatif (« Ça ne marche pas », « Restaurer ») : aucune installation n'est pas une erreur.
+       2.0.3 (recette du 01/12, R24) : -SensDeZero dit ce que veut dire 0 (« retour » par défaut) ; une question
+       facultative ne propose aucune installation par défaut (Entrée ne choisit rien par mégarde). #>
     $valides = @($script:Installations | Where-Object { $_.Valide -and -not $_.Ancien })
     if ($valides.Count -eq 0) {
         if ($Facultatif) { return $null }
@@ -190,18 +192,21 @@ function Select-Installation([string]$Pour, [switch]$Facultatif) {
         $x = $script:Installations[$n]
         if (-not $x.Valide -or $x.Ancien) { continue }
         $marque = ''
-        if ((Get-CleCheminJed $x.Dossier) -eq $cleIci) { $parDefaut = "$($n + 1)"; $marque = '   ← celle de cet assistant' }
+        if ((Get-CleCheminJed $x.Dossier) -eq $cleIci) {
+            $marque = '   ← celle de cet assistant'
+            if (-not $Facultatif) { $parDefaut = "$($n + 1)" }
+        }
         Write-Host ("  [{0}] {1,-24} {2,-10} port {3,-6} {4}{5}" -f ($n + 1), $x.Nom, $x.Version, $x.Port, $x.Etat, $marque)
         Write-Host "      $($x.Dossier)" -ForegroundColor DarkGray
     }
     while ($true) {
-        $r = Read-Ligne "Numéro de l'installation $Pour (0 : retour)" $parDefaut
+        $r = Read-Ligne "Numéro de l'installation $Pour (0 : $SensDeZero)" $parDefaut
         $num = 0
         # 2.0.3 (recette du 01/12, R22) : une réponse qui n'est pas un numéro de la liste (par exemple une archive
         # glissée trop tôt) est signalée et la question reposée ; seuls « 0 » et Entrée seule reviennent en arrière.
         if (-not $r -or $r.Trim() -eq '0') { return $null }
         if (-not [int]::TryParse($r.Trim(), [ref]$num) -or $num -lt 1 -or $num -gt $script:Installations.Count) {
-            Write-Host 'Réponse non comprise : tapez un numéro de la liste ci-dessus (0 : retour).' -ForegroundColor Yellow
+            Write-Host "Réponse non comprise : tapez un numéro de la liste ci-dessus (0 : $SensDeZero)." -ForegroundColor Yellow
             continue
         }
         $i = $script:Installations[$num - 1]
@@ -215,7 +220,7 @@ function Select-Installation([string]$Pour, [switch]$Facultatif) {
             Write-Host 'Les deux dossiers utilisent les mêmes données : agir sur l''ancien dossier remplacerait la version en service.' -ForegroundColor Yellow
             Write-Host 'Choisissez plutôt l''autre numéro de la liste.' -ForegroundColor Yellow
             if (-not (Read-OuiNon 'Continuer quand même avec l''ancien dossier ?' $false)) {
-                Write-Host 'Choisissez un autre numéro (0 : retour).'
+                Write-Host "Choisissez un autre numéro (0 : $SensDeZero)."
                 continue
             }
         }
@@ -376,7 +381,10 @@ function Restore-Sauvegarde {
     <# Comme la fenêtre : sauvegarde à restaurer, puis « dans une nouvelle installation » (conseillé) ou « dans
        l'installation choisie » (sa base est remplacée, sauvegarde de sécurité avant ; il faut taper RESTAURER). #>
     Write-Titre 'Restaurer une sauvegarde'
-    $choisie = Select-Installation 'dont vient la sauvegarde (son dossier des sauvegardes est proposé)' -Facultatif
+    # 2.0.3 (recette du 01/12, R24, remarque de l'utilisateur) : dire d'abord ce que demande cette question.
+    Write-Host 'D''abord, où est la sauvegarde ? Choisissez l''installation dont elle vient (son dossier des sauvegardes'
+    Write-Host 'sera proposé), ou 0 si le fichier vient d''ailleurs (autre ordinateur, clé USB…).'
+    $choisie = Select-Installation 'dont vient la sauvegarde' -Facultatif -SensDeZero 'le fichier vient d''ailleurs'
     $proposee = ''
     if ($choisie -and $choisie.DossierSauvegardes -and (Test-Path -LiteralPath $choisie.DossierSauvegardes)) {
         $derniere = Get-ChildItem -LiteralPath $choisie.DossierSauvegardes -Filter '*.tar' -File -ErrorAction SilentlyContinue |
@@ -555,7 +563,7 @@ function New-Raccourcis($Installation) {
 
 function New-CompteRendu {
     <# « Ça ne marche pas » : compte rendu sans aucun secret (le module le contrôle), sur le Bureau. #>
-    $i = Select-Installation 'qui pose problème' -Facultatif
+    $i = Select-Installation 'qui pose problème' -Facultatif -SensDeZero 'aucune en particulier'
     Write-Titre 'Ça ne marche pas : compte rendu'
     Write-Host 'Préparation du compte rendu (une minute environ)…'
     try {

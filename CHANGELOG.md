@@ -84,6 +84,9 @@ même module (`assistant/AssistantJed.psm1`). Aucun changement des données ; Wi
   cet assistant » et proposée à chaque choix : Entrée la choisit, un autre numéro en choisit une autre.
   Une réponse qui n'est pas un numéro de la liste (une archive glissée trop tôt, par exemple) est signalée et la
   question reposée, au lieu de revenir à l'accueil sans rien dire.
+- **Menu Linux, « Restaurer une sauvegarde »** (remarque de l'utilisateur) : la première question est expliquée
+  (« D'abord, où est la sauvegarde ? ») et 0 y veut dire « le fichier vient d'ailleurs » (autre ordinateur, clé USB),
+  sans installation proposée par défaut ; de même, dans « Ça ne marche pas », 0 veut dire « aucune en particulier ».
 
 ## 2.0.2 — 24 novembre 2026
 
