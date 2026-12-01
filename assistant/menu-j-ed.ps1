@@ -172,6 +172,15 @@ function Select-Installation([string]$Pour, [switch]$Facultatif) {
     }
     # 2.0.3 (recette du 01/12, R16) : après un « non » à l'avertissement de l'ancien dossier, le numéro est redemandé
     # (au lieu de passer à la question suivante comme si aucune installation n'avait été choisie).
+    # 2.0.3 (recette du 01/12, R17, demande de l'utilisateur) : les installations proposées sont rappelées juste
+    # au-dessus de la question, avec le numéro de la liste d'accueil (les anciens dossiers ne sont pas proposés).
+    Write-Host ''
+    for ($n = 0; $n -lt $script:Installations.Count; $n++) {
+        $x = $script:Installations[$n]
+        if (-not $x.Valide -or $x.Ancien) { continue }
+        Write-Host ("  [{0}] {1,-24} {2,-10} port {3,-6} {4}" -f ($n + 1), $x.Nom, $x.Version, $x.Port, $x.Etat)
+        Write-Host "      $($x.Dossier)" -ForegroundColor DarkGray
+    }
     while ($true) {
         $r = Read-Ligne "Numéro de l'installation $Pour (0 : retour)"
         $num = 0

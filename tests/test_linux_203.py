@@ -631,6 +631,13 @@ class MiseAJourLinuxTests(LinuxTestCase):
         self.assertIn("Choisissez un autre numéro (0 : retour).", self.sortie)
         self.assertIn(f"Fichier de sauvegarde (.tar ; 0 : retour)", self.sortie)
         self.assertEqual(self.sortie.count("Fichier de sauvegarde (.tar ; 0 : retour)"), 1, "demandé une fois, après le bon numéro")
+        # R17 (demande de l'utilisateur) : les installations proposées sont rappelées juste au-dessus de la question,
+        # avec le numéro de la liste d'accueil ; l'ancien dossier [2] n'y est pas.
+        rappel = self.sortie.split("== Restaurer une sauvegarde", 1)[1].split("Numéro de l'installation", 1)[0]
+        self.assertRegex(rappel, r"\[1\] autre\s+2\.0\.3\s+port 8002")
+        self.assertRegex(rappel, r"\[3\] jed-essai\s+2\.0\.3\s+port 8001\s+en marche")
+        self.assertIn(str(nouvelle), rappel)
+        self.assertNotIn("[2]", rappel)
 
     def test_r13_destination_skips_the_current_folder_on_reinstall(self):
         commande = (f"Import-Module '{MODULE}'; $i = [pscustomobject]@{{ Nom = 'jed-essai'; "

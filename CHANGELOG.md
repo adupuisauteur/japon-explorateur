@@ -71,6 +71,9 @@ même module (`assistant/AssistantJed.psm1`). Aucun changement des données ; Wi
   en service et demande « Continuer quand même ? » (non par défaut). Sur la machine virtuelle, une mise à jour était
   partie de l'ancien dossier 2.0.2, avec son ancien fichier `.env` (réussie, sans dommage constaté). Après un « non »,
   le numéro est redemandé (0 : retour), au lieu de passer à la question suivante.
+- **Menu Linux, choix d'une installation** (1er décembre, demande de l'utilisateur) : les installations proposées
+  sont rappelées juste au-dessus de la question, avec leur numéro (les anciens dossiers ne sont pas proposés) ; plus
+  besoin de remonter jusqu'à la liste de l'accueil.
 
 ## 2.0.2 — 24 novembre 2026
 
