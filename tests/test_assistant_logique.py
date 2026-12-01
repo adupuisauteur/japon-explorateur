@@ -441,6 +441,13 @@ class FenetreFileTests(SimpleTestCase):
     """2.0.2, lot 2 — la fenêtre (assistant-j-ed.ps1) et J-ed.cmd. L'affichage lui-même s'essaie sous Windows."""
 
     FENETRE = ROOT / "assistant" / "assistant-j-ed.ps1"
+
+    def test_r23_window_puts_the_new_version_in_name_version(self):
+        # Recette du 01/12 (W1, R23) : comme le menu Linux (R13), la fenêtre donne -Destination « nom-version ».
+        code = self.FENETRE.read_text(encoding="utf-8-sig")
+        self.assertIn("try { $versionArchive = Get-VersionArchiveJed $archive } catch { $versionArchive = '' }", code)
+        self.assertIn("$autres = @('-Destination', (Get-DestinationMiseAJourJed -Installation $i -Version $versionArchive))", code)
+        self.assertIn("-Empreinte $empreinte -Autres $autres", code)
     CMD = ROOT / "J-ed.cmd"
 
     def test_window_script_is_bom_crlf_and_never_confirms_alone(self):

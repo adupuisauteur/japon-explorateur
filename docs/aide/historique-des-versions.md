@@ -11,7 +11,7 @@ J-ed **sous Linux** (Ubuntu), avec les mêmes garde-fous que sous Windows. Aucun
 
 - **L'assistant J-ed sous Linux** : un menu dans le Terminal (`j-ed.sh`), jumeau de la fenêtre de Windows (mêmes
   fonctions, même ordre) : installer, mettre à jour (mise à jour sûre, retour automatique), vérifier, sauvegarder,
-  restaurer, mot de passe oublié, raccourcis du menu Applications, « Ça ne marche pas » (aide « L'assistant J-ed »).
+  restaurer, mot de passe oublié, raccourcis du menu Applications et du Bureau, « Ça ne marche pas » (aide « L'assistant J-ed »).
 - **Les mêmes scripts sous Windows et sous Linux** (PowerShell 7 sous Linux) : une seule logique à entretenir.
 - **Proxy sous Ubuntu** : l'assistant reprend celui des réglages d'Ubuntu et le donne à Docker pendant la
   construction.

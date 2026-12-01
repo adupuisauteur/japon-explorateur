@@ -576,7 +576,15 @@ function Show-MiseAJourJed {
         Show-ErreurJed "mettre-a-jour.ps1 est absent de l'archive : ce n'est pas une archive de J-ed 2.0 ou plus récente."
         return
     }
-    $arguments = New-ArgumentsMiseAJourJed -Script $scriptMaj -Archive $archive -Actuel $i.Dossier -DossierSauvegardes $sauvegardes -Empreinte $empreinte
+    # 2.0.3 (recette du 01/12, R23, accord de l'utilisateur : « le même fonctionnement, à chaque fois que c'est
+    # possible ») : comme le menu Linux (R13), la nouvelle version va dans « nom-version » à côté du dossier actuel,
+    # avec -2, -3… si ce nom est pris, et non plus au nom de l'archive (deux installations du même dossier mises à jour
+    # avec la même archive se gênaient). Version illisible : rien de changé (le script garde sa règle).
+    $autres = @()
+    $versionArchive = ''
+    try { $versionArchive = Get-VersionArchiveJed $archive } catch { $versionArchive = '' }
+    if ($versionArchive) { $autres = @('-Destination', (Get-DestinationMiseAJourJed -Installation $i -Version $versionArchive)) }
+    $arguments = New-ArgumentsMiseAJourJed -Script $scriptMaj -Archive $archive -Actuel $i.Dossier -DossierSauvegardes $sauvegardes -Empreinte $empreinte -Autres $autres
     $suiteMaj = @{ Dossier = '' }   # 2.0.2 (N14) : dossier de la nouvelle version, pour les raccourcis
     $r = Start-OperationJed "Mettre à jour « $($i.Nom) »" {
         param($surLigne, $surAttente, $surEtape)

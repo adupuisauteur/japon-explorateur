@@ -174,7 +174,12 @@ Verifier ($m.Titre -eq 'Problème détecté') "message de la fenêtre : « $($m.
 Etape 'W6 Mise à jour d''une installation arrêtée : arrêt propre, rien de modifié'
 $avant = (Get-ChildItem -LiteralPath $Install -Recurse -File | Measure-Object).Count
 $envAvant = [System.IO.File]::ReadAllText([System.IO.Path]::Combine($Install, '.env'))
-$arguments = New-ArgumentsMiseAJourJed -Script ([System.IO.Path]::Combine($Install, 'mettre-a-jour.ps1')) -Archive $Normale -Actuel $Install -DossierSauvegardes $Sauv -Empreinte "$Normale.sha256"
+# 2.0.3 (R23) : comme la fenêtre, le dossier de la nouvelle version est « nom-version » (Windows PowerShell 5.1).
+$inst = Get-InstallationJed -Dossier $Install
+$versionArchive = Get-VersionArchiveJed $Normale
+$destination = Get-DestinationMiseAJourJed -Installation $inst -Version $versionArchive
+Verifier ($versionArchive -eq $Version -and (Split-Path -Leaf $destination) -like "$($inst.Nom)-$Version*" -and -not (Test-Path -LiteralPath $destination)) "dossier proposé pour la nouvelle version : $destination"
+$arguments = New-ArgumentsMiseAJourJed -Script ([System.IO.Path]::Combine($Install, 'mettre-a-jour.ps1')) -Archive $Normale -Actuel $Install -DossierSauvegardes $Sauv -Empreinte "$Normale.sha256" -Autres @('-Destination', $destination)
 $r = Lancer-CommeAssistant $arguments 'mise-a-jour-arretee'
 $m = Get-MessageMiseAJourJed $r.Code
 Verifier ($r.Code -eq 1) "code $($r.Code) (attendu 1 : arrêt pendant les contrôles, rien n'a changé) ; fenêtre : « $($m.Titre) »"
@@ -185,7 +190,7 @@ if ($r.Journal -and (Test-Path -LiteralPath $r.Journal)) {
 } else { Verifier $false 'le chemin du journal de la mise à jour est donné' }
 Verifier (((Get-ChildItem -LiteralPath $Install -Recurse -File | Measure-Object).Count -eq $avant) -and
     ([System.IO.File]::ReadAllText([System.IO.Path]::Combine($Install, '.env')) -eq $envAvant)) 'installation inchangée (fichiers, .env)'
-$nouvelles = @(Get-ChildItem -LiteralPath $Dossier -Directory | Where-Object { $_.Name -like 'japon-explorateur-*' })
+$nouvelles = @(Get-ChildItem -LiteralPath $Dossier -Directory | Where-Object { $_.Name -like 'japon-explorateur-*' -or $_.FullName -eq $destination })
 Verifier ($nouvelles.Count -eq 0) 'aucun dossier de nouvelle version laissé'
 
 # --- W7 Sans Docker du tout ----------------------------------------------------------------------------------
