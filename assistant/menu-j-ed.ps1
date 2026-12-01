@@ -319,6 +319,9 @@ function Show-Aide {
 
 function Show-Maintenance {
     while ($true) {
+        # 2.0.3 (recette du 01/12, R25) : la liste est relue à chaque affichage ; sinon une installation créée ici
+        # (« Restaurer » dans une nouvelle installation) n'était proposée qu'après un retour à l'accueil.
+        Update-Installations
         Write-Titre 'Opérations de maintenance'
         Write-Host '   1. Créer une sauvegarde        2. Dossier des sauvegardes'
         Write-Host '   3. Restaurer une sauvegarde    4. Mot de passe oublié'

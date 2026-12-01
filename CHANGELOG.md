@@ -87,6 +87,8 @@ même module (`assistant/AssistantJed.psm1`). Aucun changement des données ; Wi
 - **Menu Linux, « Restaurer une sauvegarde »** (remarque de l'utilisateur) : la première question est expliquée
   (« D'abord, où est la sauvegarde ? ») et 0 y veut dire « le fichier vient d'ailleurs » (autre ordinateur, clé USB),
   sans installation proposée par défaut ; de même, dans « Ça ne marche pas », 0 veut dire « aucune en particulier ».
+  Le sous-menu « Opérations de maintenance » relit la liste des installations à chaque affichage : une installation
+  créée par « Restaurer » y est proposée tout de suite.
 
 ## 2.0.2 — 24 novembre 2026
 

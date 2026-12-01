@@ -701,6 +701,15 @@ class MiseAJourLinuxTests(LinuxTestCase):
         self.assertNotIn("(0 : le fichier vient d'ailleurs) [", sortie, "aucune installation proposée par défaut")
         self.assertIn("Fichier de sauvegarde (.tar ; 0 : retour)", sortie, "0 mène bien à la question du fichier")
 
+    def test_r25_maintenance_reads_the_list_again_at_each_display(self):
+        # Recette du 01/12 (L12) : l'installation créée par « Restaurer » (dans une nouvelle installation) n'apparaissait
+        # pas dans le sous-menu, qui gardait la liste lue à son ouverture. Il la relit maintenant à chaque affichage
+        # (chaque lecture interroge « docker compose ls »).
+        r = self.menu("10", "0", "0")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        lectures = [c for c in self.calls() if "compose ls" in c]
+        self.assertEqual(len(lectures), 3, lectures)   # accueil, sous-menu, accueil
+
     def test_r22_answer_that_is_not_a_number_is_asked_again(self):
         # Recette du 01/12 : l'archive glissée à la question du numéro ramenait à l'accueil sans rien dire.
         nouvelle = self.make_install("jed-essai-2.0.3", "jed-essai", port=8001, version="2.0.3", sauvegardes=str(self.sauv))
