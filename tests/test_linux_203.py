@@ -605,7 +605,7 @@ class MiseAJourLinuxTests(LinuxTestCase):
         en_marche = json.dumps([
             {"Name": "jed-essai", "Status": "running(8)", "ConfigFiles": str(nouvelle / "docker-compose.yml")},
             {"Name": "autre", "Status": "running(7)", "ConfigFiles": str(autre / "docker-compose.yml")}])
-        r = self.menu("1", "2", "", "0", fake_compose_ls=en_marche)
+        r = self.menu("1", "2", "", "0", "0", fake_compose_ls=en_marche)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("ancien dossier (en service : 2.0.3)", self.sortie)
         self.assertIn("Ce dossier contient une ancienne version de « jed-essai » (2.0.2)", self.sortie)
@@ -613,6 +613,24 @@ class MiseAJourLinuxTests(LinuxTestCase):
         self.assertIn("Continuer quand même avec l'ancien dossier ? (o/N)", self.sortie)
         self.assertFalse(any("compose build" in c for c in self.calls()))
         self.assertFalse(list(self.sauv.glob("mise-a-jour-*.log")), "aucune mise à jour lancée")
+        # R16 : après « non », le numéro est redemandé (0 : retour), sans passer à la question suivante.
+        self.assertIn("Choisissez un autre numéro (0 : retour).", self.sortie)
+        self.assertEqual(self.sortie.count("Numéro de l'installation à mettre à jour (0 : retour)"), 2)
+        self.assertNotIn("Votre réseau passe-t-il par un proxy", self.sortie)
+
+    def test_r16_refusing_the_old_folder_asks_the_number_again(self):
+        # Recette du 01/12 : « Restaurer » ; numéro d'un ancien dossier, « non », puis le bon numéro.
+        nouvelle = self.make_install("jed-essai-2.0.3", "jed-essai", port=8001, version="2.0.3", sauvegardes=str(self.sauv))
+        autre = self.make_install("autre-2.0.3", "autre", port=8002, version="2.0.3")
+        self.liste.write_text(f"{self.install}\n{nouvelle}\n{autre}\n", encoding="utf-8")
+        en_marche = json.dumps([
+            {"Name": "jed-essai", "Status": "running(8)", "ConfigFiles": str(nouvelle / "docker-compose.yml")},
+            {"Name": "autre", "Status": "running(7)", "ConfigFiles": str(autre / "docker-compose.yml")}])
+        r = self.menu("10", "3", "2", "", "3", "0", "0", "0", fake_compose_ls=en_marche)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("Choisissez un autre numéro (0 : retour).", self.sortie)
+        self.assertIn(f"Fichier de sauvegarde (.tar ; 0 : retour)", self.sortie)
+        self.assertEqual(self.sortie.count("Fichier de sauvegarde (.tar ; 0 : retour)"), 1, "demandé une fois, après le bon numéro")
 
     def test_r13_destination_skips_the_current_folder_on_reinstall(self):
         commande = (f"Import-Module '{MODULE}'; $i = [pscustomobject]@{{ Nom = 'jed-essai'; "

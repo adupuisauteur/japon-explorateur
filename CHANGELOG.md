@@ -69,7 +69,8 @@ même module (`assistant/AssistantJed.psm1`). Aucun changement des données ; Wi
 - **Menu Linux, ancien dossier** (1er décembre) : choisir par son numéro un « ancien dossier » (gardé après une
   mise à jour) n'est plus accepté sans avertissement. Comme dans la fenêtre Windows, l'assistant dit où est la version
   en service et demande « Continuer quand même ? » (non par défaut). Sur la machine virtuelle, une mise à jour était
-  partie de l'ancien dossier 2.0.2, avec son ancien fichier `.env` (réussie, sans dommage constaté).
+  partie de l'ancien dossier 2.0.2, avec son ancien fichier `.env` (réussie, sans dommage constaté). Après un « non »,
+  le numéro est redemandé (0 : retour), au lieu de passer à la question suivante.
 
 ## 2.0.2 — 24 novembre 2026
 
