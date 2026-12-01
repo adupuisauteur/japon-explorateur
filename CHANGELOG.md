@@ -41,6 +41,28 @@ même module (`assistant/AssistantJed.psm1`). Aucun changement des données ; Wi
 - **Essais Windows sur GitHub** (outil de recette) : les scripts sous Windows PowerShell 5.1, sans J-ed en marche.
 - README : macOS indiqué comme non essayé.
 
+### Recette sur la machine virtuelle Ubuntu (30 novembre 2026)
+
+- **Traduction hors ligne Argos derrière un proxy** : Docker la jugeait « en mauvaise santé ». Sous Ubuntu, les
+  réglages du proxy donnent au Terminal une liste d'exceptions (`localhost,127.0.0.0/8,::1`) que le contrôle de
+  santé d'Argos ne comprend pas : il passait par le proxy pour joindre Argos lui-même. Le contrôle de santé ne passe
+  plus jamais par un proxy, et les scripts donnent à Docker la liste d'exceptions de J-ed (celle du `.env`) avant
+  celle du Terminal. Vérifié sur GitHub derrière un proxy d'essai (« healthy » après l'installation et la mise à jour).
+- **Raccourcis aussi sur le Bureau** (en plus du menu Applications), prêts à s'ouvrir d'un double-clic ; une mise à
+  jour ne remet pas sur le Bureau un raccourci que vous en avez retiré. **Icône** sur fond clair, lisible sur un
+  Bureau sombre.
+- Menu : chaque installation sur trois lignes courtes (nom, version, port, état ; sauvegarde ; dossier) ; un numéro
+  tapé à « Appuyez sur Entrée pour revenir au menu » devient le choix suivant au lieu d'être perdu ; un fichier
+  glissé depuis l'application Fichiers dans le Terminal est accepté comme chemin.
+- **Mot de passe oublié** : un mot de passe trop court (moins de 10 caractères) est signalé tout de suite, avant la
+  seconde saisie (menu Linux et fenêtre Windows).
+- Compte rendu « Ça ne marche pas » : sous Linux, plus de lignes propres à Windows (et inversement).
+- Installation arrêtée après la décompression : le message ne dit plus « Rien n'a été créé » (le dossier existe) ;
+  un fichier `.env.example` manquant est expliqué (archive incomplète) au lieu de « version trop ancienne ».
+- Guide « Avant de commencer (Linux) » : ouvrir l'assistant par un clic droit sur `j-ed.sh` → « Exécuter comme un
+  programme » ; commandes à copier sans accent (`xdg-user-dir DOWNLOAD` au lieu de « Téléchargements »).
+- Outil de recette `archives-essai.ps1` : refuse un dossier source incomplet (par exemple sans `.env.example`).
+
 ## 2.0.2 — 24 novembre 2026
 
 **L'assistant graphique Windows.** Un double-clic sur `J-ed.cmd` ouvre une fenêtre qui vérifie l'ordinateur,

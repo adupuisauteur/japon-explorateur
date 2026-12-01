@@ -609,9 +609,16 @@ class MiseAJourLinuxTests(LinuxTestCase):
         ancien.write_text("[Desktop Entry]\nName=ancien\n", encoding="utf-8")
         r = self.mise_a_jour("", "", "o", "o")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("Mettre à jour les raccourcis « J-ed » du menu Applications ?", self.sortie)
+        self.assertIn("Mettre à jour les raccourcis « J-ed » (menu Applications, Bureau) ?", self.sortie)
         self.assertIn("Raccourcis mis à jour", self.sortie)
         self.assertIn("Name=J-ed - jed-essai", ancien.read_text(encoding="utf-8"))
+
+    def test_r12_archive_dragged_from_files_is_accepted(self):
+        # Recette du 30/11 (R12) : un fichier glissé depuis Fichiers s'écrit entre apostrophes, suivi d'un espace.
+        r = self.mise_a_jour("", "", "n", archive=f"'{self.archive()}' ")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("Archive de la version 2.0.3 : empreinte conforme.", self.sortie)
+        self.assertNotIn("Archive introuvable", self.sortie)
 
     def test_refusing_keeps_the_old_version(self):
         r = self.mise_a_jour("", "", "n")
@@ -741,6 +748,8 @@ class ArchivesEssaiTests(LinuxTestCase):
                                                        encoding="utf-8")
         (source / "docker" / "entrypoint.sh").write_text("#!/bin/sh\nset -e\necho suite\nexec \"$@\"\n",
                                                          encoding="utf-8")
+        for nom in (".env.example", "manage.py", "installer-j-ed.ps1", "mettre-a-jour.ps1", "LICENSE"):
+            (source / nom).write_text("# fictif\n", encoding="utf-8")
         lanceur = source / "j-ed.sh"
         lanceur.write_text("#!/bin/sh\n", encoding="utf-8")
         lanceur.chmod(0o755)
@@ -763,6 +772,19 @@ class ArchivesEssaiTests(LinuxTestCase):
         self.assertEqual(z.read("japon-explorateur-2.0.3/VERSION"), b"2.0.3\n")
         self.assertEqual((z.getinfo("japon-explorateur-2.0.3/j-ed.sh").external_attr >> 16) & 0o777, 0o755)
         return z, relatifs
+
+    def test_incomplete_source_is_refused(self):
+        # Recette du 30/11 (R11) : un dossier source sans .env.example donnait des archives inutilisables.
+        sortie = self.fabriquer()
+        source = self.tmp / "code"
+        (source / ".env.example").unlink()
+        autre = self.tmp / "archives-2"
+        r = subprocess.run([PWSH, "-NoProfile", "-NonInteractive", "-File", str(self.OUTIL), "-Source", str(source),
+                            "-Version", "2.0.3", "-Sortie", str(autre)], capture_output=True, text=True, timeout=300)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("il manque .env.example", r.stdout + r.stderr)
+        self.assertFalse(any(autre.glob("*.zip")) if autre.exists() else False, "aucune archive fabriquée")
+        self.assertTrue(any(sortie.glob("*.zip")))
 
     def test_three_archives(self):
         sortie = self.fabriquer()
@@ -1244,3 +1266,163 @@ class RobustesseTests(LinuxTestCase):
     def test_readme_says_macos_was_never_tried(self):
         self.assertIn("## 1. Installation (Windows et Linux ; macOS non essayé)",
                       (ROOT / "README.md").read_text(encoding="utf-8"))
+
+
+class Recette30NovTests(LinuxTestCase):
+    """2.0.3 : remarques de la recette sur la machine virtuelle Ubuntu (30/11) — R1, R2, R4, R5, R6, R8, R10."""
+
+    ajouter = MenuTests.ajouter
+    liste = MenuTests.liste
+
+    def setUp(self):
+        super().setUp()
+        self.sauv = self.tmp / "sauvegardes-jed-essai"
+        self.sauv.mkdir()
+        self.install = self.make_install("jed-essai-2.0.3", "jed-essai", port=8001, version="2.0.3",
+                                         sauvegardes=str(self.sauv))
+        (self.install / "j-ed.sh").write_text("#!/bin/sh\n")
+        (self.install / "assistant").mkdir()
+        shutil.copy(ROOT / "assistant" / "j-ed-icone.svg", self.install / "assistant" / "j-ed-icone.svg")
+        self.ajouter(self.install)
+        self.en_marche = json.dumps([{"Name": "jed-essai", "Status": "running(8)",
+                                      "ConfigFiles": str(self.install / "docker-compose.yml")}])
+
+    def menu(self, *reponses, **env):
+        env.setdefault("fake_compose_ls", self.en_marche)
+        env.setdefault("FAKE_ACTUEL", str(self.install))
+        return MenuTests.menu(self, *reponses, **env)
+
+    def bureau(self):
+        # Bureau d'Ubuntu en français, comme sur la machine virtuelle (le nom dépend de la langue).
+        bureau = self.home / "Bureau"
+        bureau.mkdir()
+        config = self.home / ".config"
+        config.mkdir()
+        (config / "user-dirs.dirs").write_text('XDG_DESKTOP_DIR="$HOME/Bureau"\n', encoding="utf-8")
+        gio = self.outils / "gio"
+        gio.write_text(f'#!/bin/sh\necho "$@" >> "{self.tmp / "gio.log"}"\n')
+        gio.chmod(0o755)
+        return bureau
+
+    # R1 : la ligne d'une installation tient dans 80 colonnes ; sauvegarde et dossier à la ligne.
+    def test_r1_installation_line_fits_in_80_columns(self):
+        r = self.menu("0")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        lignes = self.sortie.splitlines()
+        i = next(n for n, l in enumerate(lignes) if l.startswith("  [1] jed-essai"))
+        self.assertLessEqual(len(lignes[i]), 80, lignes[i])
+        self.assertRegex(lignes[i], r"\[1\] jed-essai\s+2\.0\.3\s+port 8001\s+en marche")
+        self.assertEqual(lignes[i + 1].strip(), "aucune sauvegarde copiée")
+        self.assertEqual(lignes[i + 2].strip(), str(self.install))
+
+    # R2 : un numéro tapé à « Appuyez sur Entrée… » n'est plus perdu.
+    def test_r2_number_typed_at_press_enter_is_the_next_choice(self):
+        r = self.menu("4", "3", "", "0")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("Votre choix : 3 (tapé à l'étape précédente)", self.sortie)
+        appels = self.calls()
+        self.assertIn(f"{self.install} | compose stop", appels)
+        self.assertIn(f"{self.install} | compose up -d", appels)
+        self.assertLess(appels.index(f"{self.install} | compose stop"), appels.index(f"{self.install} | compose up -d"))
+
+    def test_r2_plain_enter_still_returns_to_the_menu(self):
+        r = self.menu("4", "", "0")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("tapé à l'étape précédente", self.sortie)
+        self.assertNotIn(f"{self.install} | compose up -d", self.calls())
+
+    # R4 et R5 : icône lisible sur un Bureau sombre ; raccourcis aussi sur le Bureau, exécutables, de confiance.
+    def test_r4_icon_has_a_light_rounded_background(self):
+        svg = (ROOT / "assistant" / "j-ed-icone.svg").read_text(encoding="utf-8")
+        self.assertIn('viewBox="0 0 640 640"', svg)
+        self.assertRegex(svg, r'<rect [^>]*rx="\d+"[^>]*fill="#f7f5f0"')
+
+    def test_r5_shortcuts_also_on_the_desktop(self):
+        bureau = self.bureau()
+        r = self.menu("7", "", "0")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        applications = self.home / ".local" / "share" / "applications"
+        for nom in ("j-ed-jed-essai.desktop", "j-ed-assistant.desktop"):
+            copie = bureau / nom
+            self.assertEqual(copie.read_text(encoding="utf-8"), (applications / nom).read_text(encoding="utf-8"))
+            self.assertEqual(stat.S_IMODE(copie.stat().st_mode), 0o755, nom)
+            self.assertIn(f"set {copie} metadata::trusted true", (self.tmp / "gio.log").read_text())
+        self.assertIn(f"Icon={self.install / 'assistant' / 'j-ed-icone.svg'}",
+                      (bureau / "j-ed-jed-essai.desktop").read_text(encoding="utf-8"))
+        self.assertIn("Les deux sont aussi sur le Bureau", self.sortie)
+        self.assertIn("« Autoriser l'exécution »", self.sortie)
+        self.assertNotIn("Exécuter comme un programme", self.sortie)
+
+    def test_r5_no_desktop_folder_means_menu_only(self):
+        r = self.menu("7", "", "0")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue((self.home / ".local" / "share" / "applications" / "j-ed-assistant.desktop").exists())
+        self.assertFalse(list(self.home.glob("*.desktop")), "jamais dans le dossier personnel")
+        self.assertNotIn("aussi sur le Bureau", self.sortie)
+
+    def test_r5_update_refreshes_only_desktop_shortcuts_that_are_there(self):
+        bureau = self.bureau()
+        (bureau / "j-ed-assistant.desktop").write_text("[Desktop Entry]\nName=ancien\n", encoding="utf-8")
+        r = subprocess.run([PWSH, "-NoProfile", "-NonInteractive", "-Command",
+                            f"Import-Module '{MODULE}'; $i = Get-InstallationJed '{self.install}'; "
+                            f"(New-RaccourcisLinuxJed -Installation $i -DossierAssistant '{self.install}' -BureauSiPresent) -join '|'"],
+                           capture_output=True, text=True, timeout=120, env=self.env())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Name=Assistant J-ed", (bureau / "j-ed-assistant.desktop").read_text(encoding="utf-8"))
+        self.assertFalse((bureau / "j-ed-jed-essai.desktop").exists(), "retiré du Bureau par la personne : pas remis")
+
+    # R6 : le compte rendu Linux ne parle pas de Windows.
+    def test_r6_linux_report_has_no_windows_fields(self):
+        bureau = self.bureau()
+        r = self.menu("11", "", "0")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        zips = list(bureau.glob("compte-rendu-j-ed-*.zip"))
+        self.assertEqual(len(zips), 1, self.sortie)
+        texte = zipfile.ZipFile(zips[0]).read("compte-rendu.txt").decode("utf-8")
+        for champ in ("Windows :", "Build :", "Virtualisation :", "Wsl :"):
+            self.assertNotIn(f"\n{champ}", texte, champ)
+        self.assertIn("[ok] Linux", texte)
+
+    # R8 : mot de passe trop court signalé tout de suite, avant la confirmation.
+    def test_r8_short_password_is_refused_before_the_confirmation(self):
+        mot = "Motdepasse-solide-42"
+        r = self.menu("10", "4", "", "court", mot, mot, "", "0", "0")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("Mot de passe trop court (5 caractère(s)) : il en faut au moins 10.", self.sortie)
+        self.assertIn("Mot de passe changé pour « auteur-fictif »", self.sortie)
+        self.assertEqual((self.tmp / "mot-recu").read_text(), mot)
+
+    def test_r8_three_short_passwords_change_nothing(self):
+        r = self.menu("10", "4", "", "a", "b", "c", "", "0", "0")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.sortie.count("Mot de passe trop court ("), 3)
+        self.assertIn("Rien n'a changé.", self.sortie)
+        self.assertNotIn("Le même, une seconde fois", self.sortie)
+        self.assertFalse((self.tmp / "mot-recu").exists())
+
+    def test_r8_window_checks_the_length_too(self):
+        fenetre = (ROOT / "assistant" / "assistant-j-ed.ps1").read_text(encoding="utf-8-sig")
+        self.assertIn("Get-ProblemeMotDePasseJed $t1.Text", fenetre)
+
+    # R10 : pas de « Rien n'a été créé » quand le dossier a été créé ; .env.example manquant bien expliqué.
+    def test_r10_stop_after_unpacking_does_not_say_nothing_was_created(self):
+        commande = ("Import-Module '{m}'; "
+                    "$a = Get-MessageInstallationJed 1; "
+                    "$b = Get-MessageInstallationJed 1 -Lignes @('ARRÊT : x', "
+                    "'Le dossier /tmp/jed-x a été créé ; il peut être supprimé avant de recommencer.'); "
+                    "$a.Texte; '---'; $b.Titre; $b.Texte").format(m=MODULE)
+        r = subprocess.run([PWSH, "-NoProfile", "-NonInteractive", "-Command", commande],
+                           capture_output=True, text=True, timeout=120, env=self.env())
+        avant, apres = r.stdout.split("---")
+        self.assertIn("Rien n'a été créé", avant)
+        self.assertNotIn("Rien n'a été créé", apres)
+        self.assertIn("Le dossier de l'installation a été créé, mais rien n'a démarré", apres)
+        for code in ((ROOT / "assistant" / "menu-j-ed.ps1"), (ROOT / "assistant" / "assistant-j-ed.ps1")):
+            self.assertIn("Get-MessageInstallationJed $x.Code -PourRestauration:$restauration -Lignes $x.Lignes",
+                          code.read_text(encoding="utf-8-sig"))
+
+    def test_r10_missing_env_example_says_the_archive_is_incomplete(self):
+        script = (ROOT / "installer-j-ed.ps1").read_text(encoding="utf-8-sig")
+        self.assertNotIn("version trop ancienne pour ce script.'", script)
+        self.assertIn("le fichier .env.example manque dans l''archive : elle est incomplète", script)
+        self.assertIn("arrêt après la décompression, dossier créé, rien n''a démarré", script)

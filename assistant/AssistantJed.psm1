@@ -125,6 +125,17 @@ function Set-ExceptionsProxyJed([string]$FichierEnv) {
     [Environment]::SetEnvironmentVariable('NO_PROXY', ($liste -join ','))
 }
 
+function Get-ProblemeMotDePasseJed([string]$Mot) {
+    <# 2.0.3 (recette du 30/11, R8) : la règle la plus courante (10 caractères au moins) est vérifiée tout de suite,
+       avant la confirmation ; J-ed vérifie ensuite toutes ses règles. Renvoie '' si rien à redire. #>
+    if ($null -eq $Mot -or $Mot.Length -lt 10) {
+        $n = 0
+        if ($Mot) { $n = $Mot.Length }
+        return "Mot de passe trop court ($n caractère(s)) : il en faut au moins 10."
+    }
+    return ''
+}
+
 function Read-EnvJed([string]$Fichier) {
     <# Variables d'un fichier .env ; comme Docker Compose, la dernière ligne d'une variable compte.
        Usage interne : ne jamais afficher ni journaliser le résultat (il contient les mots de passe). #>
@@ -1037,11 +1048,20 @@ function New-RaccourcisLinuxJed {
     <# 2.0.3 (lot 3) : raccourcis du menu Applications d'Ubuntu (fichiers .desktop dans ~/.local/share/applications,
        ou $XDG_DATA_HOME/applications) : « J-ed - <nom> » (ouvre J-ed dans le navigateur par xdg-open) et
        « Assistant J-ed » (ouvre le menu j-ed.sh dans un terminal). Remplace seulement des fichiers de ces mêmes
-       noms. Renvoie les fichiers écrits. #>
-    param($Installation, [string]$DossierAssistant, [string]$Dossier)
+       noms. Renvoie les fichiers écrits.
+       2.0.3 (recette du 30/11, R5) : les deux mêmes raccourcis sont aussi posés sur le Bureau d'Ubuntu (rendus
+       exécutables et marqués « de confiance », pour que l'icône s'ouvre d'un double-clic). Avec -BureauSiPresent
+       (mise à jour), seulement ceux qui y sont déjà : un raccourci que la personne a retiré du Bureau ne revient
+       pas. -Bureau '' : rien sur le Bureau. #>
+    param($Installation, [string]$DossierAssistant, [string]$Dossier, [string]$Bureau, [switch]$BureauSiPresent)
     if (-not $Dossier) { $Dossier = Get-DossierApplicationsJed }
+    if (-not $PSBoundParameters.ContainsKey('Bureau')) { $Bureau = Get-DossierBureauLinuxJed }
     New-Item -ItemType Directory -Force -Path $Dossier | Out-Null
-    $icone = Join-CheminJed $DossierAssistant (Join-CheminJed 'static' (Join-CheminJed 'img' 'logo-j-ed.svg'))
+    # 2.0.3 (recette du 30/11, R4) : icône sur fond clair arrondi (lisible sur un Bureau sombre) ; sinon le logo.
+    $icone = Join-CheminJed $DossierAssistant (Join-CheminJed 'assistant' 'j-ed-icone.svg')
+    if (-not (Test-Path -LiteralPath $icone)) {
+        $icone = Join-CheminJed $DossierAssistant (Join-CheminJed 'static' (Join-CheminJed 'img' 'logo-j-ed.svg'))
+    }
     $ligneIcone = ''
     if (Test-Path -LiteralPath $icone) { $ligneIcone = "Icon=$icone`n" }
     $ecrits = New-Object System.Collections.Generic.List[string]
@@ -1063,7 +1083,56 @@ function New-RaccourcisLinuxJed {
         [System.IO.File]::WriteAllText($assistant, $texte, $script:Utf8SansBom)
         $ecrits.Add($assistant)
     }
+    if ($Bureau -and (Test-Path -LiteralPath $Bureau -PathType Container)) {
+        foreach ($f in @($ecrits.ToArray())) {
+            $copie = Join-CheminJed $Bureau ([System.IO.Path]::GetFileName($f))
+            if ($BureauSiPresent -and -not (Test-Path -LiteralPath $copie)) { continue }
+            [System.IO.File]::WriteAllText($copie, [System.IO.File]::ReadAllText($f), $script:Utf8SansBom)
+            Set-RaccourciBureauExecutableJed $copie
+            $ecrits.Add($copie)
+        }
+    }
     return ,$ecrits.ToArray()
+}
+
+function Set-RaccourciBureauExecutableJed([string]$Fichier) {
+    <# 2.0.3 (R5) : sur le Bureau d'Ubuntu, un fichier .desktop ne s'ouvre d'un double-clic que s'il est exécutable
+       et marqué « de confiance » (gio). Si gio n'y arrive pas (pas de session graphique), la personne peut le faire
+       elle-même : clic droit sur l'icône, « Autoriser l'exécution ». Aucune erreur n'est levée pour cela. #>
+    $ErrorActionPreference = 'Continue'
+    if (Get-Command chmod -ErrorAction SilentlyContinue) { & chmod 755 $Fichier 2>$null | Out-Null }
+    if (Get-Command gio -ErrorAction SilentlyContinue) {
+        & gio set $Fichier metadata::trusted true 2>$null | Out-Null
+    }
+    $global:LASTEXITCODE = 0
+}
+
+function Get-DossierBureauLinuxJed {
+    <# 2.0.3 (R5) : dossier du Bureau d'Ubuntu (son nom dépend de la langue : « Bureau », « Desktop »…), ou '' s'il
+       n'y en a pas (jamais le dossier personnel : on n'y pose pas de raccourcis). Lu par xdg-user-dir, sinon dans
+       ~/.config/user-dirs.dirs. #>
+    $profil = [Environment]::GetFolderPath('UserProfile')
+    if ($env:HOME) { $profil = $env:HOME }
+    $d = ''
+    $config = $env:XDG_CONFIG_HOME
+    if (-not $config) { $config = Join-CheminJed $profil '.config' }
+    $fichier = Join-CheminJed $config 'user-dirs.dirs'
+    if (Test-Path -LiteralPath $fichier) {
+        foreach ($ligne in [System.IO.File]::ReadAllLines($fichier)) {
+            if ($ligne -match '^\s*XDG_DESKTOP_DIR\s*=\s*"(.*)"\s*$') {
+                $d = $Matches[1].Replace('$HOME', $profil)
+            }
+        }
+    }
+    if (-not $d -and (Get-Command xdg-user-dir -ErrorAction SilentlyContinue)) {
+        $ErrorActionPreference = 'Continue'
+        $d = "$(& xdg-user-dir DESKTOP 2>$null)".Trim()
+        $global:LASTEXITCODE = 0
+    }
+    if (-not $d) { return '' }
+    $d = $d.TrimEnd('/')
+    if ($d -eq $profil.TrimEnd('/') -or -not (Test-Path -LiteralPath $d -PathType Container)) { return '' }
+    return $d
 }
 
 function Get-DossierApplicationsJed {
@@ -1084,12 +1153,8 @@ function Get-DossierBureauJed {
        personnel. #>
     $profil = [Environment]::GetFolderPath('UserProfile')
     if (-not $script:SousLinux) { return [Environment]::GetFolderPath('Desktop') }
-    $d = ''
-    if (Get-Command xdg-user-dir -ErrorAction SilentlyContinue) {
-        $ErrorActionPreference = 'Continue'
-        $d = "$(& xdg-user-dir DESKTOP 2>$null)".Trim()
-    }
-    if (-not $d -or -not (Test-Path -LiteralPath $d)) { $d = $profil }
+    $d = Get-DossierBureauLinuxJed
+    if (-not $d) { $d = $profil }
     return $d
 }
 
@@ -1131,7 +1196,13 @@ function New-CompteRenduJed {
     $l.Add('')
     $l.Add('== Ordinateur')
     $faits = Get-FaitsSystemeJed -Dossier $(if ($Installation) { $Installation.Dossier } else { '' })
-    foreach ($p in $faits.PSObject.Properties) { $l.Add("$($p.Name) : $($p.Value)") }
+    # 2.0.3 (recette du 30/11, R6) : seulement les points qui ont un sens sur ce système.
+    $propres = @('Windows', 'Build', 'Virtualisation', 'Wsl')
+    if (-not $script:SousLinux) { $propres = @('Linux', 'Avx', 'DockerDroits', 'Root') }
+    foreach ($p in $faits.PSObject.Properties) {
+        if ($propres -contains $p.Name) { continue }
+        $l.Add("$($p.Name) : $($p.Value)")
+    }
     $l.Add("Système : $([Environment]::OSVersion.VersionString)")
     if ($script:SousLinux -and (Test-Path -LiteralPath '/etc/os-release')) {
         # 2.0.3 : nom de la distribution (par exemple « Ubuntu 26.04.1 LTS »).
@@ -1412,7 +1483,7 @@ function New-ArgumentsInstallationJed {
     return ,$a
 }
 
-function Get-MessageInstallationJed([int]$Code, [switch]$PourRestauration) {
+function Get-MessageInstallationJed([int]$Code, [switch]$PourRestauration, [string[]]$Lignes = @()) {
     $fin = "J-ed est installé et répond. Il reste à créer le compte administrateur dans le navigateur."
     # 2.0.2-rc5 (R16) : avant une restauration, les comptes viendront de la sauvegarde.
     if ($PourRestauration) { $fin = "J-ed est installé et répond. La sauvegarde va maintenant y être restaurée : les comptes viendront de la sauvegarde (aucun compte à créer)." }
@@ -1421,6 +1492,16 @@ function Get-MessageInstallationJed([int]$Code, [switch]$PourRestauration) {
         1 = @('attention', 'Installation arrêtée avant de commencer', "Rien n'a été créé. Le message affiché dit pourquoi (nom, port, archive, Docker).")
         3 = @('attention', 'Construction impossible', "Le plus souvent, Docker ne joint pas Internet (ou un proxy le bloque). Le dossier a été créé, rien n'a démarré : il peut être supprimé avant de recommencer.")
         5 = @('erreur', 'J-ed ne démarre pas', "L'installation est faite mais J-ed ne répond pas. Utilisez « Ça ne marche pas » pour préparer un compte rendu.")
+    }
+    # 2.0.3 (recette du 30/11, R10) : un arrêt (code 1) peut venir après la décompression ; le script dit alors
+    # « Le dossier … a été créé ». Ne pas affirmer « Rien n'a été créé » dans ce cas.
+    if ($Code -eq 1) {
+        foreach ($l in $Lignes) {
+            if ($l -match '^Le dossier (.+?) a .{1,3}t.{1,3} cr.{1,3}. ; il peut') {
+                $m[1] = @('attention', 'Installation arrêtée',
+                    "Le message affiché dit pourquoi. Le dossier de l'installation a été créé, mais rien n'a démarré ; aucune autre installation n'a été touchée.")
+            }
+        }
     }
     if ($m.ContainsKey($Code)) {
         $v = $m[$Code]

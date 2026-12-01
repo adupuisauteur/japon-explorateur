@@ -75,8 +75,24 @@ function Read-OuiNon([string]$Question, [bool]$ParDefaut = $true) {
     }
 }
 
+$script:ChoixEnAttente = ''
+
 function Wait-Entree {
-    [void](Read-Ligne 'Appuyez sur Entrée pour revenir au menu')
+    <# 2.0.3 (recette du 30/11, R2) : un numéro tapé ici, au lieu de la seule touche Entrée, est le choix suivant du
+       menu qui s'affiche ensuite (il n'est plus perdu). #>
+    $l = Read-Ligne 'Appuyez sur Entrée pour revenir au menu'
+    if ($l -match '^\s*(\d{1,2})\s*$') { $script:ChoixEnAttente = $Matches[1] }
+}
+
+function Read-Choix {
+    <# Choix d'un menu : celui tapé à « Appuyez sur Entrée… » s'il y en a un, sinon la question habituelle. #>
+    if ($script:ChoixEnAttente) {
+        $c = $script:ChoixEnAttente
+        $script:ChoixEnAttente = ''
+        Write-Host "Votre choix : $c (tapé à l'étape précédente)"
+        return $c
+    }
+    return (Read-Ligne 'Votre choix')
 }
 
 function Write-Ligne([string]$Ligne) {
@@ -130,7 +146,9 @@ function Show-Installations {
             $sauv = Get-DerniereSauvegardeJed $i
             $texteSauv = 'aucune sauvegarde copiée'
             if ($sauv) { $texteSauv = "sauvegarde : $(Format-AncienneteJed $sauv.Jours)" }
-            Write-Host ("  [{0}] {1,-24} {2,-10} port {3,-6} {4,-12} {5}" -f $n, $i.Nom, $i.Version, $i.Port, $i.Etat, $texteSauv)
+            # 2.0.3 (recette du 30/11, R1) : la sauvegarde passe à la ligne suivante, pour tenir dans 80 colonnes.
+            Write-Host ("  [{0}] {1,-24} {2,-10} port {3,-6} {4}" -f $n, $i.Nom, $i.Version, $i.Port, $i.Etat)
+            Write-Host ("      {0}" -f $texteSauv)
             Write-Host ("      {0}" -f $i.Dossier) -ForegroundColor DarkGray
         } else {
             Write-Host ("  [{0}] {1} : {2}" -f $n, $i.Dossier, $i.Probleme) -ForegroundColor DarkGray
@@ -256,7 +274,7 @@ function Show-Maintenance {
         Write-Host '   3. Restaurer une sauvegarde    4. Mot de passe oublié'
         Write-Host '   5. Vérifier la migration       6. Réinitialiser l''essai'
         Write-Host '   0. Retour'
-        switch (Read-Ligne 'Votre choix') {
+        switch (Read-Choix) {
             '1' { New-Sauvegarde }
             '2' {
                 $i = Select-Installation 'dont ouvrir le dossier des sauvegardes'
@@ -393,7 +411,15 @@ function Reset-MotDePasse {
     if (-not [int]::TryParse($r, [ref]$num) -or $num -lt 1 -or $num -gt $c.Comptes.Count) { return }
     $identifiant = $c.Comptes[$num - 1].identifiant
     Write-Host 'Nouveau mot de passe : 10 caractères au moins, pas trop simple. Il ne s''affiche pas pendant la saisie et n''est écrit nulle part.'
-    $mot = Read-Secret 'Nouveau mot de passe'
+    $mot = ''
+    for ($essai = 1; $essai -le 3; $essai++) {
+        $mot = Read-Secret 'Nouveau mot de passe'
+        $probleme = Get-ProblemeMotDePasseJed $mot
+        if (-not $probleme) { break }
+        Write-Host $probleme -ForegroundColor Yellow
+        $mot = $null
+    }
+    if (-not $mot) { Show-Resultat 'attention' 'Mot de passe trop court' 'Rien n''a changé.'; Wait-Entree; return }
     $mot2 = Read-Secret 'Le même, une seconde fois'
     if ($mot -cne $mot2) {
         $mot = $null; $mot2 = $null
@@ -467,8 +493,14 @@ function New-Raccourcis($Installation) {
     Write-Titre "Créer les raccourcis de « $($i.Nom) »"
     try {
         $fichiers = New-RaccourcisLinuxJed -Installation $i -DossierAssistant $i.Dossier
-        Show-Resultat 'ok' 'Raccourcis créés' ("Dans le menu Applications d'Ubuntu (touche Super, puis tapez « J-ed ») :`n" +
-            "« $(Get-NomRaccourciJed $i) » ouvre J-ed dans le navigateur ; « Assistant J-ed » ouvre ce menu.")
+        # 2.0.3 (recette du 30/11, R5) : aussi sur le Bureau.
+        $texte = "Dans le menu Applications d'Ubuntu (touche Super, puis tapez « J-ed ») :`n" +
+            "« $(Get-NomRaccourciJed $i) » ouvre J-ed dans le navigateur ; « Assistant J-ed » ouvre ce menu."
+        if (Get-DossierBureauLinuxJed) {
+            $texte += "`nLes deux sont aussi sur le Bureau. Si une icône du Bureau ne s'ouvre pas d'un double-clic :" +
+                "`nclic droit sur l'icône, puis « Autoriser l'exécution »."
+        }
+        Show-Resultat 'ok' 'Raccourcis créés' $texte
         foreach ($f in $fichiers) { Write-Host "  $f" -ForegroundColor DarkGray }
     } catch {
         Show-Resultat 'erreur' 'Raccourcis impossibles' $_.Exception.Message
@@ -501,6 +533,15 @@ function Get-VersionAssistant {
 
 function Read-Chemin([string]$Question, [string]$ParDefaut = '') {
     $c = Read-Ligne $Question $ParDefaut
+    # 2.0.3 (recette du 30/11, R12) : un fichier glissé depuis l'application Fichiers dans le Terminal y écrit son
+    # chemin entre apostrophes (et un espace à la fin) : on les retire. Ainsi, rien à taper (ni accent à saisir).
+    if ($c) {
+        $c = $c.Trim()
+        if ($c.Length -ge 2 -and (($c[0] -eq "'" -and $c[-1] -eq "'") -or ($c[0] -eq '"' -and $c[-1] -eq '"'))) {
+            $c = $c.Substring(1, $c.Length - 2)
+        }
+        if ($c.StartsWith('file://')) { $c = [Uri]::UnescapeDataString($c.Substring(7)) }
+    }
     if ($c -and $c.StartsWith('~')) { $c = [Environment]::GetFolderPath('UserProfile') + $c.Substring(1) }
     return $c
 }
@@ -643,7 +684,7 @@ function New-Installation {
     Write-Titre "Installer « $nom » (la construction prend 15 à 30 minutes la première fois)"
     $restauration = [bool]$PourRestauration
     $x = Invoke-ScriptJed -Arguments $arguments -SurLigne { param($l) Write-Ligne (Convert-LigneInstallationJed $l -PourRestauration:$restauration) }
-    $m = Get-MessageInstallationJed $x.Code -PourRestauration:$restauration
+    $m = Get-MessageInstallationJed $x.Code -PourRestauration:$restauration -Lignes $x.Lignes
     Show-Resultat $m.Niveau $m.Titre $m.Texte
     if ($x.Code -ne 0) {
         if ($x.Code -in @(1, 3, 5)) { Show-ErreurDocker (@($x.Lignes) -join "`n") }
@@ -666,9 +707,9 @@ function Show-FinInstallation($Installation) {
         Write-Titre "« $($Installation.Nom) » est installée : encore deux étapes"
         Write-Host '   1. Créer le compte administrateur (ouvre le navigateur)'
         Write-Host '   2. Charger le jeu d''essai (notices fictives)'
-        Write-Host '   3. Créer les raccourcis (menu Applications)'
+        Write-Host '   3. Créer les raccourcis (menu Applications, Bureau)'
         Write-Host '   0. Terminé'
-        switch (Read-Ligne 'Votre choix') {
+        switch (Read-Choix) {
             '1' { Write-Host 'Créez le compte dans le navigateur (un seul clic sur le bouton) :'; Open-AdresseJed (Get-AdressePremierDemarrageJed $Installation) }
             '2' {
                 Write-Host 'Chargement des notices fictives…'
@@ -755,8 +796,8 @@ function Update-InstallationJed {
         # Comme la fenêtre : les raccourcis visent maintenant la nouvelle version (seulement s'ils existaient).
         $nouvelle = Get-InstallationJed $nouveau
         if ($nouvelle.Valide -and (Test-RaccourcisLinuxJed $nouvelle) -and
-            (Read-OuiNon 'Mettre à jour les raccourcis « J-ed » du menu Applications ?' $true)) {
-            $faits = New-RaccourcisLinuxJed -Installation $nouvelle -DossierAssistant $nouvelle.Dossier
+            (Read-OuiNon 'Mettre à jour les raccourcis « J-ed » (menu Applications, Bureau) ?' $true)) {
+            $faits = New-RaccourcisLinuxJed -Installation $nouvelle -DossierAssistant $nouvelle.Dossier -BureauSiPresent
             Write-Host '  Raccourcis mis à jour :'
             foreach ($f in $faits) { Write-Host "    $f" }
         }
@@ -795,7 +836,7 @@ while ($true) {
     Write-Host '  11. Ça ne marche pas'
     Write-Host '  12. Aide : avant de commencer'
     Write-Host '   0. Fermer'
-    switch (Read-Ligne 'Votre choix') {
+    switch (Read-Choix) {
         '1' { Update-InstallationJed }
         '2' { New-Installation }
         '3' { Invoke-Action 'Demarrer' 'Démarrer' 'J-ed démarre : il répond en général au bout d''une minute.' }

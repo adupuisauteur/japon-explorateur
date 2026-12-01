@@ -214,9 +214,14 @@ locale).</p>
 </ol>
 
 <h2 id="assistant">10. Ouvrir l'assistant</h2>
-<p>Dans le Terminal (remplacez <code>X.Y.Z</code> par le numéro de la version téléchargée, par exemple
-<code>2.0.3</code>) :</p>
-<span class="commande">bash ~/Téléchargements/japon-explorateur-X.Y.Z/j-ed.sh</span>
+<p>Le plus simple : dans l'application <strong>Fichiers</strong>, ouvrez le dossier
+<code>japon-explorateur-X.Y.Z</code>, clic droit sur <code>j-ed.sh</code> → <strong>Exécuter comme un
+programme</strong>. Le menu s'ouvre dans un Terminal. (Un double-clic sur <code>j-ed.sh</code> l'ouvre seulement dans
+l'éditeur de texte : refermez-le sans rien changer.)</p>
+<p>Ou dans le Terminal (remplacez <code>X.Y.Z</code> par le numéro de la version téléchargée, par exemple
+<code>2.0.3</code> ; <code>xdg-user-dir DOWNLOAD</code> donne le dossier Téléchargements, quelle que soit la langue
+d'Ubuntu, sans accent à taper) :</p>
+<span class="commande">bash "$(xdg-user-dir DOWNLOAD)/japon-explorateur-X.Y.Z/j-ed.sh"</span>
 <p class="attendu">Attendu : « J-ed — Assistant (Linux) », la liste de vos installations (aucune pour l'instant), la
 ligne « Prérequis : tout est prêt » en vert (sinon : choix <strong>9</strong> pour voir ce qui reste à régler, avec un
 lien « Comment faire ? » vers cette page), puis le menu.</p>
@@ -234,9 +239,10 @@ lien « Comment faire ? » vers cette page), puis le menu.</p>
   <li><strong>Proxy</strong> : s'il est réglé dans Ubuntu (<a href="#proxy">étape 3</a>), l'assistant le propose :
     Entrée pour l'utiliser. Il l'écrit dans le fichier <code>.env</code> de l'installation : J-ed s'en sert pendant la
     construction et pour interroger les sources en ligne.</li>
-  <li><strong>Archive</strong> : <strong>2</strong> (archive déjà téléchargée) et le chemin du <code>.zip</code>, par
-    exemple <code>~/Téléchargements/japon-explorateur-X.Y.Z.zip</code> (l'empreinte est trouvée à côté) ; ou
-    <strong>1</strong> pour télécharger la dernière version depuis GitHub.</li>
+  <li><strong>Archive</strong> : <strong>2</strong> (archive déjà téléchargée) et le chemin du <code>.zip</code> :
+    faites <strong>glisser</strong> le fichier <code>.zip</code> depuis l'application Fichiers dans le Terminal (son
+    chemin s'écrit tout seul), puis Entrée ; l'empreinte est trouvée à côté. Ou <strong>1</strong> pour télécharger
+    la dernière version depuis GitHub.</li>
   <li>Gardez le <strong>nom</strong>, le <strong>port</strong>, l'<strong>emplacement</strong>
     (<code>~/J-ed/&lt;nom&gt;-&lt;version&gt;</code>) et le <strong>dossier des sauvegardes</strong>
     (<code>~/J-ed/sauvegardes-&lt;nom&gt;</code>) proposés, ou changez-les ; répondez pour la traduction hors ligne
@@ -250,7 +256,8 @@ lien « Comment faire ? » vers cette page), puis le menu.</p>
   <li>Fin guidée : <strong>1</strong> ouvre Firefox pour <strong>créer le compte administrateur</strong> (identifiant et
     mot de passe de 10 caractères au moins ; un seul clic sur le bouton) ; <strong>2</strong> charge le <strong>jeu
     d'essai</strong> (des notices fictives ; l'aide « Essayer J-ed » guide la visite) ; <strong>3</strong> crée les
-    <strong>raccourcis</strong> du menu Applications ; <strong>0</strong> termine.</li>
+    <strong>raccourcis</strong> du menu Applications et du Bureau ; <strong>0</strong> termine. Si une icône du
+    Bureau ne s'ouvre pas d'un double-clic : clic droit sur l'icône → <strong>Autoriser l'exécution</strong>.</li>
 </ol>
 <div class="conseil">Aucune clé ni aucun mot de passe technique à inventer : l'assistant crée lui-même les clés
 secrètes de l'installation et les écrit dans le fichier <code>.env</code> de son dossier. <strong>Gardez une copie de
@@ -260,8 +267,8 @@ personne. (Le nom commence par un point : dans l'application Fichiers, Ctrl + H 
 « cachés ».)</div>
 <div class="conseil">Le dossier extrait à l'étape 9 ne sert qu'à lancer l'assistant la première fois : J-ed est
 installé dans son propre dossier (par exemple <code>~/J-ed/jed-X.Y.Z</code>), qui contient aussi l'assistant. Ensuite,
-ouvrez l'assistant par le raccourci <strong>« Assistant J-ed »</strong> du menu Applications (touche Super, puis
-tapez « J-ed »), ou par la commande <code>bash ~/J-ed/jed-X.Y.Z/j-ed.sh</code>.</div>
+ouvrez l'assistant par le raccourci <strong>« Assistant J-ed »</strong> du Bureau ou du menu Applications (touche
+Super, puis tapez « J-ed »), ou par la commande <code>bash ~/J-ed/jed-X.Y.Z/j-ed.sh</code>.</div>
 
 <h2 id="entretien">12. Mettre à jour, sauvegarder</h2>
 <ul>

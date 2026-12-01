@@ -1137,8 +1137,9 @@ même ordre que la fenêtre de Windows : il lance les mêmes scripts, avec les m
 installation, suivez le guide **Avant de commencer (Linux)** (fichier `AVANT-DE-COMMENCER-LINUX.html` de
 l'archive) : Terminal, proxy, Docker Engine, groupe `docker`, PowerShell 7.
 
-Pour l'ouvrir, tapez dans le Terminal (en remplaçant le dossier par celui de votre installation), ou choisissez le
-raccourci **Assistant J-ed** du menu Applications :
+Pour l'ouvrir : raccourci **Assistant J-ed** du Bureau ou du menu Applications ; ou, dans l'application Fichiers,
+clic droit sur `j-ed.sh` → **Exécuter comme un programme** ; ou, dans le Terminal (en remplaçant le dossier par celui
+de votre installation) :
 
 ```
 bash ~/J-ed/jed-2.0.3/j-ed.sh
@@ -1146,13 +1147,18 @@ bash ~/J-ed/jed-2.0.3/j-ed.sh
 
 - Tapez le **numéro** d'un choix, puis Entrée. Une valeur entre crochets, par exemple `[8001]`, est proposée :
   Entrée seule la garde. `(O/n)` : Entrée vaut oui ; `(o/N)` : Entrée vaut non.
+- À « Appuyez sur Entrée pour revenir au menu », vous pouvez aussi taper directement le numéro du choix suivant.
+- Pour indiquer un fichier (une archive `.zip`, par exemple), faites-le glisser depuis l'application Fichiers dans le
+  Terminal : son chemin s'écrit tout seul.
 - Ne le lancez jamais avec `sudo` : il refuse (les fichiers de J-ed appartiendraient à l'administrateur).
 - Les installations sont rangées dans `~/J-ed` (par exemple `~/J-ed/jed-2.0.3`), leurs sauvegardes à côté (par
   exemple `~/J-ed/sauvegardes-jed`).
 - **Mettre à jour** : la question avant l'arrêt de l'ancienne version se répond par **o** (oui).
-- **Mot de passe oublié** : le mot de passe ne s'affiche pas pendant la saisie.
-- **Créer les raccourcis** : deux entrées dans le menu Applications (« J-ed - » suivi du nom de l'installation, qui
-  ouvre J-ed dans le navigateur, et « Assistant J-ed »).
+- **Mot de passe oublié** : le mot de passe ne s'affiche pas pendant la saisie ; s'il est trop court (moins de
+  10 caractères), l'assistant le dit tout de suite et le redemande.
+- **Créer les raccourcis** : deux raccourcis (« J-ed - » suivi du nom de l'installation, qui ouvre J-ed dans le
+  navigateur, et « Assistant J-ed »), dans le menu Applications et sur le Bureau. Si une icône du Bureau ne s'ouvre
+  pas d'un double-clic : clic droit sur l'icône → **Autoriser l'exécution**.
 - **Ça ne marche pas** : le compte rendu est enregistré sur le Bureau.
 - **Proxy** : l'assistant propose celui des réglages d'Ubuntu (Paramètres → Réseau → Proxy réseau) ; le service
   Docker a son propre réglage (`/etc/docker/daemon.json`, voir le guide).

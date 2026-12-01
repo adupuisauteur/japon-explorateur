@@ -852,7 +852,7 @@ function Show-NouvelleInstallationJed {
         param($surLigne, $surAttente, $surEtape)
         $ligneEtEtape = { param($l) & $surLigne (Convert-LigneInstallationJed $l -PourRestauration:$restauration); if ($l -match '^== (.+)$') { & $surEtape $Matches[1] } }
         $x = Invoke-ScriptJed -Arguments $arguments -SurLigne $ligneEtEtape -SurAttente $surAttente
-        $m = Get-MessageInstallationJed $x.Code -PourRestauration:$restauration
+        $m = Get-MessageInstallationJed $x.Code -PourRestauration:$restauration -Lignes $x.Lignes
         $res = New-ResultatJed $m.Niveau $m.Titre $m.Texte $x.Journal $null
         if ($x.Code -in @(1, 3, 5)) { $res = Add-ExplicationJed $res $x.Lignes }
         $conseil = Get-ConseilDossierInstallationJed $x.Code $x.Lignes   # 2.0.2 (N15)
@@ -989,6 +989,8 @@ function Show-MotDePasseJed {
     $f.Controls.AddRange(@($liste, $t1, $t2, $info, $bOk, $bNon))
     if ($f.ShowDialog() -ne 'OK') { return }
     if ($t1.Text -cne $t2.Text) { Show-ErreurJed 'Les deux saisies sont différentes : rien n''a changé.'; return }
+    $probleme = Get-ProblemeMotDePasseJed $t1.Text   # 2.0.3 (R8) : dit tout de suite, sans appeler J-ed
+    if ($probleme) { $t1.Text = ''; $t2.Text = ''; Show-ErreurJed "$probleme`n`nRien n'a changé."; return }
     $compte = $c.Comptes[$liste.SelectedIndex].identifiant
     $mot = $t1.Text
     $t1.Text = ''; $t2.Text = ''

@@ -20,6 +20,9 @@ J-ed **sous Linux** (Ubuntu), avec les mêmes garde-fous que sous Windows. Aucun
 - **Plus robuste** : les journaux de Docker ne peuvent plus remplir le disque (taille limitée) ; sous Linux, le
   fichier de réglages `.env`, qui contient les secrets de l'installation, est réservé à votre compte ; quand Docker
   n'est pas installé ou ne répond pas, les scripts le disent clairement, sans message d'erreur en anglais.
+- **Après les premiers essais sous Ubuntu** : la traduction hors ligne (Argos) fonctionne aussi derrière un proxy ;
+  les raccourcis sont aussi posés sur le Bureau ; l'assistant signale tout de suite un mot de passe trop court ; un
+  numéro tapé au lieu de la touche Entrée n'est plus perdu.
 
 ## Version 2.0.2 (24 novembre 2026)
 

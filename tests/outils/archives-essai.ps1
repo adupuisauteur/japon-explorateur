@@ -42,6 +42,15 @@ $Source = (Resolve-Path -LiteralPath $Source).Path
 if (-not (Test-Path -LiteralPath ([System.IO.Path]::Combine($Source, 'docker-compose.yml')))) {
     throw "docker-compose.yml absent de $Source : ce n'est pas le dossier du code de J-ed."
 }
+# 2.0.3 (recette du 30/11, R11) : sur la VM, le dossier source avait perdu .env.example (fichier caché) et les
+# archives d'essai ne s'installaient pas. Refuser une source incomplète, avant de fabriquer quoi que ce soit.
+$manquants = @(foreach ($f in @('.env.example', 'VERSION', 'docker/Dockerfile', 'manage.py', 'installer-j-ed.ps1', 'mettre-a-jour.ps1', 'j-ed.sh', 'LICENSE')) {
+    if (-not (Test-Path -LiteralPath ([System.IO.Path]::Combine($Source, $f)) -PathType Leaf)) { $f }
+})
+if ($manquants.Count -gt 0) {
+    throw ("Dossier source incomplet ($Source) : il manque $($manquants -join ', '). " +
+        "Décompressez de nouveau l'archive d'origine (les fichiers cachés, dont le nom commence par un point, doivent être gardés).")
+}
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Version attendue sous la forme 2.0.3 (reçu : $Version)." }
 if (-not $Sortie) { $Sortie = [System.IO.Path]::Combine([Environment]::GetFolderPath('UserProfile'), 'J-ed', 'archives-essai') }
 New-Item -ItemType Directory -Force -Path $Sortie | Out-Null

@@ -156,6 +156,8 @@ function Arreter([string]$Message, [int]$Code = $CodeArret) {
         Write-Host 'Rien n''a été créé ; aucune autre installation n''a été touchée.' -ForegroundColor Yellow
     }
     $resume = 'arrêt pendant les contrôles, rien n''a été créé'
+    # 2.0.3 (recette du 30/11, R10) : après la décompression, le dossier existe ; le résumé le dit.
+    if ($script:DossierCree) { $resume = 'arrêt après la décompression, dossier créé, rien n''a démarré' }
     if ($Code -eq $CodeConstruction) { $resume = 'construction impossible, rien n''a été démarré' }
     if ($Code -eq $CodeDemarrage) { $resume = 'J-ed ne démarre pas ou ne répond pas' }
     Terminer $Code $resume
@@ -346,7 +348,12 @@ Dire "J-ed $Version décompressé dans : $Destination"
 # --- 3. Fichier .env ------------------------------------------------------------------------------------
 Etape '3/6 Réglages (fichier .env)'
 $Modele = [System.IO.Path]::Combine($Destination, '.env.example')
-if (-not (Test-Path -LiteralPath $Modele)) { Arreter '.env.example absent de l''archive : version trop ancienne pour ce script.' }
+# 2.0.3 (recette du 30/11, R10) : sur la VM, l'archive avait perdu ce fichier caché (archive refaite à partir
+# d'un dossier copié) ; « version trop ancienne » égarait. Dire plutôt que l'archive est incomplète.
+if (-not (Test-Path -LiteralPath $Modele)) {
+    Arreter ('le fichier .env.example manque dans l''archive : elle est incomplète (un fichier caché perdu en la refaisant ?) ' +
+        'ou trop ancienne pour ce script. Reprenez l''archive d''origine, sans la décompresser ni la refaire.')
+}
 $sur = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_'
 $alnum = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
 $valeurs = [ordered]@{

@@ -53,8 +53,13 @@ class Version203Tests(SimpleTestCase):
         guide = read("AVANT-DE-COMMENCER-LINUX.html")
         for commande in ("sudo usermod -aG docker $USER", "docker run --rm hello-world",
                          "81a5a944702b116ea74c88b01ba5f1f46b1cd7c42c36d85e1bae90de1230b4d1",
-                         "/etc/docker/daemon.json", "/etc/apt/apt.conf.d/95proxy", "bash ~/Téléchargements/"):
+                         "/etc/docker/daemon.json", "/etc/apt/apt.conf.d/95proxy",
+                         'bash "$(xdg-user-dir DOWNLOAD)/japon-explorateur-X.Y.Z/j-ed.sh"', "Exécuter comme un"):
             self.assertIn(commande, guide)
+        # Recette du 30/11 (R12) : une commande à copier ne contient aucun accent (« Téléchargements » collé dans le
+        # Terminal était devenu « T\u00e9l… »).
+        for cadre in re.findall(r'<span class="commande">(.*?)</span>', guide, re.S):
+            self.assertTrue(cadre.isascii(), cadre)
         self.assertNotIn("<ol>\n<span", guide)   # jamais de cadre de commande dans une liste numérotée
         # adresse de proxy : seulement la forme à remplacer ou l'exemple fictif
         for adresse in re.findall(r"https?://[A-Za-z0-9.-]+:\d+", guide):

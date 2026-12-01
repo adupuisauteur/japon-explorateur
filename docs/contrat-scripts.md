@@ -33,6 +33,12 @@ Les tests `tests/test_contrat_scripts.py` vérifient que les scripts et ce docum
   de l'installation actuelle) le donnent alors aux commandes qu'ils lancent (variables `HTTP_PROXY`,
   `HTTPS_PROXY`, et `NO_PROXY=localhost,127.0.0.1` s'il est vide), pour le seul script ; un proxy déjà réglé dans
   le terminal est gardé. Rien ne change sous Windows (Docker Desktop s'en charge).
+- **Exceptions au proxy (2.0.3, recette du 30/11)** : avec une variable `NO_PROXY` dans le terminal, Docker Compose
+  la préfère à celle du `.env` (le service Argos la reçoit ainsi). Sous Ubuntu, celle des réglages du proxy
+  (`localhost,127.0.0.0/8,::1`) ne cite ni `127.0.0.1` ni les services de J-ed. `installer-j-ed.ps1`,
+  `mettre-a-jour.ps1`, `reinitialiser-essai.ps1` et l'assistant (commandes `docker compose`) mettent donc, pour le
+  seul processus, la liste du `.env` d'abord, puis les entrées du terminal absentes de celle-ci. Le contrôle de
+  santé d'Argos (`docker/argos/Dockerfile`) ne passe jamais par un proxy.
 - Aucun script ne supprime de volume Docker (`down -v` interdit).
 
 ## Linux : lanceur, menu et contrôles (depuis la 2.0.3, lots 1 à 3)
@@ -65,8 +71,12 @@ Les tests `tests/test_contrat_scripts.py` vérifient que les scripts et ce docum
   (`verifier-migration.ps1 -Dossiers <dossier>` de l'installation), Réinitialiser l'essai (seulement une
   installation d'essai ; sauvegarde avant si demandée ; `reinitialiser-essai.ps1 -SansSauvegarde [-Complet]`, avec
   `REINITIALISER` sur l'entrée standard après que l'utilisateur l'a tapé). Raccourcis : fichiers `.desktop` du menu
-  Applications (`~/.local/share/applications/j-ed-<nom>.desktop` et `j-ed-assistant.desktop`). Compte rendu : sur
-  le Bureau (`xdg-user-dir DESKTOP`, sinon le dossier personnel), mêmes contrôles qu'avec Windows (aucun secret).
+  Applications (`~/.local/share/applications/j-ed-<nom>.desktop` et `j-ed-assistant.desktop`), copiés aussi sur le
+  Bureau quand il existe (`XDG_DESKTOP_DIR` de `~/.config/user-dirs.dirs`, sinon `xdg-user-dir DESKTOP` ; jamais le
+  dossier personnel), exécutables (`755`) et marqués de confiance (`gio set … metadata::trusted true`, sans erreur si
+  `gio` n'y arrive pas) ; après une mise à jour, seuls les raccourcis déjà présents sur le Bureau sont remplacés.
+  Icône : `assistant/j-ed-icone.svg` (fond clair arrondi). Compte rendu : sur le Bureau (même dossier, sinon le
+  dossier personnel), mêmes contrôles qu'avec Windows (aucun secret).
 - **Fichier `.env` réservé au compte** (Linux, 2.0.3, après la rc1) : `installer-j-ed.ps1` (création),
   `mettre-a-jour.ps1` (copie dans la nouvelle version) et l'assistant (proxy écrit dans le `.env`, et la copie
   `.env.avant-proxy-…` qu'il garde) le laissent lisible par son seul propriétaire (`chmod 600`) ;
