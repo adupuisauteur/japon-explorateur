@@ -175,6 +175,16 @@ function Select-Installation([string]$Pour, [switch]$Facultatif) {
     if (-not [int]::TryParse($r, [ref]$num) -or $num -lt 1 -or $num -gt $script:Installations.Count) { return $null }
     $i = $script:Installations[$num - 1]
     if (-not $i.Valide) { Write-Host "Ce dossier n'est pas une installation utilisable : $($i.Probleme)" -ForegroundColor Yellow; return $null }
+    if ($i.Ancien) {
+        # 2.0.3 (recette du 01/12, R14) : comme la fenêtre Windows (2.0.2-rc5, R10). L'ancien dossier, gardé après une
+        # mise à jour, partage les données de la version en service : le démarrer ou le mettre à jour remplacerait
+        # la version en service (et la mise à jour reprendrait son ancien fichier .env). Non par défaut.
+        Write-Host "Ce dossier contient une ancienne version de « $($i.Nom) » ($($i.Version)), gardée après une mise à jour." -ForegroundColor Yellow
+        Write-Host "La version en service est dans : $($i.Remplacant)" -ForegroundColor Yellow
+        Write-Host 'Les deux dossiers utilisent les mêmes données : agir sur l''ancien dossier remplacerait la version en service.' -ForegroundColor Yellow
+        Write-Host 'Choisissez plutôt l''autre numéro de la liste.' -ForegroundColor Yellow
+        if (-not (Read-OuiNon 'Continuer quand même avec l''ancien dossier ?' $false)) { return $null }
+    }
     return $i
 }
 

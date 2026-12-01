@@ -66,6 +66,10 @@ même module (`assistant/AssistantJed.psm1`). Aucun changement des données ; Wi
   (`~/J-ed/jed-essai-2.0.4`), comme à l'installation, et non plus au nom de l'archive. Deux installations mises à jour
   avec la même archive ne demandent donc plus le même dossier (la seconde s'arrêtait : « le dossier de destination
   existe déjà »). Si le nom est pris, l'assistant ajoute `-2`, `-3`…
+- **Menu Linux, ancien dossier** (1er décembre) : choisir par son numéro un « ancien dossier » (gardé après une
+  mise à jour) n'est plus accepté sans avertissement. Comme dans la fenêtre Windows, l'assistant dit où est la version
+  en service et demande « Continuer quand même ? » (non par défaut). Sur la machine virtuelle, une mise à jour était
+  partie de l'ancien dossier 2.0.2, avec son ancien fichier `.env` (réussie, sans dommage constaté).
 
 ## 2.0.2 — 24 novembre 2026
 

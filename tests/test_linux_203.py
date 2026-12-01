@@ -595,6 +595,25 @@ class MiseAJourLinuxTests(LinuxTestCase):
         self.assertIn("OK — Mise à jour réussie", self.sortie)
         self.assertEqual(list((self.tmp / "jed-essai-2.0.3").iterdir()), [], "dossier déjà pris : pas touché")
 
+    def test_r14_old_folder_is_not_updated_without_confirmation(self):
+        # Recette du 01/12 : avec plusieurs installations, le menu acceptait le numéro d'un « ancien dossier » ; la
+        # mise à jour partait alors de lui (et de son ancien .env). Comme la fenêtre Windows : avertissement, non
+        # par défaut.
+        nouvelle = self.make_install("jed-essai-2.0.3", "jed-essai", port=8001, version="2.0.3", sauvegardes=str(self.sauv))
+        autre = self.make_install("autre-2.0.3", "autre", port=8002, version="2.0.3")
+        self.liste.write_text(f"{self.install}\n{nouvelle}\n{autre}\n", encoding="utf-8")
+        en_marche = json.dumps([
+            {"Name": "jed-essai", "Status": "running(8)", "ConfigFiles": str(nouvelle / "docker-compose.yml")},
+            {"Name": "autre", "Status": "running(7)", "ConfigFiles": str(autre / "docker-compose.yml")}])
+        r = self.menu("1", "2", "", "0", fake_compose_ls=en_marche)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("ancien dossier (en service : 2.0.3)", self.sortie)
+        self.assertIn("Ce dossier contient une ancienne version de « jed-essai » (2.0.2)", self.sortie)
+        self.assertIn(f"La version en service est dans : {nouvelle}", self.sortie)
+        self.assertIn("Continuer quand même avec l'ancien dossier ? (o/N)", self.sortie)
+        self.assertFalse(any("compose build" in c for c in self.calls()))
+        self.assertFalse(list(self.sauv.glob("mise-a-jour-*.log")), "aucune mise à jour lancée")
+
     def test_r13_destination_skips_the_current_folder_on_reinstall(self):
         commande = (f"Import-Module '{MODULE}'; $i = [pscustomobject]@{{ Nom = 'jed-essai'; "
                     f"Dossier = '{self.tmp / 'jed-essai-2.0.3'}' }}; Get-DestinationMiseAJourJed -Installation $i -Version '2.0.3'")
