@@ -74,6 +74,10 @@ même module (`assistant/AssistantJed.psm1`). Aucun changement des données ; Wi
 - **Menu Linux, choix d'une installation** (1er décembre, demande de l'utilisateur) : les installations proposées
   sont rappelées juste au-dessus de la question, avec leur numéro (les anciens dossiers ne sont pas proposés) ; plus
   besoin de remonter jusqu'à la liste de l'accueil.
+- **Icône de l'assistant** (1er décembre, choix de l'utilisateur) : le raccourci « Assistant J-ed » a sa propre icône,
+  celle de J-ed avec une petite pastille « outil », pour le reconnaître d'un coup d'œil sur le Bureau.
+- Menu Linux : les messages techniques du navigateur (« Gtk-Message… ») ne s'affichent plus dans le menu ; la fin
+  d'une nouvelle installation annonce « encore deux étapes (et les raccourcis, si vous le souhaitez) ».
 
 ## 2.0.2 — 24 novembre 2026
 

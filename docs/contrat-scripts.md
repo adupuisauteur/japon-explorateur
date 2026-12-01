@@ -75,7 +75,8 @@ Les tests `tests/test_contrat_scripts.py` vérifient que les scripts et ce docum
   Bureau quand il existe (`XDG_DESKTOP_DIR` de `~/.config/user-dirs.dirs`, sinon `xdg-user-dir DESKTOP` ; jamais le
   dossier personnel), exécutables (`755`) et marqués de confiance (`gio set … metadata::trusted true`, sans erreur si
   `gio` n'y arrive pas) ; après une mise à jour, seuls les raccourcis déjà présents sur le Bureau sont remplacés.
-  Icône : `assistant/j-ed-icone.svg` (fond clair arrondi). Compte rendu : sur le Bureau (même dossier, sinon le
+  Icônes : `assistant/j-ed-icone.svg` (fond clair arrondi) pour J-ed ; `assistant/j-ed-assistant-icone.svg` (la même,
+  avec une pastille « outil ») pour l'assistant. Compte rendu : sur le Bureau (même dossier, sinon le
   dossier personnel), mêmes contrôles qu'avec Windows (aucun secret).
 - **Fichier `.env` réservé au compte** (Linux, 2.0.3, après la rc1) : `installer-j-ed.ps1` (création),
   `mettre-a-jour.ps1` (copie dans la nouvelle version) et l'assistant (proxy écrit dans le `.env`, et la copie

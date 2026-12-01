@@ -1095,9 +1095,14 @@ function New-RaccourcisLinuxJed {
     $lanceur = Join-CheminJed $DossierAssistant 'j-ed.sh'
     if (Test-Path -LiteralPath $lanceur) {
         $assistant = Join-CheminJed $Dossier 'j-ed-assistant.desktop'
+        # 2.0.3 (recette du 01/12, R20, choix A) : icône de l'assistant distincte (pastille « outil »), pour la
+        # reconnaître sans lire son nom ; sinon la même que J-ed.
+        $ligneIconeAssistant = $ligneIcone
+        $iconeAssistant = Join-CheminJed $DossierAssistant (Join-CheminJed 'assistant' 'j-ed-assistant-icone.svg')
+        if (Test-Path -LiteralPath $iconeAssistant) { $ligneIconeAssistant = "Icon=$iconeAssistant`n" }
         $texte = "[Desktop Entry]`nType=Application`nVersion=1.0`nName=Assistant J-ed`n" +
             "Comment=Installer, mettre à jour, vérifier et sauvegarder J-ed`n" +
-            "Exec=bash $(ConvertTo-ArgumentDesktopJed $lanceur)`nPath=$DossierAssistant`n$ligneIcone" +
+            "Exec=bash $(ConvertTo-ArgumentDesktopJed $lanceur)`nPath=$DossierAssistant`n$ligneIconeAssistant" +
             "Terminal=true`nCategories=Utility;`n"
         [System.IO.File]::WriteAllText($assistant, $texte, $script:Utf8SansBom)
         $ecrits.Add($assistant)

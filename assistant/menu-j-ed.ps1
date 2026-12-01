@@ -122,7 +122,14 @@ function Open-AdresseJed([string]$Cible) {
     <# Ouvre une adresse ou un dossier avec le programme habituel d'Ubuntu (xdg-open), et l'affiche toujours. #>
     Write-Host "  $Cible"
     if (Get-Command xdg-open -ErrorAction SilentlyContinue) {
-        try { Start-Process -FilePath 'xdg-open' -ArgumentList $Cible -ErrorAction Stop | Out-Null } catch { }
+        # 2.0.3 (recette du 01/12, R19) : les messages du navigateur (« Gtk-Message… ») ne s'affichent plus dans le
+        # menu, où ils faisaient croire qu'il attendait quelque chose. Lancé sans attendre, sorties vers /dev/null.
+        try {
+            $p = New-Object System.Diagnostics.ProcessStartInfo 'sh'
+            foreach ($a in @('-c', 'xdg-open "$1" >/dev/null 2>&1 &', 'sh', $Cible)) { $p.ArgumentList.Add($a) }
+            $p.UseShellExecute = $false
+            [System.Diagnostics.Process]::Start($p) | Out-Null
+        } catch { }
     }
 }
 
@@ -730,7 +737,8 @@ function New-Installation {
 function Show-FinInstallation($Installation) {
     <# Fin guidée, comme la fenêtre Windows : compte administrateur, puis jeu d'essai. #>
     while ($true) {
-        Write-Titre "« $($Installation.Nom) » est installée : encore deux étapes"
+        # 2.0.3 (recette du 01/12, R18) : deux étapes, puis les raccourcis si on le souhaite (trois choix).
+        Write-Titre "« $($Installation.Nom) » est installée : encore deux étapes (et les raccourcis, si vous le souhaitez)"
         Write-Host '   1. Créer le compte administrateur (ouvre le navigateur)'
         Write-Host '   2. Charger le jeu d''essai (notices fictives)'
         Write-Host '   3. Créer les raccourcis (menu Applications, Bureau)'

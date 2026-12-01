@@ -444,6 +444,21 @@ class MenuTests(LinuxTestCase):
         self.assertEqual(recu.read_text().strip(), str(page))
         self.assertNotIn("arrive avec le lot", MENU.read_text(encoding="utf-8-sig"))
 
+    def test_r19_browser_messages_stay_out_of_the_menu(self):
+        # Recette du 01/12 : « Gtk-Message: … atk-bridge … » de Firefox s'affichait après « Votre choix : ».
+        recu = self.tmp / "ouvert.txt"
+        outil = self.outils / "xdg-open"
+        outil.write_text(f"#!/bin/sh\necho \"$1\" >> '{recu}'\necho 'Gtk-Message: bavard'\necho 'Gtk-Message: bavard' >&2\n")
+        outil.chmod(0o755)
+        r = self.menu("12", "", "0")
+        for _ in range(50):
+            if recu.exists():
+                break
+            time.sleep(0.1)
+        time.sleep(0.3)
+        self.assertEqual(recu.read_text().strip(), str(ROOT / "AVANT-DE-COMMENCER-LINUX.html"))
+        self.assertNotIn("Gtk-Message", r.stdout + r.stderr)
+
     def test_add_installation(self):
         self.menu("8", str(self.tmp / "nulle-part"), "", "0")
         self.assertIn("Dossier non ajouté", self.sortie)
@@ -1350,6 +1365,7 @@ class Recette30NovTests(LinuxTestCase):
         (self.install / "j-ed.sh").write_text("#!/bin/sh\n")
         (self.install / "assistant").mkdir()
         shutil.copy(ROOT / "assistant" / "j-ed-icone.svg", self.install / "assistant" / "j-ed-icone.svg")
+        shutil.copy(ROOT / "assistant" / "j-ed-assistant-icone.svg", self.install / "assistant" / "j-ed-assistant-icone.svg")
         self.ajouter(self.install)
         self.en_marche = json.dumps([{"Name": "jed-essai", "Status": "running(8)",
                                       "ConfigFiles": str(self.install / "docker-compose.yml")}])
@@ -1416,6 +1432,9 @@ class Recette30NovTests(LinuxTestCase):
             self.assertIn(f"set {copie} metadata::trusted true", (self.tmp / "gio.log").read_text())
         self.assertIn(f"Icon={self.install / 'assistant' / 'j-ed-icone.svg'}",
                       (bureau / "j-ed-jed-essai.desktop").read_text(encoding="utf-8"))
+        # R20 (choix A de l'utilisateur, 01/12) : l'assistant a sa propre icône (pastille « outil »).
+        self.assertIn(f"Icon={self.install / 'assistant' / 'j-ed-assistant-icone.svg'}",
+                      (bureau / "j-ed-assistant.desktop").read_text(encoding="utf-8"))
         self.assertIn("Les deux sont aussi sur le Bureau", self.sortie)
         self.assertIn("« Autoriser l'exécution »", self.sortie)
         self.assertNotIn("Exécuter comme un programme", self.sortie)
