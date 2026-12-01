@@ -78,6 +78,9 @@ même module (`assistant/AssistantJed.psm1`). Aucun changement des données ; Wi
   celle de J-ed avec une petite pastille « outil », pour le reconnaître d'un coup d'œil sur le Bureau.
 - Menu Linux : les messages techniques du navigateur (« Gtk-Message… ») ne s'affichent plus dans le menu ; la fin
   d'une nouvelle installation annonce « encore deux étapes (et les raccourcis, si vous le souhaitez) ».
+- **Menu Linux ouvert depuis une installation** (1er décembre, idée de l'utilisateur) : quand le `j-ed.sh` lancé est
+  celui d'une installation (par exemple par le raccourci « Assistant J-ed »), cette installation est marquée « celle de
+  cet assistant » et proposée à chaque choix : Entrée la choisit, un autre numéro en choisit une autre.
 
 ## 2.0.2 — 24 novembre 2026
 

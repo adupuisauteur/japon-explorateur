@@ -181,15 +181,21 @@ function Select-Installation([string]$Pour, [switch]$Facultatif) {
     # (au lieu de passer à la question suivante comme si aucune installation n'avait été choisie).
     # 2.0.3 (recette du 01/12, R17, demande de l'utilisateur) : les installations proposées sont rappelées juste
     # au-dessus de la question, avec le numéro de la liste d'accueil (les anciens dossiers ne sont pas proposés).
+    # 2.0.3 (recette du 01/12, R21, idée de l'utilisateur) : l'assistant lancé depuis le dossier d'une installation
+    # (son j-ed.sh) propose celle-ci : Entrée la choisit ; un autre numéro choisit une autre installation.
+    $parDefaut = ''
+    $cleIci = Get-CleCheminJed $Racine
     Write-Host ''
     for ($n = 0; $n -lt $script:Installations.Count; $n++) {
         $x = $script:Installations[$n]
         if (-not $x.Valide -or $x.Ancien) { continue }
-        Write-Host ("  [{0}] {1,-24} {2,-10} port {3,-6} {4}" -f ($n + 1), $x.Nom, $x.Version, $x.Port, $x.Etat)
+        $marque = ''
+        if ((Get-CleCheminJed $x.Dossier) -eq $cleIci) { $parDefaut = "$($n + 1)"; $marque = '   ← celle de cet assistant' }
+        Write-Host ("  [{0}] {1,-24} {2,-10} port {3,-6} {4}{5}" -f ($n + 1), $x.Nom, $x.Version, $x.Port, $x.Etat, $marque)
         Write-Host "      $($x.Dossier)" -ForegroundColor DarkGray
     }
     while ($true) {
-        $r = Read-Ligne "Numéro de l'installation $Pour (0 : retour)"
+        $r = Read-Ligne "Numéro de l'installation $Pour (0 : retour)" $parDefaut
         $num = 0
         if (-not [int]::TryParse($r, [ref]$num) -or $num -lt 1 -or $num -gt $script:Installations.Count) { return $null }
         $i = $script:Installations[$num - 1]

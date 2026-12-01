@@ -654,6 +654,28 @@ class MiseAJourLinuxTests(LinuxTestCase):
         self.assertIn(str(nouvelle), rappel)
         self.assertNotIn("[2]", rappel)
 
+    def test_r21_installation_of_this_assistant_is_proposed(self):
+        # Idée de l'utilisateur (01/12) : le j-ed.sh du dossier d'une installation propose cette installation.
+        nouvelle = self.make_install("jed-essai-2.0.3", "jed-essai", port=8001, version="2.0.3", sauvegardes=str(self.sauv))
+        autre = self.make_install("autre-2.0.3", "autre", port=8002, version="2.0.3")
+        self.liste.write_text(f"{self.install}\n{nouvelle}\n{autre}\n", encoding="utf-8")
+        (nouvelle / "assistant").mkdir()
+        for f in ("menu-j-ed.ps1", "AssistantJed.psm1"):
+            shutil.copy(ROOT / "assistant" / f, nouvelle / "assistant" / f)
+        en_marche = json.dumps([
+            {"Name": "jed-essai", "Status": "running(8)", "ConfigFiles": str(nouvelle / "docker-compose.yml")},
+            {"Name": "autre", "Status": "running(7)", "ConfigFiles": str(autre / "docker-compose.yml")}])
+        r = subprocess.run([PWSH, "-NoProfile", "-File", str(nouvelle / "assistant" / "menu-j-ed.ps1")],
+                           capture_output=True, text=True, timeout=300,
+                           env=self.env(FAKE_ACTUEL=str(nouvelle), FAKE_COMPOSE_LS=en_marche),
+                           input="5\n\n\n0\n")
+        sortie = r.stdout
+        self.assertEqual(r.returncode, 0, sortie + r.stderr)
+        self.assertRegex(sortie, r"\[3\] jed-essai\s+2\.0\.3\s+port 8001\s+en marche\s+← celle de cet assistant")
+        self.assertIn("Numéro de l'installation à ouvrir (0 : retour) [3] :", sortie)
+        self.assertIn("http://localhost:8001/", sortie)
+        self.assertNotIn("http://localhost:8002/", sortie)
+
     def test_r13_destination_skips_the_current_folder_on_reinstall(self):
         commande = (f"Import-Module '{MODULE}'; $i = [pscustomobject]@{{ Nom = 'jed-essai'; "
                     f"Dossier = '{self.tmp / 'jed-essai-2.0.3'}' }}; Get-DestinationMiseAJourJed -Installation $i -Version '2.0.3'")

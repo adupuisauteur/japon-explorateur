@@ -1160,6 +1160,9 @@ bash ~/J-ed/jed-2.0.3/j-ed.sh
 - **Mettre à jour une installation** : la nouvelle version va dans un nouveau dossier nommé d'après l'installation et
   la version (par exemple `~/J-ed/jed-2.0.4`, avec `-2` si ce nom est déjà pris) ; l'ancien dossier est gardé. Il
   apparaît dans la liste comme « ancien dossier » : choisissez toujours l'autre numéro (l'assistant vous prévient).
+- **Choisir une installation** : l'assistant rappelle les installations, avec leur numéro, juste avant de demander
+  laquelle. Ouvert depuis le dossier d'une installation (par exemple par le raccourci « Assistant J-ed »), il propose
+  celle-ci entre crochets : Entrée suffit.
 - **Mot de passe oublié** : le mot de passe ne s'affiche pas pendant la saisie ; s'il est trop court (moins de
   10 caractères), l'assistant le dit tout de suite et le redemande.
 - **Créer les raccourcis** : deux raccourcis (« J-ed - » suivi du nom de l'installation, qui ouvre J-ed dans le
