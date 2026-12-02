@@ -23,6 +23,8 @@ Argos et l'IA locale s'installent dans **Moteurs locaux** : voir [Argos et IA lo
 
 - Chaque clé est **personnelle**, enregistrée chiffrée, jamais affichée en entier. **Tester** vérifie la clé et lit
   le quota restant quand le service le permet.
+- **Gardez une copie de vos clés en lieu sûr** : J-ed ne peut pas les réafficher. Une clé **« À ressaisir »** vient
+  d'une sauvegarde faite sur une autre installation : voir [Les fonctions IA et vos clés](aide:fonctions-ia).
 - La première fois qu'un texte part vers un service, J-ed résume ses **conditions d'utilisation des textes envoyés**
   (conservation, usage pour l'entraînement) et vous demande d'en prendre connaissance.
 - **Projets confidentiels** : seuls les moteurs qui travaillent sur votre ordinateur sont permis.

@@ -65,7 +65,7 @@ def backup_restore(request, pk):
                                 "rien n'a été modifié.")
         return redirect("backups:list")
     try:
-        log = restore_backup(job.path)
+        log = restore_backup(job.path, marquer_cles=True)  # 2.0.4 : pas de redémarrage ici
     except Exception as exc:
         messages.error(request, f"Restauration impossible ({exc.__class__.__name__} : {exc}). "
                                 f"Sauvegarde de sécurité : {safety.path}")

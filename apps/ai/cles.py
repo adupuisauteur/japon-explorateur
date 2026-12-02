@@ -1,0 +1,237 @@
+"""2.0.4 (lot 1) : clés d'API lisibles ou « à ressaisir » sur cette installation.
+
+Critère (note de version 2.0.4, § 4) : « cette installation sait-elle relire la clé ? », et non « même machine ».
+
+- Une clé chiffrée avec une autre clé de chiffrement (sauvegarde restaurée sur une autre installation) est marquée
+  « à ressaisir ». Elle n'est **jamais effacée** : si la ligne AI_KEYS_ENCRYPTION_KEY de l'ancienne installation est
+  recopiée dans le .env, le contrôle suivant (au démarrage de J-ed) la rend de nouveau utilisable (« non testée »).
+  Attention : « docker compose restart » ne relit pas le .env ; il faut « Arrêter » puis « Démarrer »
+  (« docker compose up -d »), qui recrée les conteneurs avec la nouvelle valeur.
+- Les clés appartiennent à chaque utilisateur : seul leur titulaire peut les ressaisir. Chacun est donc prévenu par
+  une notification, une seule fois par passage à « à ressaisir ».
+- Aucune clé n'est jamais affichée, renvoyée ni journalisée ici : seuls des nombres et des noms de services sortent.
+
+Les requêtes ne lisent que quelques colonnes présentes depuis la 2.0.0 (identifiant, compte, service, clé chiffrée,
+état) et les changements passent par ``update()`` : le contrôle reste possible juste après la restauration d'une
+sauvegarde plus ancienne, avant la mise à niveau de la base au redémarrage.
+"""
+import hashlib
+import logging
+from dataclasses import dataclass, field
+
+from cryptography.fernet import Fernet, InvalidToken
+from django.conf import settings
+
+logger = logging.getLogger(__name__)
+
+A_RESSAISIR = "a_ressaisir"
+#: rappel donné à chaque enregistrement d'une clé d'API (demande de l'utilisateur du 02/12)
+GARDER_CLE = ("Gardez-en une copie en lieu sûr : J-ed ne pourra jamais vous la réafficher, et vous pourriez avoir à la "
+              "ressaisir après une restauration sur une autre installation ou un changement d'ordinateur.")
+#: état donné à une clé « à ressaisir » redevenue lisible : à tester de nouveau, utilisable
+RETABLIE = "untested"
+
+
+@dataclass
+class Cle:
+    table: str          # "ia" ou "moteur"
+    pk: int
+    user_id: int
+    service: str        # libellé du service (OpenAI, DeepL…)
+    status: str
+    lisible: bool
+
+
+@dataclass
+class Bilan:
+    cles: list = field(default_factory=list)
+    cle_absente: bool = False   # AI_KEYS_ENCRYPTION_KEY absente ou invalide : rien n'est évalué
+
+    @property
+    def total(self):
+        return len(self.cles)
+
+    @property
+    def lisibles(self):
+        return sum(1 for c in self.cles if c.lisible)
+
+    @property
+    def illisibles(self):
+        return [c for c in self.cles if not c.lisible]
+
+
+@dataclass
+class Resultat:
+    bilan: Bilan
+    marquees: list = field(default_factory=list)
+    retablies: list = field(default_factory=list)
+    notifies: int = 0
+
+
+def _fernet_de(cle):
+    """Fernet d'une clé de chiffrement donnée, ou None si elle est absente ou invalide."""
+    if not cle:
+        return None
+    try:
+        return Fernet(cle.encode("ascii") if isinstance(cle, str) else cle)
+    except (ValueError, TypeError, UnicodeEncodeError):
+        return None
+
+
+def _lisible(fernet, jeton):
+    try:
+        fernet.decrypt(jeton.encode("ascii"))
+        return True
+    except (InvalidToken, ValueError, TypeError, UnicodeEncodeError):
+        return False
+
+
+def _libelles():
+    from apps.ai.models import PROVIDERS
+    from apps.translation.models import SETTING_ENGINES
+
+    return dict(PROVIDERS), dict(SETTING_ENGINES)
+
+
+def _lignes():
+    """(table, pk, compte, code du service, clé chiffrée, état) de chaque clé enregistrée (non effacée)."""
+    from apps.ai.models import AIProviderCredential
+    from apps.translation.models import EngineSetting
+
+    for pk, user_id, code, jeton, status in (AIProviderCredential.objects.exclude(encrypted_key="")
+                                             .values_list("pk", "user_id", "provider", "encrypted_key", "status")
+                                             .order_by("pk")):
+        yield "ia", pk, user_id, code, jeton, status
+    for pk, user_id, code, jeton, status in (EngineSetting.objects.exclude(encrypted_key="")
+                                             .values_list("pk", "user_id", "engine", "encrypted_key", "status")
+                                             .order_by("pk")):
+        yield "moteur", pk, user_id, code, jeton, status
+
+
+def analyser():
+    """Bilan en lecture seule : chaque clé enregistrée est-elle lisible avec la clé de chiffrement locale ?"""
+    fernet = _fernet_de(settings.AI_KEYS_ENCRYPTION_KEY)
+    ia, moteurs = _libelles()
+    bilan = Bilan(cle_absente=fernet is None)
+    for table, pk, user_id, code, jeton, status in _lignes():
+        if status == "revoked":
+            continue
+        service = (ia if table == "ia" else moteurs).get(code, code)
+        lisible = bool(fernet) and _lisible(fernet, jeton)
+        bilan.cles.append(Cle(table, pk, user_id, service, status, lisible))
+    return bilan
+
+
+def verifier_et_marquer(*, notifier=True):
+    """Marque « à ressaisir » les clés illisibles ici, rétablit celles redevenues lisibles, prévient les titulaires.
+
+    Sans clé de chiffrement locale valide, rien n'est modifié (on ne saurait pas distinguer une clé d'une autre
+    installation d'une installation mal configurée) : le bilan le signale.
+    """
+    from apps.ai.models import AIProviderCredential
+    from apps.translation.models import EngineSetting
+
+    bilan = analyser()
+    resultat = Resultat(bilan=bilan)
+    if bilan.cle_absente:
+        return resultat
+    modeles = {"ia": AIProviderCredential, "moteur": EngineSetting}
+    resultat.marquees = [c for c in bilan.cles if not c.lisible and c.status != A_RESSAISIR]
+    resultat.retablies = [c for c in bilan.cles if c.lisible and c.status == A_RESSAISIR]
+    for table, modele in modeles.items():
+        a_marquer = [c.pk for c in resultat.marquees if c.table == table]
+        if a_marquer:
+            modele.objects.filter(pk__in=a_marquer).update(status=A_RESSAISIR)
+        a_retablir = [c.pk for c in resultat.retablies if c.table == table]
+        if a_retablir:
+            modele.objects.filter(pk__in=a_retablir, status=A_RESSAISIR).update(status=RETABLIE)
+    for c in resultat.marquees:
+        c.status = A_RESSAISIR
+    for c in resultat.retablies:
+        c.status = RETABLIE
+    if notifier and resultat.marquees:
+        resultat.notifies = prevenir_titulaires(resultat.marquees)
+    return resultat
+
+
+def prevenir_titulaires(cles):
+    """Une notification par titulaire, qui nomme ses services (jamais la clé). Renvoie le nombre envoyé."""
+    from django.contrib.auth import get_user_model
+    from django.urls import reverse
+
+    from apps.notifications.services import notify
+
+    par_compte = {}
+    for c in cles:
+        par_compte.setdefault(c.user_id, []).append(c)
+    comptes = get_user_model().objects.in_bulk(list(par_compte))
+    envoyes = 0
+    for user_id, siennes in par_compte.items():
+        user = comptes.get(user_id)
+        if user is None:
+            continue
+        services = sorted({c.service for c in siennes})
+        if len(services) == 1:
+            titre = f"Votre clé d'API {services[0]} est à ressaisir"
+        else:
+            titre = "Vos clés d'API sont à ressaisir : " + ", ".join(services)
+        lien = reverse("ai:providers") if any(c.table == "ia" for c in siennes) else reverse("translation:engines")
+        corps = ("Cette installation de J-ed a été restaurée à partir d'une sauvegarde faite ailleurs : "
+                 "ces clés ne peuvent pas être relues ici. Elles n'ont pas été effacées. "
+                 "Ressaisissez-les dans vos réglages (IA → Fournisseurs, ou Traduction → Moteurs). "
+                 "J-ed ne réaffiche jamais une clé : reprenez-la là où vous l'avez gardée, ou créez-en une "
+                 "nouvelle sur le site du service (certains ne montrent une clé qu'une seule fois). "
+                 "Si l'administrateur recopie l'ancienne clé de chiffrement, elles redeviendront utilisables "
+                 "sans rien faire.")
+        if notify(user, "api_keys", titre, body=corps, link=lien, severity="warning",
+                  group_key="cles-api-a-ressaisir") is not None:
+            envoyes += 1
+    return envoyes
+
+
+def essayer_cles(candidates):
+    """Pour chaque clé de chiffrement proposée : nombre de clés d'API enregistrées qu'elle sait relire.
+
+    Sert à l'assistant et au menu pour retrouver, parmi les installations de l'ordinateur, celle d'où vient une
+    sauvegarde. Les clés proposées arrivent par l'entrée standard ; elles ne sont ni gardées ni affichées.
+    """
+    jetons = [jeton for _t, _pk, _u, _c, jeton, status in _lignes() if status != "revoked"]
+    resultats = []
+    for candidate in candidates:
+        fernet = _fernet_de(candidate.strip())
+        resultats.append(sum(1 for j in jetons if _lisible(fernet, j)) if fernet else 0)
+    return resultats, len(jetons)
+
+
+def empreinte(cle=None):
+    """Empreinte courte (SHA-256, 16 caractères) de la clé de chiffrement, notée dans le manifeste des sauvegardes.
+
+    Elle permet de reconnaître la clé, jamais de la retrouver. Chaîne vide si aucune clé n'est configurée.
+    """
+    cle = settings.AI_KEYS_ENCRYPTION_KEY if cle is None else cle
+    if not cle:
+        return ""
+    return hashlib.sha256(cle.strip().encode("utf-8")).hexdigest()[:16]
+
+
+def phrases_restauration(bilan, *, marquees):
+    """Lignes de fin de restauration (commande, page des sauvegardes, assistant et menu)."""
+    if bilan.cle_absente:
+        if bilan.total:
+            return ["Clés d'API : AI_KEYS_ENCRYPTION_KEY est absente du fichier .env : les clés de la sauvegarde ne "
+                    "peuvent pas être relues. Recopiez la ligne AI_KEYS_ENCRYPTION_KEY de l'ancienne installation, "
+                    "puis arrêtez et démarrez de nouveau J-ed (« Arrêter » puis « Démarrer »)."]
+        return []
+    if not bilan.total:
+        return []
+    n = len(bilan.illisibles)
+    if not n:
+        return [f"Clés d'API : {bilan.total} clé(s), toutes lisibles ici ; rien à ressaisir."]
+    suite = ("elles sont marquées « à ressaisir » et chaque utilisateur concerné est prévenu."
+             if marquees else
+             "sinon, elles seront marquées « à ressaisir » au redémarrage de J-ed, et chaque utilisateur "
+             "concerné sera prévenu.")
+    return [f"Clés d'API : {n} clé(s) sur {bilan.total} ne sont pas lisibles ici (sauvegarde faite sur une autre "
+            "installation). Pour les garder sans les ressaisir : recopiez la ligne AI_KEYS_ENCRYPTION_KEY de "
+            "l'ancienne installation dans le fichier .env, puis arrêtez et démarrez de nouveau J-ed "
+            f"(« Arrêter » puis « Démarrer ») ; {suite}"]

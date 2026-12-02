@@ -928,9 +928,9 @@ function Show-RestaurationJed {
         $rExistante.Text = 'Dans une installation existante (choisissez-la d''abord dans la liste)'
         $rExistante.Enabled = $false
     }
-    $note = New-EtiquetteJed ("Bon à savoir : dans une nouvelle installation, les clés d'API des IA enregistrées dans la sauvegarde ne sont pas " +
-        "lisibles (elles restent chiffrées avec la clé de l'installation d'origine) : il faudra les saisir à nouveau. " +
-        "Une sauvegarde d'une version plus ancienne est mise à niveau au redémarrage.") 16 146 640 90
+    $note = New-EtiquetteJed ("Bon à savoir : si la sauvegarde vient d'une autre installation de cet ordinateur, l'assistant propose de reprendre " +
+        "sa clé de chiffrement : les clés d'API restent alors utilisables. Sinon, chaque utilisateur concerné est prévenu " +
+        "dans J-ed qu'il doit ressaisir les siennes. Une sauvegarde d'une version plus ancienne est mise à niveau au redémarrage.") 16 146 640 90
     $bOk = New-BoutonJed 'Continuer' 316 280 160
     $bOk.DialogResult = 'OK'
     $bNon = New-BoutonJed 'Annuler' 496 280 160
@@ -954,7 +954,15 @@ function Show-RestaurationJed {
     [void](Start-OperationJed "Restaurer dans « $($cible.Nom) »" {
         param($surLigne, $surAttente, $surEtape)
         & $surEtape 'Restauration en cours (une à quelques minutes)…'
-        $x = Invoke-RestaurationJed $cible $fichier -SurAttente $surAttente -SurLigne $surLigne
+        # 2.0.4 (lot 1) : reprise de la clé de chiffrement de l'installation d'origine, proposée (Oui conseillé).
+        $surReprise = {
+            param($origine)
+            return Confirm-ChoixJed ("Des clés d'API de cette sauvegarde ne sont pas lisibles dans « $($cible.Nom) ».`n`n" +
+                "Elles viennent de « $($origine.Nom) ». Reprendre sa clé de chiffrement ?`n`n" +
+                "Oui (conseillé) : les clés d'API restent utilisables, personne n'a rien à ressaisir. Une copie du fichier .env " +
+                "est gardée.`nNon : chaque utilisateur concerné sera prévenu de ressaisir ses clés.") 'Clés d''API'
+        }
+        $x = Invoke-RestaurationJed $cible $fichier -SurAttente $surAttente -SurLigne $surLigne -SurReprise $surReprise
         if ($x.Ok) { return New-ResultatJed 'ok' 'Sauvegarde restaurée' $x.Message $null $null }
         return Add-ExplicationJed (New-ResultatJed 'erreur' 'Restauration impossible' $x.Message $null $null) @($x.Message)
     })

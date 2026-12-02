@@ -45,6 +45,9 @@ EOF
 
 if [ "${RUN_MIGRATIONS:-1}" = "1" ]; then
   python manage.py migrate --noinput
+  # 2.0.4 : clés d'API illisibles ici → « à ressaisir » (titulaires prévenus) ; redevenues lisibles → utilisables.
+  # Ne bloque jamais le démarrage.
+  python manage.py verifier_cles_api || echo "Contrôle des clés d'API impossible : J-ed démarre quand même." >&2
   python manage.py seed_sources
   python manage.py collectstatic --noinput -v 0
 fi

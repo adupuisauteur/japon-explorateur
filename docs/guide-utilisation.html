@@ -124,6 +124,9 @@ se met en pause. L'administrateur est aussi prévenu des dysfonctionnements.</p>
 <h3 id="notifications--choisir-ce-qui-vous-est-signale">Choisir ce qui vous est signalé</h3>
 <p>Notifications → <strong>Préférences</strong> : vous activez ou désactivez chaque type (tâche terminée, terminée avec des erreurs,
 en pause). L'administrateur choisit aussi la gravité minimale des fenêtres de dysfonctionnement.</p>
+<p>Une notification <strong>« Clés d'API »</strong> est toujours remise, car vous seul pouvez ressaisir vos clés : elle vous
+prévient quand l'une d'elles est « à ressaisir » après une restauration (voir
+<a href="#fonctions-ia">Les fonctions IA et vos clés</a>).</p>
 <p>Si vous n'êtes pas connecté au moment de l'événement, la fenêtre attend votre prochaine visite. Un bouton envoie
 une notification d'essai, pour voir à quoi elle ressemble.</p></section><section id='signaler-un-probleme'><h2>Signaler un problème</h2><p class=lead>Que faire quand quelque chose ne marche pas.</p><p>Quand une opération échoue, J-ed affiche un message qui dit ce qui s'est passé. Il ne masque jamais une erreur.</p>
 <h3 id="signaler-un-probleme--signaler">Signaler</h3>
@@ -495,6 +498,8 @@ Le deuxième moteur n'est jamais utilisé d'office : il vous est seulement propo
 <ul>
 <li>Chaque clé est <strong>personnelle</strong>, enregistrée chiffrée, jamais affichée en entier. <strong>Tester</strong> vérifie la clé et lit
   le quota restant quand le service le permet.</li>
+<li><strong>Gardez une copie de vos clés en lieu sûr</strong> : J-ed ne peut pas les réafficher. Une clé <strong>« À ressaisir »</strong> vient
+  d'une sauvegarde faite sur une autre installation : voir <a href="#fonctions-ia">Les fonctions IA et vos clés</a>.</li>
 <li>La première fois qu'un texte part vers un service, J-ed résume ses <strong>conditions d'utilisation des textes envoyés</strong>
   (conservation, usage pour l'entraînement) et vous demande d'en prendre connaissance.</li>
 <li><strong>Projets confidentiels</strong> : seuls les moteurs qui travaillent sur votre ordinateur sont permis.</li>
@@ -785,6 +790,14 @@ part sans votre action.</p>
 <p>IA → <strong>Fournisseurs</strong> (menu à votre nom → Préférences IA) : saisissez votre propre <strong>clé API</strong> (OpenAI, Anthropic,
 Gemini, ou un service compatible OpenAI). J-ed ne demande jamais le mot de passe de votre compte ChatGPT, Claude ou
 Google. Les clés sont chiffrées ; elles ne sont jamais affichées en entier ni exportées.</p>
+<p><strong>Gardez une copie de chaque clé en lieu sûr</strong> (par exemple dans un gestionnaire de mots de passe) : J-ed ne pourra
+jamais vous la réafficher, et vous pourriez avoir à la ressaisir si J-ed est restauré à partir d'une sauvegarde sur
+une autre installation, ou passe sur un autre ordinateur. Certains services ne montrent une clé qu'une seule fois, à
+sa création : sans copie, il faudrait en créer une nouvelle.</p>
+<p>Une clé marquée <strong>« À ressaisir »</strong> a été enregistrée sur une autre installation de J-ed et ne peut pas être relue
+ici. Elle n'a pas été effacée. Saisissez-la de nouveau, ou demandez à l'administrateur de recopier l'ancienne clé de
+chiffrement (<a href="#sauvegardes">Sauvegardes et restauration</a>) : elle redeviendra alors utilisable sans rien faire.
+Une notification vous prévient quand cela arrive.</p>
 <p>L'IA locale n'a pas de clé : elle se gère dans <a href="#moteurs-locaux">Argos et IA locale</a>.</p>
 <h3 id="fonctions-ia--preferences-ia">Préférences IA</h3>
 <ul>
@@ -914,7 +927,48 @@ exports et un manifeste d'empreintes.</p>
 <p><strong>Restaurer…</strong> remplace la base actuelle par celle de la sauvegarde. Les fichiers de la sauvegarde sont ajoutés ou
 remplacés ; les plus récents sont conservés. J-ed crée d'abord une <strong>sauvegarde de sécurité</strong>, puis demande de taper
 <code>RESTAURER</code>. Tout ce qui a été saisi après la sauvegarde restaurée est perdu.</p>
-<p>Le <strong>guide d'installation</strong> décrit aussi la restauration en ligne de commande, quand J-ed ne démarre plus.</p></section><section id='dysfonctionnements'><h2>Dysfonctionnements <span class='badge'>administrateur</span></h2><p class=lead>Le journal des problèmes rencontrés par J-ed, regroupés et suivis.</p><p>Menu à votre nom → <strong>Dysfonctionnements</strong>. Les problèmes sont enregistrés automatiquement : source injoignable,
+<p>Le <strong>guide d'installation</strong> décrit aussi la restauration en ligne de commande, quand J-ed ne démarre plus.</p>
+<h3 id="sauvegardes--cles-dapi-apres-une-restauration">Clés d'API après une restauration</h3>
+<p>Les clés d'API (IA, DeepL, Google) sont chiffrées avec la clé <code>AI_KEYS_ENCRYPTION_KEY</code> du fichier <code>.env</code>, qui n'est
+<strong>jamais</strong> dans la sauvegarde. Chaque sauvegarde en note seulement une <strong>empreinte</strong>, qui permet de la reconnaître
+sans la révéler.</p>
+<table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>Clés d'API</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Mise à jour (assistant, menu ou script)</td>
+<td>Gardées : le <code>.env</code> est repris</td>
+</tr>
+<tr>
+<td>Restauration dans la même installation</td>
+<td>Gardées : même clé de chiffrement</td>
+</tr>
+<tr>
+<td>Restauration dans une autre installation du même ordinateur</td>
+<td>Gardées si vous acceptez la reprise de la clé proposée par l'assistant ou le menu</td>
+</tr>
+<tr>
+<td>Restauration sur un autre ordinateur</td>
+<td>« À ressaisir », sauf si vous recopiez la ligne <code>AI_KEYS_ENCRYPTION_KEY</code> de l'ancienne installation</td>
+</tr>
+</tbody>
+</table>
+<p>Une clé illisible ici n'est <strong>jamais effacée</strong> : elle est marquée <strong>« À ressaisir »</strong> au démarrage de J-ed, n'est
+plus proposée, et <strong>son titulaire est prévenu</strong> par une notification. Pour la rendre de nouveau utilisable sans
+rien ressaisir :</p>
+<ol>
+<li>ouvrez le fichier <code>.env</code> de l'ancienne installation et copiez la ligne qui commence par <code>AI_KEYS_ENCRYPTION_KEY=</code> ;</li>
+<li>dans le fichier <code>.env</code> de cette installation, remplacez la ligne qui commence de la même façon ;</li>
+<li>dans l'assistant ou le menu, choisissez <strong>Arrêter</strong> puis <strong>Démarrer</strong> (un simple redémarrage ne relit pas le
+   fichier <code>.env</code>).</li>
+</ol>
+<p>Au démarrage, J-ed relit les clés : celles qui redeviennent lisibles sont de nouveau utilisables (« Non testée »).
+La page <a href="#etat-de-l-installation">État de l'installation</a> et « Vérifier » comptent les clés à ressaisir.</p></section><section id='dysfonctionnements'><h2>Dysfonctionnements <span class='badge'>administrateur</span></h2><p class=lead>Le journal des problèmes rencontrés par J-ed, regroupés et suivis.</p><p>Menu à votre nom → <strong>Dysfonctionnements</strong>. Les problèmes sont enregistrés automatiquement : source injoignable,
 réponse illisible, erreur de traitement, signalement d'un utilisateur. Une recherche sans résultat n'est pas un
 dysfonctionnement.</p>
 <ul>
@@ -1031,8 +1085,10 @@ jeu d'essai</strong> (notices fictives ; voir <a href="#essayer-j-ed">Essayer J-
 <li><strong>Créer une sauvegarde</strong> : sauvegarde vérifiée, copiée dans le dossier des sauvegardes.</li>
 <li><strong>Restaurer une sauvegarde</strong> : de préférence <strong>dans une nouvelle installation</strong> (rien d'existant n'est touché ;
   c'est la façon sûre d'essayer une sauvegarde). Dans une installation existante, sa base est remplacée : il faut
-  taper <code>RESTAURER</code>, et J-ed fait d'abord une sauvegarde de sécurité. Dans une nouvelle installation, les clés
-  d'API des IA ne sont pas reprises : saisissez-les de nouveau.</li>
+  taper <code>RESTAURER</code>, et J-ed fait d'abord une sauvegarde de sécurité. Si la sauvegarde vient d'une <strong>autre
+  installation de cet ordinateur</strong>, l'assistant le reconnaît et propose de <strong>reprendre sa clé de chiffrement</strong>
+  (Oui conseillé) : les clés d'API des utilisateurs restent alors utilisables, personne n'a rien à ressaisir. Une
+  copie de l'ancien fichier <code>.env</code> est gardée à côté de lui. Voir <a href="#sauvegardes">Sauvegardes et restauration</a>.</li>
 <li><strong>Mot de passe oublié</strong> : choisissez le compte, tapez deux fois le nouveau mot de passe (10 caractères au moins).
   Il n'est écrit nulle part. Si le compte était bloqué par trop d'essais, attendez 15 minutes.</li>
 <li><strong>Vérifier la migration</strong> : après un passage sur un autre ordinateur.</li>

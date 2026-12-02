@@ -48,6 +48,23 @@ case "$*" in
     echo "Base restaurée."
     # 2.0.2-rc5 (R17) : ligne technique réelle de restore_backup, traduite par l'assistant.
     [ -n "${FAKE_RESTORE_TEXTE:-}" ] && echo "$FAKE_RESTORE_TEXTE"
+    # 2.0.4 (lot 1) : bilan des clés d'API (FAKE_CLES = « total illisibles », absent : J-ed plus ancien).
+    if [ -n "${FAKE_CLES:-}" ]; then
+      set -- $FAKE_CLES
+      echo "Clés d'API : $2 clé(s) sur $1 ne sont pas lisibles ici (sauvegarde faite sur une autre installation)."
+      echo "JED-CLES total=$1 illisibles=$2"
+    fi
+    exit 0 ;;
+  "compose exec -T web python manage.py essayer_cle_chiffrement")
+    # 2.0.4 (lot 1) : les clés essayées arrivent sur l'entrée standard ; gardées à part pour le vérifier. Seule
+    # FAKE_CLE_BONNE relit les FAKE_CLES_TOTAL clés d'API.
+    rang=0; : > "${FAKE_DOCKER_LOG%/*}/cles-recues"
+    while IFS= read -r cle; do
+      [ -z "$cle" ] && continue
+      echo "$cle" >> "${FAKE_DOCKER_LOG%/*}/cles-recues"
+      if [ "$cle" = "${FAKE_CLE_BONNE:-}" ]; then n="${FAKE_CLES_TOTAL:-2}"; else n=0; fi
+      echo "JED-CLE-CANDIDATE $rang $n ${FAKE_CLES_TOTAL:-2}"; rang=$((rang + 1))
+    done
     exit 0 ;;
   "compose restart") exit 0 ;;
   "volume ls -q")

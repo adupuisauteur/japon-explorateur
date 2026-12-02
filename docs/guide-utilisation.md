@@ -109,6 +109,10 @@ se met en pause. L'administrateur est aussi prévenu des dysfonctionnements.
 Notifications → **Préférences** : vous activez ou désactivez chaque type (tâche terminée, terminée avec des erreurs,
 en pause). L'administrateur choisit aussi la gravité minimale des fenêtres de dysfonctionnement.
 
+Une notification **« Clés d'API »** est toujours remise, car vous seul pouvez ressaisir vos clés : elle vous
+prévient quand l'une d'elles est « à ressaisir » après une restauration (voir
+[Les fonctions IA et vos clés](#fonctions-ia)).
+
 Si vous n'êtes pas connecté au moment de l'événement, la fenêtre attend votre prochaine visite. Un bouton envoie
 une notification d'essai, pour voir à quoi elle ressemble.
 
@@ -466,6 +470,8 @@ Argos et l'IA locale s'installent dans **Moteurs locaux** : voir [Argos et IA lo
 
 - Chaque clé est **personnelle**, enregistrée chiffrée, jamais affichée en entier. **Tester** vérifie la clé et lit
   le quota restant quand le service le permet.
+- **Gardez une copie de vos clés en lieu sûr** : J-ed ne peut pas les réafficher. Une clé **« À ressaisir »** vient
+  d'une sauvegarde faite sur une autre installation : voir [Les fonctions IA et vos clés](#fonctions-ia).
 - La première fois qu'un texte part vers un service, J-ed résume ses **conditions d'utilisation des textes envoyés**
   (conservation, usage pour l'entraînement) et vous demande d'en prendre connaissance.
 - **Projets confidentiels** : seuls les moteurs qui travaillent sur votre ordinateur sont permis.
@@ -791,6 +797,16 @@ IA → **Fournisseurs** (menu à votre nom → Préférences IA) : saisissez vot
 Gemini, ou un service compatible OpenAI). J-ed ne demande jamais le mot de passe de votre compte ChatGPT, Claude ou
 Google. Les clés sont chiffrées ; elles ne sont jamais affichées en entier ni exportées.
 
+**Gardez une copie de chaque clé en lieu sûr** (par exemple dans un gestionnaire de mots de passe) : J-ed ne pourra
+jamais vous la réafficher, et vous pourriez avoir à la ressaisir si J-ed est restauré à partir d'une sauvegarde sur
+une autre installation, ou passe sur un autre ordinateur. Certains services ne montrent une clé qu'une seule fois, à
+sa création : sans copie, il faudrait en créer une nouvelle.
+
+Une clé marquée **« À ressaisir »** a été enregistrée sur une autre installation de J-ed et ne peut pas être relue
+ici. Elle n'a pas été effacée. Saisissez-la de nouveau, ou demandez à l'administrateur de recopier l'ancienne clé de
+chiffrement ([Sauvegardes et restauration](#sauvegardes)) : elle redeviendra alors utilisable sans rien faire.
+Une notification vous prévient quand cela arrive.
+
 L'IA locale n'a pas de clé : elle se gère dans [Argos et IA locale](#moteurs-locaux).
 
 ### Préférences IA
@@ -960,6 +976,31 @@ remplacés ; les plus récents sont conservés. J-ed crée d'abord une **sauvega
 
 Le **guide d'installation** décrit aussi la restauration en ligne de commande, quand J-ed ne démarre plus.
 
+### Clés d'API après une restauration
+
+Les clés d'API (IA, DeepL, Google) sont chiffrées avec la clé `AI_KEYS_ENCRYPTION_KEY` du fichier `.env`, qui n'est
+**jamais** dans la sauvegarde. Chaque sauvegarde en note seulement une **empreinte**, qui permet de la reconnaître
+sans la révéler.
+
+| Situation | Clés d'API |
+| --- | --- |
+| Mise à jour (assistant, menu ou script) | Gardées : le `.env` est repris |
+| Restauration dans la même installation | Gardées : même clé de chiffrement |
+| Restauration dans une autre installation du même ordinateur | Gardées si vous acceptez la reprise de la clé proposée par l'assistant ou le menu |
+| Restauration sur un autre ordinateur | « À ressaisir », sauf si vous recopiez la ligne `AI_KEYS_ENCRYPTION_KEY` de l'ancienne installation |
+
+Une clé illisible ici n'est **jamais effacée** : elle est marquée **« À ressaisir »** au démarrage de J-ed, n'est
+plus proposée, et **son titulaire est prévenu** par une notification. Pour la rendre de nouveau utilisable sans
+rien ressaisir :
+
+1. ouvrez le fichier `.env` de l'ancienne installation et copiez la ligne qui commence par `AI_KEYS_ENCRYPTION_KEY=` ;
+2. dans le fichier `.env` de cette installation, remplacez la ligne qui commence de la même façon ;
+3. dans l'assistant ou le menu, choisissez **Arrêter** puis **Démarrer** (un simple redémarrage ne relit pas le
+   fichier `.env`).
+
+Au démarrage, J-ed relit les clés : celles qui redeviennent lisibles sont de nouveau utilisables (« Non testée »).
+La page [État de l'installation](#etat-de-l-installation) et « Vérifier » comptent les clés à ressaisir.
+
 ## Dysfonctionnements
 
 Le journal des problèmes rencontrés par J-ed, regroupés et suivis.
@@ -1096,8 +1137,10 @@ jeu d'essai** (notices fictives ; voir [Essayer J-ed](#essayer-j-ed)).
 - **Créer une sauvegarde** : sauvegarde vérifiée, copiée dans le dossier des sauvegardes.
 - **Restaurer une sauvegarde** : de préférence **dans une nouvelle installation** (rien d'existant n'est touché ;
   c'est la façon sûre d'essayer une sauvegarde). Dans une installation existante, sa base est remplacée : il faut
-  taper `RESTAURER`, et J-ed fait d'abord une sauvegarde de sécurité. Dans une nouvelle installation, les clés
-  d'API des IA ne sont pas reprises : saisissez-les de nouveau.
+  taper `RESTAURER`, et J-ed fait d'abord une sauvegarde de sécurité. Si la sauvegarde vient d'une **autre
+  installation de cet ordinateur**, l'assistant le reconnaît et propose de **reprendre sa clé de chiffrement**
+  (Oui conseillé) : les clés d'API des utilisateurs restent alors utilisables, personne n'a rien à ressaisir. Une
+  copie de l'ancien fichier `.env` est gardée à côté de lui. Voir [Sauvegardes et restauration](#sauvegardes).
 - **Mot de passe oublié** : choisissez le compte, tapez deux fois le nouveau mot de passe (10 caractères au moins).
   Il n'est écrit nulle part. Si le compte était bloqué par trop d'essais, attendez 15 minutes.
 - **Vérifier la migration** : après un passage sur un autre ordinateur.

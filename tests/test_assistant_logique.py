@@ -930,3 +930,128 @@ class Version202FinaleModuleTests(AssistantTestCase):
         self.assertIn("D:\\JaponEssai\\jed-echec-2.0.2", texte)
         self.assertIn("aucune de vos données", texte)
         self.assertEqual(self.ps(f"Get-ConseilDossierInstallationJed 0 {lignes}"), "")
+
+
+#: 2.0.4 (lot 1) : clés de chiffrement fictives (format Fernet) de deux installations du même ordinateur
+CLE_ORIGINE = "8mk6KDqvYsDNh4au_5tJQ0pyDuAIt0RlDn5At8DqP7E="
+CLE_CIBLE = "-A_uCc994wA-JU4RUohg6XHHRD0M6pU7fDKaNhdeKWk="
+CLE_TIERCE = "0cVdN3wJ3LPWRYZaWXkkGKs3MQs8Z1Ev3YyqHw2pTqU="
+
+
+class ClesRestaurationTests(AssistantTestCase):
+    """2.0.4 (lot 1) : après la restauration d'une sauvegarde venue d'une autre installation de l'ordinateur, la clé
+    de chiffrement d'origine est reprise (si l'utilisateur le veut) : les clés d'API n'ont pas à être ressaisies."""
+
+    def installation(self, dossier, nom, cle, port=8000):
+        d = self.make_install(dossier, nom, port=port)
+        with open(d / ".env", "a", encoding="utf-8", newline="") as f:
+            f.write(f"AI_KEYS_ENCRYPTION_KEY={cle}\nDJANGO_SECRET_KEY=secret-fictif-{nom}\n")
+        return d
+
+    def restaurer(self, cible, autres, reprise, **fake):
+        tar = self.tmp / "sauvegarde-20261202-100000-full.tar"
+        tar.write_bytes(b"fictif")
+        liste = ", ".join(f"(Get-InstallationJed '{a}')" for a in [cible] + autres)
+        surreprise = "" if reprise is None else f" -SurReprise {{ param($o) $script:demande = $o.Nom; ${reprise} }}"
+        code = (f"$script:demande = ''; $x = Invoke-RestaurationJed (Get-InstallationJed '{cible}') '{tar}'"
+                f"{surreprise} -Installations @({liste}); $x | Add-Member -NotePropertyName Demande "
+                "-NotePropertyValue $script:demande; $x")
+        return self.ps(code, actuel=cible, **fake)
+
+    def appels(self):
+        return [c.split(" | ", 1)[1] for c in self.log.read_text().splitlines()]
+
+    def test_origin_key_is_taken_over_and_jed_recreated_with_it(self):
+        cible = self.installation("cible", "jed-copie", CLE_CIBLE)
+        tierce = self.installation("tierce", "jed-tierce", CLE_TIERCE, port=8002)
+        origine = self.installation("origine", "jed-essai", CLE_ORIGINE, port=8001)
+        r = self.restaurer(cible, [tierce, origine], "true", cles="2 2", cle_bonne=CLE_ORIGINE, cles_total=2)
+        self.assertTrue(r["Ok"], r)
+        self.assertEqual((r["Demande"], r["CleReprise"]), ("jed-essai", "jed-essai"))
+        env = (cible / ".env").read_text(encoding="utf-8")
+        self.assertIn(f"AI_KEYS_ENCRYPTION_KEY={CLE_ORIGINE}\n", env)
+        self.assertNotIn(CLE_CIBLE, env)
+        self.assertIn("COMPOSE_PROJECT_NAME=jed-copie", env, "le reste du .env est gardé")
+        self.assertIn("DJANGO_SECRET_KEY=secret-fictif-jed-copie", env, "seule la clé des clés d'API est reprise")
+        copie = Path(r["CopieEnv"])
+        self.assertIn(CLE_CIBLE, copie.read_text(encoding="utf-8"), "copie de l'ancien .env gardée")
+        if os.name == "posix":
+            self.assertEqual((cible / ".env").stat().st_mode & 0o777, 0o600)
+            self.assertEqual(copie.stat().st_mode & 0o777, 0o600)
+        calls = self.appels()
+        self.assertIn("compose up -d", calls, "« restart » ne relit pas le .env")
+        self.assertNotIn("compose restart", calls)
+        self.assertLess(next(i for i, c in enumerate(calls) if "restore_backup" in c),
+                        next(i for i, c in enumerate(calls) if "essayer_cle_chiffrement" in c))
+        recues = (self.tmp / "cles-recues").read_text().split()
+        self.assertEqual(sorted(recues), sorted([CLE_TIERCE, CLE_ORIGINE]), "clé de la cible jamais proposée")
+        for cle in (CLE_ORIGINE, CLE_TIERCE, CLE_CIBLE):
+            self.assertNotIn(cle, self.log.read_text(), "jamais en argument")
+            self.assertNotIn(cle, r["Message"])
+        self.assertIn("restent utilisables (rien à ressaisir)", r["Message"])
+
+    def test_refused_take_over_keeps_the_env_and_explains(self):
+        cible = self.installation("cible", "jed-copie", CLE_CIBLE)
+        origine = self.installation("origine", "jed-essai", CLE_ORIGINE, port=8001)
+        avant = (cible / ".env").read_bytes()
+        r = self.restaurer(cible, [origine], "false", cles="2 2", cle_bonne=CLE_ORIGINE)
+        self.assertTrue(r["Ok"], r)
+        self.assertEqual(r["Demande"], "jed-essai")
+        self.assertEqual((cible / ".env").read_bytes(), avant)
+        self.assertIn("compose restart", self.appels())
+        self.assertIn("seront marquées « à ressaisir » au redémarrage", r["Message"])
+        self.assertIn("chaque utilisateur concerné sera prévenu", r["Message"])
+        self.assertIn("« Arrêter » et « Démarrer »", r["Message"])
+
+    def test_no_question_when_no_installation_can_read_the_keys(self):
+        cible = self.installation("cible", "jed-copie", CLE_CIBLE)
+        tierce = self.installation("tierce", "jed-tierce", CLE_TIERCE, port=8002)
+        r = self.restaurer(cible, [tierce], "true", cles="1 1", cle_bonne=CLE_ORIGINE, cles_total=1)
+        self.assertTrue(r["Ok"], r)
+        self.assertEqual((r["Demande"], r["CleReprise"]), ("", ""))
+        self.assertIn(f"AI_KEYS_ENCRYPTION_KEY={CLE_CIBLE}", (cible / ".env").read_text(encoding="utf-8"))
+        self.assertIn("1 clé(s) sur 1 ne sont pas lisibles ici", r["Message"])
+
+    def test_nothing_is_tried_when_all_keys_are_readable_or_jed_is_older(self):
+        cible = self.installation("cible", "jed-copie", CLE_CIBLE)
+        origine = self.installation("origine", "jed-essai", CLE_ORIGINE, port=8001)
+        r = self.restaurer(cible, [origine], "true", cles="2 0")
+        self.assertIn("sont lisibles ici (rien à ressaisir)", r["Message"])
+        self.assertFalse(any("essayer_cle_chiffrement" in c for c in self.appels()))
+        self.log.unlink()
+        r = self.restaurer(cible, [origine], "true")  # J-ed 2.0.3 ou plus ancien : pas de repère JED-CLES
+        self.assertTrue(r["Ok"], r)
+        self.assertFalse(any("essayer_cle_chiffrement" in c for c in self.appels()))
+        self.assertNotIn("Clés d'API", r["Message"])
+        self.log.unlink()
+        r = self.restaurer(cible, [origine], None, cles="2 2", cle_bonne=CLE_ORIGINE)  # sans -SurReprise
+        self.assertFalse(any("essayer_cle_chiffrement" in c for c in self.appels()))
+        self.assertEqual(r["CleReprise"], "")
+
+    def test_marker_and_detailed_key_line_are_not_shown_while_restoring(self):
+        self.assertIsNone(self.ps("Convert-LigneRestaurationJed 'JED-CLES total=2 illisibles=2'"))
+        self.assertIsNone(self.ps("Convert-LigneRestaurationJed \"Clés d'API : 2 clé(s) sur 2 ne sont pas lisibles ici.\""))
+        self.assertEqual(self.ps("Convert-LigneRestaurationJed 'Base restaurée.'"), "Base restaurée.")
+
+    def test_env_writer_keeps_everything_else_and_refuses_a_bad_key(self):
+        d = self.tmp / "e"
+        d.mkdir()
+        f = d / ".env"
+        f.write_bytes(b"\xef\xbb\xbfCOMPOSE_PROJECT_NAME=x\r\nAI_KEYS_ENCRYPTION_KEY=ancienne\r\nWEB_PORT=8001\r\n")
+        self.ps(f"Set-CleChiffrementEnvJed '{f}' '{CLE_ORIGINE}'")
+        brut = f.read_bytes()
+        self.assertTrue(brut.startswith(b"\xef\xbb\xbf"))
+        self.assertEqual(brut[3:].decode(), f"COMPOSE_PROJECT_NAME=x\r\nAI_KEYS_ENCRYPTION_KEY={CLE_ORIGINE}\r\n"
+                                            "WEB_PORT=8001\r\n")
+        f.write_text("COMPOSE_PROJECT_NAME=x\n", encoding="utf-8")
+        self.ps(f"Set-CleChiffrementEnvJed '{f}' '{CLE_ORIGINE}'")
+        self.assertTrue(f.read_text(encoding="utf-8").endswith(f"\nAI_KEYS_ENCRYPTION_KEY={CLE_ORIGINE}\n"))
+        r = self.ps(f"try {{ Set-CleChiffrementEnvJed '{f}' 'pas-une-cle'; 'accepte' }} catch {{ $_.Exception.Message }}")
+        self.assertIn("incorrecte", r)
+
+    def test_window_and_menu_offer_the_take_over(self):
+        for nom in ("assistant-j-ed.ps1", "menu-j-ed.ps1"):
+            texte = (ROOT / "assistant" / nom).read_text(encoding="utf-8-sig")
+            self.assertIn("-SurReprise $surReprise", texte, nom)
+            self.assertIn("Reprendre", texte, nom)
+            self.assertNotIn("il faudra les saisir à nouveau", texte, nom)

@@ -77,8 +77,10 @@ jeu d'essai** (notices fictives ; voir [Essayer J-ed](aide:essayer-j-ed)).
 - **Créer une sauvegarde** : sauvegarde vérifiée, copiée dans le dossier des sauvegardes.
 - **Restaurer une sauvegarde** : de préférence **dans une nouvelle installation** (rien d'existant n'est touché ;
   c'est la façon sûre d'essayer une sauvegarde). Dans une installation existante, sa base est remplacée : il faut
-  taper `RESTAURER`, et J-ed fait d'abord une sauvegarde de sécurité. Dans une nouvelle installation, les clés
-  d'API des IA ne sont pas reprises : saisissez-les de nouveau.
+  taper `RESTAURER`, et J-ed fait d'abord une sauvegarde de sécurité. Si la sauvegarde vient d'une **autre
+  installation de cet ordinateur**, l'assistant le reconnaît et propose de **reprendre sa clé de chiffrement**
+  (Oui conseillé) : les clés d'API des utilisateurs restent alors utilisables, personne n'a rien à ressaisir. Une
+  copie de l'ancien fichier `.env` est gardée à côté de lui. Voir [Sauvegardes et restauration](aide:sauvegardes).
 - **Mot de passe oublié** : choisissez le compte, tapez deux fois le nouveau mot de passe (10 caractères au moins).
   Il n'est écrit nulle part. Si le compte était bloqué par trop d'essais, attendez 15 minutes.
 - **Vérifier la migration** : après un passage sur un autre ordinateur.

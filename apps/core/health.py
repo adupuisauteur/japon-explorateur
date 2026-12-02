@@ -321,6 +321,8 @@ def check_keys():
     from apps.ai.models import AIProviderCredential
     from apps.translation.models import EngineSetting
 
+    from apps.ai import cles
+
     rows = Counter()
     for provider, status in AIProviderCredential.objects.exclude(encrypted_key="").values_list("provider", "status"):
         rows[(f"IA {provider}", status)] += 1
@@ -329,8 +331,29 @@ def check_keys():
     if not rows:
         return Check("cles", "Clés des services en ligne", OK, "Aucune clé enregistrée",
                      ["Les moteurs en ligne restent « testés en simulation ; test réel à confirmer »."])
-    labels = {"ok": "test réussi", "error": "dernier test en échec", "untested": "jamais testée", "revoked": "effacée"}
+    labels = {"ok": "test réussi", "error": "dernier test en échec", "untested": "jamais testée", "revoked": "effacée",
+              "a_ressaisir": "à ressaisir"}
     details = [f"{name} : {n} clé(s), {labels.get(status, status)}" for (name, status), n in sorted(rows.items())]
+    # 2.0.4 (lot 1) : clés illisibles ici (sauvegarde d'une autre installation). Lecture seule : c'est le contrôle du
+    # démarrage (verifier_cles_api) qui les marque « à ressaisir » et prévient leurs titulaires.
+    bilan = cles.analyser()
+    if bilan.cle_absente:
+        return Check("cles", "Clés des services en ligne", WARNING,
+                     "AI_KEYS_ENCRYPTION_KEY absente ou invalide : les clés enregistrées ne peuvent pas être relues",
+                     details + ["Recopiez la ligne AI_KEYS_ENCRYPTION_KEY de l'installation d'origine dans le fichier "
+                                ".env, puis arrêtez et démarrez de nouveau J-ed (« Arrêter » puis « Démarrer »)."])
+    a_ressaisir = sum(n for (_name, status), n in rows.items() if status == "a_ressaisir")
+    pas_encore = sum(1 for c in bilan.illisibles if c.status != "a_ressaisir")
+    if a_ressaisir or pas_encore:
+        conseil = ("Pour les garder sans les ressaisir : recopiez la ligne AI_KEYS_ENCRYPTION_KEY de l'ancienne "
+                   "installation dans le fichier .env, puis arrêtez et démarrez de nouveau J-ed (« Arrêter » puis "
+                   "« Démarrer »). Sinon, chaque utilisateur concerné "
+                   "les ressaisit dans ses réglages (il est prévenu par une notification).")
+        if pas_encore:
+            details.append(f"{pas_encore} clé(s) illisible(s) ici, marquée(s) « à ressaisir » au prochain démarrage.")
+        return Check("cles", "Clés des services en ligne", WARNING,
+                     f"{a_ressaisir + pas_encore} clé(s) d'API à ressaisir (sauvegarde venue d'une autre installation)",
+                     details + [conseil])
     errors = sum(n for (_name, status), n in rows.items() if status == "error")
     untested = sum(n for (_name, status), n in rows.items() if status == "untested")
     if errors:

@@ -159,6 +159,33 @@ function New-DonneesEssai([string]$Ici) {
     return $n
 }
 
+function New-ClesEssai([string]$Ici) {
+    # 2.0.4 (lot 1) : deux clés d'API fictives (IA et DeepL) du compte fictif, chiffrées par J-ed lui-même.
+    $r = Docker-Dans $Ici @('compose', 'exec', '-T', 'web', 'python', 'manage.py', 'shell', '-c',
+        ("from apps.accounts.models import User; from apps.ai.crypto import encrypt_secret; " +
+         "from apps.ai.models import AIProviderCredential; from apps.translation.models import EngineSetting; " +
+         "u = User.objects.get(username='admin-essai'); " +
+         "AIProviderCredential.objects.create(user=u, provider='openai', status='untested', encrypted_key=encrypt_secret('sk-fictif-essai-docker-0000')); " +
+         "EngineSetting.objects.create(user=u, engine='deepl', plan='free', status='untested', encrypted_key=encrypt_secret('deepl-fictif-essai-docker:fx')); " +
+         "print('CLES=' + 'creees')"))
+    Verifier ($r.Code -eq 0 -and $r.Texte -match 'CLES=creees') 'deux clés d''API fictives enregistrées'
+}
+
+function Get-EtatCles([string]$Ici) {
+    # 2.0.4 (lot 1) : bilan des clés d'API (lecture seule) et nombre de notifications « clés d'API ».
+    $r = Docker-Dans $Ici @('compose', 'exec', '-T', 'web', 'python', 'manage.py', 'verifier_cles_api', '--compter', '--json')
+    $etat = $null
+    foreach ($l in ($r.Texte -split "`n")) { if ($l.Trim().StartsWith('{')) { try { $etat = $l | ConvertFrom-Json } catch { $etat = $null } } }
+    $n = Docker-Dans $Ici @('compose', 'exec', '-T', 'web', 'python', 'manage.py', 'shell', '-c',
+        'from apps.notifications.models import Notification; print("NOTES=%d" % Notification.objects.filter(event_type="api_keys").count())')
+    $notes = -1
+    if ($n.Texte -match 'NOTES=(\d+)') { $notes = [int]$Matches[1] }
+    if (-not $etat) { Write-Host $r.Texte; return [pscustomobject]@{ total = -1; illisibles = -1; a_ressaisir = -1; Notes = $notes } }
+    $etat | Add-Member -NotePropertyName Notes -NotePropertyValue $notes
+    Write-Host "  Clés d'API : $($etat.total) en tout, $($etat.illisibles) illisible(s), $($etat.a_ressaisir) à ressaisir ; $notes notification(s)"
+    return $etat
+}
+
 function Test-SanteArgos([string]$Ici, [string]$Quand) {
     # Docker juge-t-il le conteneur Argos en bonne santé ? (son contrôle interroge 127.0.0.1 dans le conteneur)
     $id = ((Docker-Dans $Ici @('compose', 'ps', '-q', 'argos')).Texte -split "`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
@@ -360,8 +387,9 @@ Test-ProxyEnv $A 'après l''installation'
 if ($AvecArgos) { Test-SanteArgos $A 'après l''installation' }
 
 # --- E2 Compte et jeu d'essai --------------------------------------------------------------------------------
-Etape 'E2 Compte administrateur fictif et jeu d''essai'
+Etape 'E2 Compte administrateur fictif, jeu d''essai et deux clés d''API fictives'
 $Notices = New-DonneesEssai $A
+New-ClesEssai $A
 
 # --- E3 Vérification ----------------------------------------------------------------------------------------
 Etape 'E3 Vérification (verifier-j-ed.ps1)'
@@ -399,6 +427,9 @@ Verifier ((Get-NombreNotices $B) -eq $Notices) "mêmes notices après la mise à
 Test-Protections $B 'après la mise à jour'
 Test-ProxyEnv $B 'après la mise à jour'
 if ($AvecArgos) { Test-SanteArgos $B 'après la mise à jour' }
+# 2.0.4 (lot 1) : la mise à jour reprend le .env, donc la clé de chiffrement : rien à ressaisir.
+$k = Get-EtatCles $B
+Verifier ($k.total -eq 2 -and $k.illisibles -eq 0 -and $k.a_ressaisir -eq 0) 'après la mise à jour, les clés d''API restent lisibles (rien à ressaisir)'
 
 # --- E8 Restauration dans une nouvelle installation ------------------------------------------------------------
 Etape 'E8 Restauration de la sauvegarde dans une nouvelle installation'
@@ -411,10 +442,28 @@ $code = Lancer ([System.IO.Path]::Combine($Racine, 'installer-j-ed.ps1')) @('-Ar
     '-Nom', 'jed-essai-ci-copie', '-Port', "$($Port + 1)", '-DossierSauvegardes', $SauvC, '-SansArgos' + (Get-ArgumentsProxy))
 Verifier ($code -eq 0) "seconde installation réussie (code $code, attendu 0)"
 if ($code -eq 0 -and $Tar) {
-    $x = Invoke-RestaurationJed (Get-InstallationJed $C) $Tar.FullName -SurLigne { param($l) Write-Host "  $l" }
+    # 2.0.4 (lot 1) : la reprise de la clé d'origine est proposée (installation trouvée par J-ed lui-même) ; elle est
+    # refusée ici pour voir les clés « à ressaisir », puis faite à la main en E8b.
+    $script:OrigineProposee = ''
+    $x = Invoke-RestaurationJed (Get-InstallationJed $C) $Tar.FullName -SurLigne { param($l) Write-Host "  $l" } `
+        -SurReprise { param($o) $script:OrigineProposee = $o.Nom; return $false } -Installations @((Get-InstallationJed $B))
     Verifier ([bool]$x.Ok) "sauvegarde restaurée : $($x.Message)"
     Verifier (Test-Sante $C) 'la copie répond après la restauration'
     Verifier ((Get-NombreNotices $C) -eq $Notices) "mêmes notices dans la copie ($Notices)"
+    Verifier ($script:OrigineProposee -eq 'jed-essai-ci') "installation d'origine reconnue pour la reprise de la clé ($script:OrigineProposee)"
+    $k = Get-EtatCles $C
+    Verifier ($k.total -eq 2 -and $k.a_ressaisir -eq 2) 'reprise refusée : les 2 clés d''API sont « à ressaisir », jamais effacées'
+    Verifier ($k.Notes -eq 1) 'leur titulaire est prévenu par une notification (une seule)'
+
+    Etape 'E8b Reprise de la clé de chiffrement d''origine (.env, puis « up -d »)'
+    $copieEnv = Set-CleChiffrementEnvJed ([System.IO.Path]::Combine($C, '.env')) (Get-CleChiffrementJed $B)
+    Verifier (Test-Path -LiteralPath $copieEnv) 'copie de l''ancien .env gardée'
+    $u = Docker-Dans $C @('compose', 'up', '-d')
+    Verifier ($u.Code -eq 0) 'J-ed recréé avec la clé reprise'
+    Verifier (Test-Sante $C) 'la copie répond'
+    $k = Get-EtatCles $C
+    Verifier ($k.total -eq 2 -and $k.illisibles -eq 0 -and $k.a_ressaisir -eq 0) 'les 2 clés d''API sont de nouveau utilisables, sans rien ressaisir'
+    Test-Protections $C 'après la reprise de la clé'
 
     # --- E9 Vérification après migration -------------------------------------------------------------------
     Etape 'E9 Vérification après migration (verifier-migration.ps1)'

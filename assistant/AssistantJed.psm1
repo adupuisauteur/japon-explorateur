@@ -1582,15 +1582,121 @@ function Set-MotDePasseJed {
     return [pscustomobject]@{ Ok = ($r.Code -eq 0); Message = $texte }
 }
 
+# --- Clés d'API après une restauration (2.0.4, lot 1) ----------------------------------------------------
+
+function Get-CleChiffrementJed([string]$Dossier) {
+    <# Valeur de AI_KEYS_ENCRYPTION_KEY dans le .env d'une installation, ou ''. Usage interne : jamais affichée ni
+       journalisée (elle protège les clés d'API des utilisateurs). #>
+    $f = Join-CheminJed $Dossier '.env'
+    if (-not $Dossier -or -not (Test-Path -LiteralPath $f)) { return '' }
+    return "$((Read-EnvJed $f)['AI_KEYS_ENCRYPTION_KEY'])"
+}
+
+function Get-BilanClesRestaurationJed([string]$Texte) {
+    <# Repère « JED-CLES total=N illisibles=M » écrit par restore_backup (J-ed 2.0.4 ou plus récent), ou $null. #>
+    if ($Texte -match 'JED-CLES total=(\d+) illisibles=(\d+)') {
+        return [pscustomobject]@{ Total = [int]$Matches[1]; Illisibles = [int]$Matches[2] }
+    }
+    return $null
+}
+
+function Find-CleOrigineJed {
+    <# Parmi les autres installations de l'ordinateur, celle dont la clé de chiffrement relit TOUTES les clés d'API de
+       l'installation $Cible (qui vient d'être restaurée) ; $null si aucune. Les clés essayées partent par l'entrée
+       standard de la commande J-ed « essayer_cle_chiffrement » : jamais en argument, jamais affichées. #>
+    param($Cible, $Installations, [scriptblock]$SurAttente)
+    $propre = Get-CleChiffrementJed $Cible.Dossier
+    $candidates = New-Object System.Collections.Generic.List[object]
+    $vues = @{}
+    foreach ($i in @($Installations)) {
+        if (-not $i -or -not $i.Valide) { continue }
+        if ((Get-CleCheminJed $i.Dossier) -eq (Get-CleCheminJed $Cible.Dossier)) { continue }
+        $cle = Get-CleChiffrementJed $i.Dossier
+        if (-not $cle -or $cle -eq $propre -or $vues.ContainsKey($cle)) { continue }
+        $vues[$cle] = $true
+        $candidates.Add([pscustomobject]@{ Installation = $i; Cle = $cle })
+    }
+    if ($candidates.Count -eq 0) { return $null }
+    $moteur = Get-Command docker -ErrorAction SilentlyContinue
+    if (-not $moteur) { return $null }
+    $entree = (@($candidates | ForEach-Object { $_.Cle }) -join "`n") + "`n"
+    $r = Invoke-ScriptJed -Moteur $moteur.Source -Dossier $Cible.Dossier -Entree $entree -SurAttente $SurAttente `
+        -Arguments @('compose', 'exec', '-T', 'web', 'python', 'manage.py', 'essayer_cle_chiffrement')
+    if ($r.Code -ne 0) { return $null }
+    foreach ($l in @($r.Lignes)) {
+        if ($l -match '^JED-CLE-CANDIDATE (\d+) (\d+) (\d+)\s*$') {
+            $rang = [int]$Matches[1]; $lisibles = [int]$Matches[2]; $total = [int]$Matches[3]
+            if ($total -gt 0 -and $lisibles -eq $total -and $rang -lt $candidates.Count) { return $candidates[$rang].Installation }
+        }
+    }
+    return $null
+}
+
+function Set-CleChiffrementEnvJed {
+    <# 2.0.4 : écrit AI_KEYS_ENCRYPTION_KEY dans le .env (l'ancienne ligne est remplacée, tout le reste est gardé tel
+       quel, encodage et fins de ligne compris), après une copie « .env.avant-cle-AAAAMMJJ-HHMMSS » à côté de lui.
+       Renvoie le chemin de la copie. #>
+    param([string]$Fichier, [string]$Cle)
+    if ($Cle -notmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Clé de chiffrement incorrecte (44 caractères attendus).' }
+    $octets = [System.IO.File]::ReadAllBytes($Fichier)
+    $bom = ($octets.Length -ge 3 -and $octets[0] -eq 0xEF -and $octets[1] -eq 0xBB -and $octets[2] -eq 0xBF)
+    $texte = [System.Text.Encoding]::UTF8.GetString($octets)
+    if ($bom) { $texte = $texte.Substring(1) }
+    $fin = "`n"
+    if ($texte -match "`r`n") { $fin = "`r`n" }
+    $lignes = New-Object System.Collections.Generic.List[string]
+    $remplacee = $false
+    foreach ($l in ($texte -split "`r?`n")) {
+        if ($l -match '^\s*AI_KEYS_ENCRYPTION_KEY\s*=') {
+            if (-not $remplacee) { $lignes.Add("AI_KEYS_ENCRYPTION_KEY=$Cle"); $remplacee = $true }
+            continue
+        }
+        $lignes.Add($l)
+    }
+    while ($lignes.Count -gt 0 -and $lignes[$lignes.Count - 1] -eq '') { $lignes.RemoveAt($lignes.Count - 1) }
+    if (-not $remplacee) {
+        $lignes.Add('')
+        $lignes.Add("# Clé de chiffrement des clés d'API, reprise de l'installation d'origine (assistant J-ed).")
+        $lignes.Add("AI_KEYS_ENCRYPTION_KEY=$Cle")
+    }
+    $nouveau = ($lignes -join $fin) + $fin
+    $copie = "$Fichier.avant-cle-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+    Copy-Item -LiteralPath $Fichier -Destination $copie
+    $encodage = New-Object System.Text.UTF8Encoding($bom)
+    [System.IO.File]::WriteAllText($Fichier, $nouveau, $encodage)
+    Protect-FichierSecretJed $copie
+    Protect-FichierSecretJed $Fichier
+    return $copie
+}
+
+function Get-MessageClesRestaurationJed($Bilan, [string]$Reprise) {
+    <# 2.0.4 : phrase de fin de restauration sur les clés d'API ('' s'il n'y a rien à dire). #>
+    if (-not $Bilan -or $Bilan.Total -eq 0) { return '' }
+    if ($Reprise) {
+        return ("Clés d'API : la clé de chiffrement de « $Reprise » a été reprise ; les $($Bilan.Total) clé(s) d'API " +
+            "de la sauvegarde restent utilisables (rien à ressaisir).")
+    }
+    if ($Bilan.Illisibles -eq 0) { return "Clés d'API : les $($Bilan.Total) clé(s) de la sauvegarde sont lisibles ici (rien à ressaisir)." }
+    return ("Clés d'API : $($Bilan.Illisibles) clé(s) sur $($Bilan.Total) ne sont pas lisibles ici. Elles seront " +
+        "marquées « à ressaisir » au redémarrage, et chaque utilisateur concerné sera prévenu dans J-ed. Pour les garder " +
+        "sans les ressaisir : recopiez la ligne AI_KEYS_ENCRYPTION_KEY de l'ancienne installation dans le fichier .env " +
+        "de celle-ci, puis « Arrêter » et « Démarrer ».")
+}
+
 # --- Restaurer une sauvegarde ----------------------------------------------------------------------------
 
 function Invoke-RestaurationJed {
     <# Restaure une sauvegarde (.tar) dans une installation démarrée : copie dans le conteneur, puis
        « restore_backup --yes » (l'utilisateur a tapé RESTAURER dans l'assistant) ; J-ed fait toujours sa
        sauvegarde de sécurité avant (jamais --sans-securite) ; redémarrage ensuite (la base est mise à niveau au
-       démarrage si la sauvegarde vient d'une version plus ancienne). #>
-    param($Installation, [string]$Fichier, [scriptblock]$SurAttente, [scriptblock]$SurLigne)
-    $res = [pscustomobject]@{ Ok = $false; Message = ''; Securite = '' }
+       démarrage si la sauvegarde vient d'une version plus ancienne).
+       2.0.4 (lot 1) : si des clés d'API de la sauvegarde sont illisibles ici, l'installation d'origine est cherchée
+       parmi celles de l'ordinateur ($Installations, sinon toutes) ; -SurReprise reçoit cette installation et répond
+       vrai pour reprendre sa clé de chiffrement (sans -SurReprise : jamais reprise). Le .env est alors modifié
+       (copie gardée) et J-ed relancé par « up -d », car « restart » ne relit pas le .env. #>
+    param($Installation, [string]$Fichier, [scriptblock]$SurAttente, [scriptblock]$SurLigne, [scriptblock]$SurReprise,
+          $Installations)
+    $res = [pscustomobject]@{ Ok = $false; Message = ''; Securite = ''; Cles = $null; CleReprise = ''; CopieEnv = '' }
     if (-not (Test-Path -LiteralPath $Fichier -PathType Leaf) -or $Fichier -notmatch '\.tar$') {
         $res.Message = "Fichier de sauvegarde introuvable ou incorrect (un fichier .tar est attendu) : $Fichier"
         return $res
@@ -1603,7 +1709,9 @@ function Invoke-RestaurationJed {
     # pour ne pas être confondu avec le -SurLigne des fonctions appelées).
     $afficherRestauration = $SurLigne
     $filtre = $null
-    if ($afficherRestauration) { $filtre = { param($l) & $afficherRestauration (Convert-LigneRestaurationJed $l) } }
+    if ($afficherRestauration) {
+        $filtre = { param($l) $c = Convert-LigneRestaurationJed $l; if ($null -ne $c) { & $afficherRestauration $c } }
+    }
     $r = Invoke-DockerJed $d @('compose', 'exec', '-T', 'web', 'python', 'manage.py', 'restore_backup', "/data/$nom", '--yes') -SurAttente $SurAttente -SurLigne $filtre
     if ($r.Texte -match 'Sauvegarde de s.{1,3}curit.{1,3} cr.{1,3}.{1,3}e : (\S+)') { $res.Securite = $Matches[1] }
     if ($r.Code -ne 0) {
@@ -1611,10 +1719,32 @@ function Invoke-RestaurationJed {
         if ($res.Securite) { $res.Message += "`nSauvegarde de sécurité faite juste avant : $($res.Securite)" }
         return $res
     }
-    $redemarrage = Invoke-DockerJed $d @('compose', 'restart') -SurAttente $SurAttente -SurLigne $SurLigne
+    # 2.0.4 (lot 1) : clés d'API de la sauvegarde illisibles ici → reprise proposée de la clé d'origine.
+    $res.Cles = Get-BilanClesRestaurationJed $r.Texte
+    $relance = @('compose', 'restart')
+    $avis = ''
+    if ($res.Cles -and $res.Cles.Illisibles -gt 0 -and $SurReprise) {
+        $liste = $Installations
+        if ($null -eq $liste) { $liste = Find-InstallationsJed }
+        $origine = Find-CleOrigineJed -Cible $Installation -Installations $liste -SurAttente $SurAttente
+        if ($origine -and [bool](& $SurReprise $origine)) {
+            try {
+                $res.CopieEnv = Set-CleChiffrementEnvJed (Join-CheminJed $d '.env') (Get-CleChiffrementJed $origine.Dossier)
+                $res.CleReprise = $origine.Nom
+                $relance = @('compose', 'up', '-d')
+            } catch {
+                $avis = "La clé de chiffrement de « $($origine.Nom) » n'a pas pu être reprise : $($_.Exception.Message)"
+            }
+        }
+    }
+    $redemarrage = Invoke-DockerJed $d $relance -SurAttente $SurAttente -SurLigne $SurLigne
     if ($redemarrage.Code -ne 0) { $res.Message = "Sauvegarde restaurée, mais le redémarrage a échoué : utilisez « Démarrer ».`n$($redemarrage.Texte)"; return $res }
     $res.Ok = $true
     $res.Message = "Sauvegarde restaurée. J-ed redémarre (une minute environ)."
+    $phrase = Get-MessageClesRestaurationJed $res.Cles $res.CleReprise
+    if ($phrase) { $res.Message += "`n$phrase" }
+    if ($avis) { $res.Message += "`n$avis" }
+    if ($res.CopieEnv) { $res.Message += "`nCopie de l'ancien fichier .env : $($res.CopieEnv)" }
     if ($res.Securite) { $res.Message += "`nSauvegarde de sécurité faite juste avant : $($res.Securite)" }
     return $res
 }
@@ -1622,7 +1752,10 @@ function Invoke-RestaurationJed {
 function Convert-LigneRestaurationJed([string]$Ligne) {
     <# 2.0.2-rc5 (R17) : la consigne technique de restore_backup (variables du fichier .env) devient une phrase
        simple : dans la même installation il n'y a rien à faire ; depuis une autre, seules les clés d'API des IA
-       sont à saisir de nouveau, et il faut se reconnecter. #>
+       sont à saisir de nouveau, et il faut se reconnecter.
+       2.0.4 : le repère JED-CLES et le bilan détaillé des clés d'API ne sont pas affichés ($null) : l'assistant donne
+       sa propre phrase à la fin, après avoir essayé de reprendre la clé d'origine. #>
+    if ($Ligne -match '^JED-CLES ' -or $Ligne -match '^Cl.{1,3}s d.API : ') { return $null }
     if ($Ligne -match 'r.{1,3}introduire DJANGO_SECRET_KEY') {
         return ("Si la sauvegarde vient d'une autre installation : reconnectez-vous, et saisissez de nouveau les clés d'API " +
             "des services d'IA (elles restent illisibles ailleurs). Rien d'autre à faire.")

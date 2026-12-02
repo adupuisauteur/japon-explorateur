@@ -51,6 +51,7 @@
 </section>
 
 <h2 class="h5">Services de traduction</h2>
+{% include "ai/_garder_cle.html" %}
 <div class="row g-3 mb-4">
 {% for row in rows %}
   <div class="col-lg-4"><div class="card-soft h-100" id="moteur-{{ row.code }}">
@@ -70,8 +71,8 @@
       {% endfor %}
       <div class="d-flex flex-wrap gap-1">
         <button class="btn btn-sm btn-primary" name="action" value="save">Enregistrer</button>
-        {% if row.setting %}<button class="btn btn-sm btn-outline-secondary" name="action" value="test" formnovalidate>Tester</button>{% endif %}
-        {% if row.setting.has_key %}<button class="btn btn-sm btn-link text-danger" name="action" value="revoke" formnovalidate data-confirm="Effacer cette clé du serveur ?">Effacer la clé</button>{% endif %}
+        {% if row.setting and row.setting.status != 'a_ressaisir' %}<button class="btn btn-sm btn-outline-secondary" name="action" value="test" formnovalidate>Tester</button>{% endif %}
+        {% if row.setting.has_key or row.setting.status == 'a_ressaisir' and row.setting.encrypted_key %}<button class="btn btn-sm btn-link text-danger" name="action" value="revoke" formnovalidate data-confirm="Effacer cette clé du serveur ?">Effacer la clé</button>{% endif %}
       </div>
     </form>
   </div></div>

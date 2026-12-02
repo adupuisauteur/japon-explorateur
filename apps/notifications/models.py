@@ -13,6 +13,8 @@ EVENT_TYPES = [
     ("task_paused", "Tâche interrompue ou en pause"),
     ("incident", "Dysfonctionnement (administrateur)"),
     ("test", "Notification d'essai"),
+    # 2.0.4 : clés d'API à ressaisir (toujours remise : seul son titulaire peut la ressaisir)
+    ("api_keys", "Clés d'API"),
 ]
 #: Types que chaque utilisateur peut activer ou désactiver (l'essai est toujours remis : il est demandé).
 CONFIGURABLE = ("task_done", "task_errors", "task_paused", "incident")

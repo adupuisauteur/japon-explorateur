@@ -406,9 +406,9 @@ function Restore-Sauvegarde {
     Write-Host '   1. Dans une nouvelle installation (conseillé : rien d''existant n''est touché)'
     if ($choisie) { Write-Host "   2. Dans « $($choisie.Nom) » : sa base actuelle sera REMPLACÉE (une sauvegarde de sécurité est faite avant)" }
     Write-Host '   0. Retour'
-    Write-Host ("  Bon à savoir : dans une nouvelle installation, les clés d'API des IA enregistrées dans la sauvegarde ne sont pas " +
-        "lisibles (elles restent chiffrées avec la clé de l'installation d'origine) : il faudra les saisir à nouveau. " +
-        "Une sauvegarde d'une version plus ancienne est mise à niveau au redémarrage.") -ForegroundColor DarkGray
+    Write-Host ("  Bon à savoir : si la sauvegarde vient d'une autre installation de cet ordinateur, l'assistant propose de reprendre " +
+        "sa clé de chiffrement : les clés d'API restent alors utilisables. Sinon, chaque utilisateur concerné est prévenu " +
+        "dans J-ed qu'il doit ressaisir les siennes. Une sauvegarde d'une version plus ancienne est mise à niveau au redémarrage.") -ForegroundColor DarkGray
     $choix = Read-Ligne 'Votre choix' '1'
     if ($choix -eq '1') {
         $base = 'jed'
@@ -431,7 +431,16 @@ function Restore-Sauvegarde {
         return
     }
     Write-Titre "Restaurer dans « $($cible.Nom) » (une à quelques minutes)"
-    $x = Invoke-RestaurationJed $cible $fichier -SurLigne { param($l) Write-Ligne $l }
+    # 2.0.4 (lot 1) : reprise de la clé de chiffrement de l'installation d'origine, proposée (Oui par défaut).
+    $surReprise = {
+        param($origine)
+        Write-Host ''
+        Write-Host "Des clés d'API de cette sauvegarde ne sont pas lisibles dans « $($cible.Nom) ». Elles viennent de « $($origine.Nom) »." -ForegroundColor Yellow
+        Write-Host '  Oui (conseillé) : les clés d''API restent utilisables, personne n''a rien à ressaisir (copie du .env gardée).'
+        Write-Host '  Non : chaque utilisateur concerné sera prévenu de ressaisir ses clés.'
+        return (Read-OuiNon "Reprendre la clé de chiffrement de « $($origine.Nom) » ?" $true)
+    }
+    $x = Invoke-RestaurationJed $cible $fichier -SurLigne { param($l) Write-Ligne $l } -SurReprise $surReprise
     if ($x.Ok) { Show-Resultat 'ok' 'Sauvegarde restaurée' $x.Message }
     else { Show-Resultat 'erreur' 'Restauration impossible' $x.Message }
     Wait-Entree
