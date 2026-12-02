@@ -60,6 +60,10 @@ class Version203Tests(SimpleTestCase):
         # Terminal était devenu « T\u00e9l… »).
         for cadre in re.findall(r'<span class="commande">(.*?)</span>', guide, re.S):
             self.assertTrue(cadre.isascii(), cadre)
+        # Recette du 02/12 (L13, R26, remarque de l'utilisateur) : l'endroit où extraire l'archive est au choix
+        # (Téléchargements, ou un dossier comme ~/J-ed), avec le .zip et son .sha256 gardés ensemble.
+        for texte in ("au choix", "Extraire vers…", "<code>.sha256</code> ensemble"):
+            self.assertIn(texte, guide)
         self.assertNotIn("<ol>\n<span", guide)   # jamais de cadre de commande dans une liste numérotée
         # adresse de proxy : seulement la forme à remplacer ou l'exemple fictif
         for adresse in re.findall(r"https?://[A-Za-z0-9.-]+:\d+", guide):

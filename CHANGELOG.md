@@ -89,6 +89,9 @@ même module (`assistant/AssistantJed.psm1`). Aucun changement des données ; Wi
   sans installation proposée par défaut ; de même, dans « Ça ne marche pas », 0 veut dire « aucune en particulier ».
   Le sous-menu « Opérations de maintenance » relit la liste des installations à chaque affichage : une installation
   créée par « Restaurer » y est proposée tout de suite.
+- **Guide « Avant de commencer (Linux) »** (installation complète sur un Ubuntu neuf, 2 décembre, remarque de
+  l'utilisateur) : l'endroit où extraire l'archive est au choix, Téléchargements ou un autre dossier (par exemple
+  `~/J-ed`, par « Extraire vers… »), en gardant le `.zip` et son `.sha256` ensemble.
 
 ## 2.0.2 — 24 novembre 2026
 

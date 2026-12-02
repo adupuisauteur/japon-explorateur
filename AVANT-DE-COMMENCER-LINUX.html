@@ -215,6 +215,11 @@ locale).</p>
   <li>Ouvrez l'application <strong>Fichiers</strong>, dossier <strong>Téléchargements</strong> : clic droit sur le
     <code>.zip</code> → <strong>Extraire</strong>. Un dossier <code>japon-explorateur-X.Y.Z</code> apparaît.</li>
 </ol>
+<p>L'endroit est <strong>au choix</strong> : le dossier extrait peut rester dans Téléchargements, ou être placé
+ailleurs, par exemple dans un dossier <code>J-ed</code> de votre dossier personnel (dans Fichiers : clic droit sur le
+<code>.zip</code> → <strong>Extraire vers…</strong>). Les deux conviennent. Gardez seulement le <code>.zip</code> et son
+<code>.sha256</code> ensemble : l'assistant vous demandera le <code>.zip</code> à l'étape 11 et contrôlera son
+empreinte.</p>
 
 <h2 id="assistant">10. Ouvrir l'assistant</h2>
 <p>Le plus simple : dans l'application <strong>Fichiers</strong>, ouvrez le dossier
@@ -223,7 +228,8 @@ programme</strong>. Le menu s'ouvre dans un Terminal. (Un double-clic sur <code>
 l'éditeur de texte : refermez-le sans rien changer.)</p>
 <p>Ou dans le Terminal (remplacez <code>X.Y.Z</code> par le numéro de la version téléchargée, par exemple
 <code>2.0.3</code> ; <code>xdg-user-dir DOWNLOAD</code> donne le dossier Téléchargements, quelle que soit la langue
-d'Ubuntu, sans accent à taper) :</p>
+d'Ubuntu, sans accent à taper ; si vous avez placé le dossier ailleurs, le clic droit ci-dessus est le plus
+simple) :</p>
 <span class="commande">bash "$(xdg-user-dir DOWNLOAD)/japon-explorateur-X.Y.Z/j-ed.sh"</span>
 <p class="attendu">Attendu : « J-ed — Assistant (Linux) », la liste de vos installations (aucune pour l'instant), la
 ligne « Prérequis : tout est prêt » en vert (sinon : choix <strong>9</strong> pour voir ce qui reste à régler, avec un
