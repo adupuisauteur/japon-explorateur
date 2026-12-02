@@ -576,7 +576,15 @@ function Show-MiseAJourJed {
         Show-ErreurJed "mettre-a-jour.ps1 est absent de l'archive : ce n'est pas une archive de J-ed 2.0 ou plus récente."
         return
     }
-    $arguments = New-ArgumentsMiseAJourJed -Script $scriptMaj -Archive $archive -Actuel $i.Dossier -DossierSauvegardes $sauvegardes -Empreinte $empreinte
+    # 2.0.3 (recette du 01/12, R23, accord de l'utilisateur : « le même fonctionnement, à chaque fois que c'est
+    # possible ») : comme le menu Linux (R13), la nouvelle version va dans « nom-version » à côté du dossier actuel,
+    # avec -2, -3… si ce nom est pris, et non plus au nom de l'archive (deux installations du même dossier mises à jour
+    # avec la même archive se gênaient). Version illisible : rien de changé (le script garde sa règle).
+    $autres = @()
+    $versionArchive = ''
+    try { $versionArchive = Get-VersionArchiveJed $archive } catch { $versionArchive = '' }
+    if ($versionArchive) { $autres = @('-Destination', (Get-DestinationMiseAJourJed -Installation $i -Version $versionArchive)) }
+    $arguments = New-ArgumentsMiseAJourJed -Script $scriptMaj -Archive $archive -Actuel $i.Dossier -DossierSauvegardes $sauvegardes -Empreinte $empreinte -Autres $autres
     $suiteMaj = @{ Dossier = '' }   # 2.0.2 (N14) : dossier de la nouvelle version, pour les raccourcis
     $r = Start-OperationJed "Mettre à jour « $($i.Nom) »" {
         param($surLigne, $surAttente, $surEtape)
@@ -852,7 +860,7 @@ function Show-NouvelleInstallationJed {
         param($surLigne, $surAttente, $surEtape)
         $ligneEtEtape = { param($l) & $surLigne (Convert-LigneInstallationJed $l -PourRestauration:$restauration); if ($l -match '^== (.+)$') { & $surEtape $Matches[1] } }
         $x = Invoke-ScriptJed -Arguments $arguments -SurLigne $ligneEtEtape -SurAttente $surAttente
-        $m = Get-MessageInstallationJed $x.Code -PourRestauration:$restauration
+        $m = Get-MessageInstallationJed $x.Code -PourRestauration:$restauration -Lignes $x.Lignes
         $res = New-ResultatJed $m.Niveau $m.Titre $m.Texte $x.Journal $null
         if ($x.Code -in @(1, 3, 5)) { $res = Add-ExplicationJed $res $x.Lignes }
         $conseil = Get-ConseilDossierInstallationJed $x.Code $x.Lignes   # 2.0.2 (N15)
@@ -989,6 +997,8 @@ function Show-MotDePasseJed {
     $f.Controls.AddRange(@($liste, $t1, $t2, $info, $bOk, $bNon))
     if ($f.ShowDialog() -ne 'OK') { return }
     if ($t1.Text -cne $t2.Text) { Show-ErreurJed 'Les deux saisies sont différentes : rien n''a changé.'; return }
+    $probleme = Get-ProblemeMotDePasseJed $t1.Text   # 2.0.3 (R8) : dit tout de suite, sans appeler J-ed
+    if ($probleme) { $t1.Text = ''; $t2.Text = ''; Show-ErreurJed "$probleme`n`nRien n'a changé."; return }
     $compte = $c.Comptes[$liste.SelectedIndex].identifiant
     $mot = $t1.Text
     $t1.Text = ''; $t2.Text = ''

@@ -1,6 +1,6 @@
 # J-ed — Guide d'utilisation et de réglages
 
-J-ed 2.0.2. Ce guide reprend l'aide intégrée (menu à votre nom → Aide).
+J-ed 2.0.3. Ce guide reprend l'aide intégrée (menu à votre nom → Aide).
 
 # Premiers pas
 
@@ -68,20 +68,27 @@ Les nouveautés de la dernière version.
 Voici ce qui change dans la dernière version. Les versions précédentes sont décrites dans
 l'**Historique des versions** (Administration).
 
-### Version 2.0.2 (24 novembre 2026)
+### Version 2.0.3 (2 décembre 2026)
 
-Une version pour installer et entretenir J-ed **sans ouvrir PowerShell**. Aucun changement de vos données.
+J-ed **sous Linux** (Ubuntu), avec les mêmes garde-fous que sous Windows. Aucun changement de vos données.
 
-- **L'assistant J-ed** : un double-clic sur `J-ed.cmd` ouvre une fenêtre qui vérifie l'ordinateur, installe J-ed
-  (même une deuxième fois, sur un autre port), le met à jour (au besoin en téléchargeant la dernière version sur
-  GitHub), le vérifie, le sauvegarde et le restaure, et retrouve un **mot de passe oublié** (aide « L'assistant
-  J-ed »).
-- **Proxy** : l'assistant reprend le proxy de Windows et vérifie que Docker joint Internet.
-- **Avant de commencer** : un guide pas à pas (fichier `AVANT-DE-COMMENCER.html` de l'archive) pour installer
-  WSL, Docker Desktop puis J-ed, même sans rien connaître à Docker.
-- **« Ça ne marche pas »** prépare un compte rendu à envoyer, sans aucun mot de passe.
-- **Première configuration** : un double clic sur le bouton de création du compte ne provoque plus d'erreur ; la
-  traduction hors ligne n'est plus proposée quand elle n'a pas été installée.
+- **L'assistant J-ed sous Linux** : un menu dans le Terminal (`j-ed.sh`), jumeau de la fenêtre de Windows (mêmes
+  fonctions, même ordre) : installer, mettre à jour (mise à jour sûre, retour automatique), vérifier, sauvegarder,
+  restaurer, mot de passe oublié, raccourcis du menu Applications et du Bureau, « Ça ne marche pas » (aide « L'assistant J-ed »).
+- **Les mêmes scripts sous Windows et sous Linux** (PowerShell 7 sous Linux) : une seule logique à entretenir.
+- **Proxy sous Ubuntu** : l'assistant reprend celui des réglages d'Ubuntu et le donne à Docker pendant la
+  construction.
+- **Avant de commencer (Linux)** : un guide pas à pas (fichier `AVANT-DE-COMMENCER-LINUX.html` de l'archive) pour
+  installer Docker Engine, PowerShell puis J-ed sous Ubuntu, même sans rien connaître à Linux.
+- **Plus robuste** : les journaux de Docker ne peuvent plus remplir le disque (taille limitée) ; sous Linux, le
+  fichier de réglages `.env`, qui contient les secrets de l'installation, est réservé à votre compte ; quand Docker
+  n'est pas installé ou ne répond pas, les scripts le disent clairement, sans message d'erreur en anglais.
+- **Sauvegardes d'un système à l'autre** : une sauvegarde faite sous Windows se restaure sous Linux, et inversement
+  (essayé dans les deux sens).
+- **Plus simple au quotidien** : la traduction hors ligne (Argos) fonctionne aussi derrière un proxy ; les raccourcis
+  sont aussi posés sur le Bureau, et celui de l'assistant a sa propre icône ; l'assistant signale tout de suite un
+  mot de passe trop court ; une mise à jour range la nouvelle version dans un dossier au nom de l'installation (sous
+  Windows aussi) ; l'assistant prévient avant d'agir sur un ancien dossier gardé après une mise à jour.
 
 ## Les notifications
 
@@ -1015,7 +1022,7 @@ sont livrés dans `docs/exemples/`.
 
 ## L'assistant J-ed
 
-Installer, mettre à jour, vérifier, sauvegarder et restaurer J-ed sous Windows, sans ouvrir PowerShell.
+Installer, mettre à jour, vérifier, sauvegarder et restaurer J-ed sous Windows (fenêtre) ou sous Linux (menu dans le Terminal).
 
 L'**assistant J-ed** est une fenêtre Windows qui fait à votre place les opérations d'installation et d'entretien :
 plus besoin d'ouvrir PowerShell ni de taper des commandes. Il lance les mêmes scripts que la ligne de commande,
@@ -1128,6 +1135,47 @@ le message affiché dit pourquoi.
 ```
 powershell -ExecutionPolicy Bypass -File .\assistant\assistant-j-ed.ps1
 ```
+
+### Sous Linux
+
+Sous Linux (Ubuntu), l'assistant est un **menu dans le Terminal**, avec les mêmes fonctions, les mêmes noms et le
+même ordre que la fenêtre de Windows : il lance les mêmes scripts, avec les mêmes garde-fous. Pour une première
+installation, suivez le guide **Avant de commencer (Linux)** (fichier `AVANT-DE-COMMENCER-LINUX.html` de
+l'archive) : Terminal, proxy, Docker Engine, groupe `docker`, PowerShell 7.
+
+Pour l'ouvrir : raccourci **Assistant J-ed** du Bureau ou du menu Applications ; ou, dans l'application Fichiers,
+clic droit sur `j-ed.sh` → **Exécuter comme un programme** ; ou, dans le Terminal (en remplaçant le dossier par celui
+de votre installation) :
+
+```
+bash ~/J-ed/jed-2.0.3/j-ed.sh
+```
+
+- Tapez le **numéro** d'un choix, puis Entrée. Une valeur entre crochets, par exemple `[8001]`, est proposée :
+  Entrée seule la garde. `(O/n)` : Entrée vaut oui ; `(o/N)` : Entrée vaut non.
+- À « Appuyez sur Entrée pour revenir au menu », vous pouvez aussi taper directement le numéro du choix suivant.
+- Pour indiquer un fichier (une archive `.zip`, par exemple), faites-le glisser depuis l'application Fichiers dans le
+  Terminal : son chemin s'écrit tout seul.
+- Ne le lancez jamais avec `sudo` : il refuse (les fichiers de J-ed appartiendraient à l'administrateur).
+- Les installations sont rangées dans `~/J-ed` (par exemple `~/J-ed/jed-2.0.3`), leurs sauvegardes à côté (par
+  exemple `~/J-ed/sauvegardes-jed`).
+- **Mettre à jour** : la question avant l'arrêt de l'ancienne version se répond par **o** (oui).
+- **Mettre à jour une installation** : la nouvelle version va dans un nouveau dossier nommé d'après l'installation et
+  la version (par exemple `~/J-ed/jed-2.0.4`, avec `-2` si ce nom est déjà pris) ; l'ancien dossier est gardé. Il
+  apparaît dans la liste comme « ancien dossier » : choisissez toujours l'autre numéro (l'assistant vous prévient).
+- **Choisir une installation** : l'assistant rappelle les installations, avec leur numéro, juste avant de demander
+  laquelle. Ouvert depuis le dossier d'une installation (par exemple par le raccourci « Assistant J-ed »), il propose
+  celle-ci entre crochets : Entrée suffit.
+- **Mot de passe oublié** : le mot de passe ne s'affiche pas pendant la saisie ; s'il est trop court (moins de
+  10 caractères), l'assistant le dit tout de suite et le redemande.
+- **Créer les raccourcis** : deux raccourcis (« J-ed - » suivi du nom de l'installation, qui ouvre J-ed dans le
+  navigateur, et « Assistant J-ed »), dans le menu Applications et sur le Bureau. Si une icône du Bureau ne s'ouvre
+  pas d'un double-clic : clic droit sur l'icône → **Autoriser l'exécution**.
+- **Ça ne marche pas** : le compte rendu est enregistré sur le Bureau.
+- **Proxy** : l'assistant propose celui des réglages d'Ubuntu (Paramètres → Réseau → Proxy réseau) ; le service
+  Docker a son propre réglage (`/etc/docker/daemon.json`, voir le guide).
+- Si J-ed ne peut pas écrire dans le dossier des sauvegardes (compte qui n'est pas le premier de l'ordinateur),
+  l'assistant affiche la commande qui le permet, par exemple `chmod o+rwx ~/J-ed/sauvegardes-jed`.
 
 ## Mettre à jour J-ed
 
@@ -1535,6 +1583,28 @@ Les mots de J-ed, en une phrase chacun.
 ## Historique des versions
 
 Évolutions et améliorations de J-ed, version par version.
+
+### Version 2.0.3 (2 décembre 2026)
+
+J-ed **sous Linux** (Ubuntu), avec les mêmes garde-fous que sous Windows. Aucun changement de vos données.
+
+- **L'assistant J-ed sous Linux** : un menu dans le Terminal (`j-ed.sh`), jumeau de la fenêtre de Windows (mêmes
+  fonctions, même ordre) : installer, mettre à jour (mise à jour sûre, retour automatique), vérifier, sauvegarder,
+  restaurer, mot de passe oublié, raccourcis du menu Applications et du Bureau, « Ça ne marche pas » (aide « L'assistant J-ed »).
+- **Les mêmes scripts sous Windows et sous Linux** (PowerShell 7 sous Linux) : une seule logique à entretenir.
+- **Proxy sous Ubuntu** : l'assistant reprend celui des réglages d'Ubuntu et le donne à Docker pendant la
+  construction.
+- **Avant de commencer (Linux)** : un guide pas à pas (fichier `AVANT-DE-COMMENCER-LINUX.html` de l'archive) pour
+  installer Docker Engine, PowerShell puis J-ed sous Ubuntu, même sans rien connaître à Linux.
+- **Plus robuste** : les journaux de Docker ne peuvent plus remplir le disque (taille limitée) ; sous Linux, le
+  fichier de réglages `.env`, qui contient les secrets de l'installation, est réservé à votre compte ; quand Docker
+  n'est pas installé ou ne répond pas, les scripts le disent clairement, sans message d'erreur en anglais.
+- **Sauvegardes d'un système à l'autre** : une sauvegarde faite sous Windows se restaure sous Linux, et inversement
+  (essayé dans les deux sens).
+- **Plus simple au quotidien** : la traduction hors ligne (Argos) fonctionne aussi derrière un proxy ; les raccourcis
+  sont aussi posés sur le Bureau, et celui de l'assistant a sa propre icône ; l'assistant signale tout de suite un
+  mot de passe trop court ; une mise à jour range la nouvelle version dans un dossier au nom de l'installation (sous
+  Windows aussi) ; l'assistant prévient avant d'agir sur un ancien dossier gardé après une mise à jour.
 
 ### Version 2.0.2 (24 novembre 2026)
 

@@ -4,9 +4,9 @@
     de l'application avec des données fictives. Ne modifie rien.
 
 .DESCRIPTION
-    Partie 1, sur l'ordinateur : Docker Desktop, mémoire accordée à Docker, conteneurs attendus, port publié
+    Partie 1, sur l'ordinateur : Docker (Desktop sous Windows), mémoire accordée à Docker, conteneurs attendus, port publié
     seulement sur l'ordinateur, volumes de données, fichier .env (valeurs à remplacer, nom protégé),
-    dossier des sauvegardes visible dans Windows, pages qui répondent et politique de sécurité.
+    dossier des sauvegardes visible sur l'ordinateur, pages qui répondent et politique de sécurité.
     Partie 2, dans l'application : « manage.py verifier_fonctionnalites » exerce la recherche, les notices,
     les doublons, l'import, la Bibliothèque, les exports, les projets de traduction, Argos, les tâches de fond,
     la dernière sauvegarde, les pages et les droits d'accès, avec des données FICTIVES, dans une transaction
@@ -40,6 +40,41 @@ $ErrorActionPreference = 'Continue'
 # arrivaient abîmés (« Terminée » lu « Termin├®e », constaté le 15 novembre 2026). La sortie est lue en UTF-8.
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 $OutputEncoding = [System.Text.Encoding]::UTF8
+# 2.0.3 (Linux, décision D1) : ce script sert tel quel sous Windows (Windows PowerShell 5.1) et sous Linux
+# (PowerShell 7, lancé par « pwsh -NoProfile -File »). La variable IsLinux n'existe pas sous 5.1 : lue ainsi, elle vaut faux.
+$SousLinux = ((Get-Variable -Name IsLinux -ValueOnly -ErrorAction SilentlyContinue) -eq $true)
+# Nom affiché et conseils propres au système (2.0.3).
+$NomDocker = 'Docker Desktop'
+$ConseilDocker = 'ne répond pas : démarrez-le, attendez « Engine running », puis relancez'
+$OuSontLesCopies = 'invisibles dans Windows'
+# 2.0.3 (Linux, décisions D4 et D5) : jamais en root (les fichiers de J-ed appartiendraient à root) ; le conteneur
+# (utilisateur 1000) copie lui-même chaque sauvegarde dans le dossier des sauvegardes : il doit pouvoir y écrire.
+# JED_UID_ACTUEL et JED_UID_CONTENEUR : réservés aux tests automatiques.
+function Get-UidLinux {
+    if ("$env:JED_UID_ACTUEL" -match '^\d+$') { return [int]$env:JED_UID_ACTUEL }
+    $u = "$(& id -u 2>$null)".Trim()
+    if ($u -match '^\d+$') { return [int]$u }
+    return $null
+}
+function Test-EcritureConteneur([string]$Chemin) {
+    # Vrai si l'utilisateur du conteneur peut écrire dans ce dossier, faux sinon, $null si on ne sait pas.
+    $uidConteneur = 1000
+    if ("$env:JED_UID_CONTENEUR" -match '^\d+$') { $uidConteneur = [int]$env:JED_UID_CONTENEUR }
+    if ($uidConteneur -eq 0) { return $true }
+    $s = "$(& stat -c '%u %g %a' $Chemin 2>$null)".Trim()
+    if ($s -notmatch '^(\d+) (\d+) ([0-7]{3,4})$') { return $null }
+    $uid = [int]$Matches[1]; $gid = [int]$Matches[2]
+    $mode = [Convert]::ToInt32($Matches[3].Substring($Matches[3].Length - 3), 8)
+    if ($uid -eq $uidConteneur) { return (($mode -band 0x80) -ne 0 -and ($mode -band 0x40) -ne 0) }   # u+w, u+x
+    if ($gid -eq $uidConteneur) { return (($mode -band 0x10) -ne 0 -and ($mode -band 0x8) -ne 0) }    # g+w, g+x
+    return (($mode -band 0x2) -ne 0 -and ($mode -band 0x1) -ne 0)                                      # o+w, o+x
+}
+$TexteRoot = 'ne lancez pas ce script en administrateur (sudo ou root) : les fichiers de J-ed appartiendraient à root. Relancez-le depuis votre compte, sans sudo.'
+if ($SousLinux) {
+    $NomDocker = 'Docker'
+    $ConseilDocker = 'ne répond pas : vérifiez qu''il est démarré (« sudo systemctl start docker ») et que votre compte est dans le groupe docker, puis relancez'
+    $OuSontLesCopies = 'invisibles dans vos dossiers'
+}
 $NomsProteges = @('japon-explorateur', 'japon-explorateur-essai')
 $script:Lignes = New-Object System.Collections.Generic.List[string]
 $script:Bilan = @{ ok = 0; warning = 0; error = 0; skipped = 0 }
@@ -67,8 +102,18 @@ function Titre([string]$Texte) {
 }
 
 function Docker-Ici([string[]]$Arguments) {
+    # 2.0.3 (essais Windows du 27/11) : sans docker, PowerShell écrivait son propre message d'erreur (en anglais)
+    # et $LASTEXITCODE gardait la valeur d'une commande précédente. Docker absent = code 127 et un texte clair.
+    if (-not (Get-Command docker -CommandType Application -ErrorAction SilentlyContinue)) {
+        $absent = "docker n'est pas reconnu : Docker Desktop n'est pas installé."
+        if ($SousLinux) { $absent = "docker n'est pas reconnu : Docker n'est pas installé." }
+        return [pscustomobject]@{ Code = 127; Texte = $absent }
+    }
     $sortie = & docker @Arguments 2>&1
-    return [pscustomobject]@{ Code = $LASTEXITCODE; Texte = (($sortie | ForEach-Object { "$_" }) -join "`n").Trim() }
+    $code = $LASTEXITCODE
+    # Une ligne de la sortie d'erreur arrive comme ErrorRecord : on garde son texte (voir mettre-a-jour.ps1).
+    $lignes = $sortie | ForEach-Object { if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.Exception.Message } else { "$_" } }
+    return [pscustomobject]@{ Code = $code; Texte = (@($lignes) -join "`n").Trim() }
 }
 
 function Lire-Env([string]$Nom) {
@@ -102,16 +147,23 @@ function Lire-Json([string]$Texte) {
 }
 
 function Docker-Separe([string[]]$Arguments) {
-    # Sortie et erreurs séparées : seules les erreurs vont dans un fichier temporaire, supprimé ensuite.
-    $tmp = [System.IO.Path]::GetTempFileName()
-    try {
-        $sortie = & docker @Arguments 2> $tmp
-        $code = $LASTEXITCODE
-        $erreurs = (Get-Content -LiteralPath $tmp -ErrorAction SilentlyContinue | ForEach-Object { "$_" }) -join "`n"
-    } finally {
-        Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue
+    # Sortie et erreurs séparées. 2.0.3 (essais Windows du 27/11) : plus de fichier temporaire, où Windows
+    # PowerShell 5.1 écrivait chaque ligne d'erreur avec sa mise en forme (« At …, CategoryInfo… ») ; chaque ligne
+    # d'erreur arrive comme ErrorRecord, dont on garde le seul texte.
+    # 2.0.3 (essais Windows du 27/11) : sans docker, PowerShell écrivait son propre message d'erreur (en anglais)
+    # et $LASTEXITCODE gardait la valeur d'une commande précédente. Docker absent = code 127 et un texte clair.
+    if (-not (Get-Command docker -CommandType Application -ErrorAction SilentlyContinue)) {
+        $absent = "docker n'est pas reconnu : Docker Desktop n'est pas installé."
+        if ($SousLinux) { $absent = "docker n'est pas reconnu : Docker n'est pas installé." }
+        return [pscustomobject]@{ Code = 127; Texte = ''; Erreurs = $absent }
     }
-    return [pscustomobject]@{ Code = $code; Texte = (($sortie | ForEach-Object { "$_" }) -join "`n").Trim(); Erreurs = $erreurs.Trim() }
+    $sortie = New-Object System.Collections.Generic.List[string]
+    $erreurs = New-Object System.Collections.Generic.List[string]
+    & docker @Arguments 2>&1 | ForEach-Object {
+        if ($_ -is [System.Management.Automation.ErrorRecord]) { $erreurs.Add($_.Exception.Message) } else { $sortie.Add("$_") }
+    }
+    $code = $LASTEXITCODE
+    return [pscustomobject]@{ Code = $code; Texte = ($sortie -join "`n").Trim(); Erreurs = ($erreurs -join "`n").Trim() }
 }
 
 if (-not $Dossier) { $Dossier = $PSScriptRoot }
@@ -120,6 +172,10 @@ if (-not (Test-Path -LiteralPath $Dossier -PathType Container)) {
     exit 1
 }
 $Dossier = (Resolve-Path -LiteralPath $Dossier).Path
+if ($SousLinux -and (Get-UidLinux) -eq 0) {
+    Write-Host "ARRÊT : $TexteRoot" -ForegroundColor Red
+    exit 1
+}
 Set-Location -LiteralPath $Dossier
 Write-Host "Vérification de J-ed — $Dossier" -ForegroundColor White
 $script:Lignes.Add("Vérification de J-ed — $(Get-Date -Format 'dd/MM/yyyy HH:mm')")
@@ -141,6 +197,14 @@ if (-not (Test-Path -LiteralPath '.env')) {
     exit 1
 }
 $script:EnvLignes = Get-Content -LiteralPath '.env' -Encoding UTF8
+if ($SousLinux) {
+    # 2.0.3 : le .env contient les secrets de l'installation ; il ne doit être lisible que par son propriétaire.
+    $modeEnv = "$(& stat -c '%a' .env 2>$null)".Trim()
+    if ($modeEnv -match '^[0-7]{3,4}$' -and ([Convert]::ToInt32($modeEnv.Substring($modeEnv.Length - 2), 8) -ne 0)) {
+        Noter 'warning' 'Fichier .env' "lisible par d'autres comptes de l'ordinateur (droits $modeEnv) : il contient les secrets de l'installation" @(
+            "Pour le réserver à votre compte : chmod 600 `"$([System.IO.Path]::Combine($PWD.Path, '.env'))`"")
+    }
+}
 $Projet = Lire-Env 'COMPOSE_PROJECT_NAME'
 $Port = Lire-Env 'WEB_PORT'
 if (-not $Port) { $Port = '8000' }
@@ -183,9 +247,12 @@ $OllamaAttendu = $Profils -match '(^|,)\s*ollama\s*(,|$)'
 
 $DossierSauv = Lire-Env 'DOSSIER_SAUVEGARDES'
 if (-not $DossierSauv) {
-    Noter 'warning' 'Dossier des sauvegardes' 'DOSSIER_SAUVEGARDES absent de .env : les copies restent dans Docker, invisibles dans Windows'
+    Noter 'warning' 'Dossier des sauvegardes' "DOSSIER_SAUVEGARDES absent de .env : les copies restent dans Docker, $OuSontLesCopies"
 } elseif (-not (Test-Path -LiteralPath $DossierSauv -PathType Container)) {
     Noter 'warning' 'Dossier des sauvegardes' "$DossierSauv n'existe pas encore (il sera créé à la première sauvegarde)"
+} elseif ($SousLinux -and (Test-EcritureConteneur $DossierSauv) -eq $false) {
+    # 2.0.3 (Linux) : le conteneur ne peut pas y copier les sauvegardes (« Copie externe » en échec).
+    Noter 'warning' 'Dossier des sauvegardes' "$DossierSauv : J-ed (utilisateur 1000 de son conteneur) ne peut pas y écrire" @("Pour le lui permettre : chmod o+rwx `"$DossierSauv`"")
 } else {
     $copies = @(Get-ChildItem -LiteralPath $DossierSauv -Filter 'sauvegarde-*.tar' -ErrorAction SilentlyContinue |
         Sort-Object LastWriteTime -Descending)
@@ -209,7 +276,7 @@ Titre '2. Docker et conteneurs'
 
 $info = Docker-Ici @('info', '--format', '{{.MemTotal}}|{{.NCPU}}|{{.ServerVersion}}')
 if ($info.Code -ne 0) {
-    Noter 'error' 'Docker Desktop' 'ne répond pas : démarrez-le, attendez « Engine running », puis relancez'
+    Noter 'error' $NomDocker $ConseilDocker
     $script:Lignes | Set-Content -LiteralPath ([System.IO.Path]::Combine((Split-Path -Parent $Dossier), "verification-j-ed-$(Get-Date -Format 'yyyyMMdd-HHmm').txt")) -Encoding UTF8
     exit 1
 }
@@ -217,11 +284,11 @@ $parts = $info.Texte.Split('|')
 $memoire = [math]::Round([double]$parts[0] / 1GB, 1)
 $detailsDocker = @("Docker $($parts[2]) ; mémoire accordée : $memoire Go ; cœurs : $($parts[1])")
 if ($memoire -lt 4) {
-    Noter 'warning' 'Docker Desktop' "seulement $memoire Go de mémoire pour Docker" ($detailsDocker + 'Argos et les longues traductions risquent d''en manquer.')
+    Noter 'warning' $NomDocker "seulement $memoire Go de mémoire pour Docker" ($detailsDocker + 'Argos et les longues traductions risquent d''en manquer.')
 } elseif ($ArgosAttendu -and $memoire -lt 6) {
-    Noter 'warning' 'Docker Desktop' "$memoire Go de mémoire pour Docker, juste pour Argos" $detailsDocker
+    Noter 'warning' $NomDocker "$memoire Go de mémoire pour Docker, juste pour Argos" $detailsDocker
 } else {
-    Noter 'ok' 'Docker Desktop' 'en service' $detailsDocker
+    Noter 'ok' $NomDocker 'en service' $detailsDocker
 }
 
 # 2.0.0 (lot 3) : trois workers (travaux courts, longues traductions, demandes « maintenant »)

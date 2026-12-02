@@ -41,12 +41,24 @@ $ErrorActionPreference = 'Continue'
 # accentuées y deviennent illisibles).
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 $OutputEncoding = [System.Text.Encoding]::UTF8
+# 2.0.3 (Linux, décision D1) : ce script sert tel quel sous Windows (Windows PowerShell 5.1) et sous Linux
+# (PowerShell 7, lancé par « pwsh -NoProfile -File »). La variable IsLinux n'existe pas sous 5.1 : lue ainsi, elle vaut faux.
+$SousLinux = ((Get-Variable -Name IsLinux -ValueOnly -ErrorAction SilentlyContinue) -eq $true)
+$TexteDockerLinux = 'Docker ne répond pas. Vérifiez qu''il est démarré (« sudo systemctl start docker ») et que votre compte est dans le groupe docker (après l''y avoir ajouté, se déconnecter puis se reconnecter), puis relancez ce script.'
 $NomPrincipal = 'japon-explorateur'
 $NomEssai120 = 'japon-explorateur-essai'
 $NomAttendu = 'japon-explorateur-essai-130'
 $PortAttendu = '8002'
 # Volume des paquets Argos (décision E6) : conservé sauf avec -Complet.
 $SuffixePaquets = '_argos-packages'
+# 2.0.3 (Linux, décision D4) : refus de root. JED_UID_ACTUEL : réservé aux tests automatiques.
+function Get-UidLinux {
+    if ("$env:JED_UID_ACTUEL" -match '^\d+$') { return [int]$env:JED_UID_ACTUEL }
+    $u = "$(& id -u 2>$null)".Trim()
+    if ($u -match '^\d+$') { return [int]$u }
+    return $null
+}
+$TexteRoot = 'ne lancez pas ce script en administrateur (sudo ou root) : les fichiers de J-ed appartiendraient à root. Relancez-le depuis votre compte, sans sudo.'
 
 function Arreter([string]$Message) {
     Write-Host ''
@@ -73,9 +85,34 @@ function Lire-Reponse([string]$Question) {
     return Read-Host $Question
 }
 
+function Aligner-ExceptionsProxy([string]$FichierEnv) {
+    # 2.0.3 (recette du 30/11, R9) : pour ${NO_PROXY} dans docker-compose.yml, docker compose préfère la valeur du
+    # terminal (sous Ubuntu, celle des réglages du proxy : « localhost,127.0.0.0/8,::1 ») à celle du .env. Le service
+    # argos perdait ainsi les exceptions de J-ed (db, redis, argos, ollama, web, 127.0.0.1). Elles sont mises en tête.
+    if (-not $FichierEnv -or -not (Test-Path -LiteralPath $FichierEnv)) { return }
+    $jed = ''
+    foreach ($l in [System.IO.File]::ReadAllLines($FichierEnv, [System.Text.Encoding]::UTF8)) {
+        if ($l -match '^\s*NO_PROXY\s*=(.*)$') { $jed = $Matches[1].Trim() }
+    }
+    if (-not $jed) { return }
+    $liste = New-Object System.Collections.Generic.List[string]
+    foreach ($e in (($jed + ',' + [Environment]::GetEnvironmentVariable('NO_PROXY')) -split ',')) {
+        $e = $e.Trim()
+        if ($e -and -not ($liste -contains $e)) { $liste.Add($e) }
+    }
+    [Environment]::SetEnvironmentVariable('NO_PROXY', ($liste -join ','))
+}
+
 function Docker-Sortie {
     # Exécute docker et renvoie la sortie standard (les avertissements de Docker sont ignorés).
     param([string[]]$Arguments)
+    # 2.0.3 (essais Windows du 27/11) : sans docker, PowerShell écrivait son propre message d'erreur (en anglais)
+    # et $LASTEXITCODE gardait la valeur d'une commande précédente. Docker absent = code 127 et un texte clair.
+    if (-not (Get-Command docker -CommandType Application -ErrorAction SilentlyContinue)) {
+        $absent = "docker n'est pas reconnu : Docker Desktop n'est pas installé."
+        if ($SousLinux) { $absent = "docker n'est pas reconnu : Docker n'est pas installé." }
+        return [pscustomobject]@{ Code = 127; Texte = $absent }
+    }
     $sortie = & docker @Arguments 2>$null
     return [pscustomobject]@{ Code = $LASTEXITCODE; Texte = (($sortie | ForEach-Object { "$_" }) -join "`n").Trim() }
 }
@@ -86,17 +123,20 @@ Write-Host "Dossier : $PSScriptRoot"
 
 # --- 1. Contrôles de sécurité -------------------------------------------------------------------
 Etape 'Contrôles de sécurité'
+if ($SousLinux -and (Get-UidLinux) -eq 0) { Arreter $TexteRoot }
 
 if (-not (Test-Path -LiteralPath 'docker-compose.yml') -or -not (Test-Path -LiteralPath 'VERSION')) {
     Arreter 'ce script doit se trouver dans le dossier de l''installation d''essai (à côté de docker-compose.yml et VERSION).'
 }
 $Version = (Get-Content -LiteralPath 'VERSION' -Raw).Trim()
 
+Aligner-ExceptionsProxy ([System.IO.Path]::Combine($PSScriptRoot, '.env'))
 if (-not (Test-Path -LiteralPath '.env')) {
     Arreter 'fichier .env absent : l''installation d''essai n''a pas encore été configurée (guide d''installation, étape 4).'
 }
 
 if ((Docker-Sortie @('info')).Code -ne 0) {
+    if ($SousLinux) { Arreter $TexteDockerLinux }
     Arreter 'Docker Desktop ne répond pas. Démarrez-le, attendez « Engine running », puis relancez ce script.'
 }
 
@@ -196,9 +236,11 @@ if (-not $SansSauvegarde -and ($enMarche -contains 'web')) {
         $chemin = (Docker-Sortie @('compose', 'exec', '-T', 'web', 'sh', '-c', 'ls -t /data/backups/*.tar 2>/dev/null | head -n 1')).Texte
         if (-not $chemin) { Arreter 'fichier de sauvegarde introuvable dans le conteneur.' }
         New-Item -ItemType Directory -Force -Path 'sauvegardes-essai' | Out-Null
-        & docker compose cp "web:$chemin" '.\sauvegardes-essai\'
+        # 2.0.3 : séparateur du système (sous Linux, « .\…\ » serait un nom de fichier, pas un dossier).
+        $cibleCopie = 'sauvegardes-essai' + [System.IO.Path]::DirectorySeparatorChar
+        & docker compose cp "web:$chemin" $cibleCopie
         if ($LASTEXITCODE -ne 0) { Arreter 'la copie de la sauvegarde hors du conteneur a échoué.' }
-        Write-Host "Sauvegarde copiée dans : $PSScriptRoot\sauvegardes-essai" -ForegroundColor Green
+        Write-Host "Sauvegarde copiée dans : $([System.IO.Path]::Combine($PSScriptRoot, 'sauvegardes-essai'))" -ForegroundColor Green
     }
 } elseif (-not $SansSauvegarde) {
     Write-Host ''

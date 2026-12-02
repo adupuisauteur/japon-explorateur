@@ -1,5 +1,114 @@
 # Historique des versions
 
+## 2.0.3 — 2 décembre 2026
+
+**J-ed sous Linux (Ubuntu).** Un menu dans le Terminal (`j-ed.sh`), jumeau de la fenêtre de Windows, installe J-ed,
+le met à jour sans risque (retour automatique à l'ancienne version), le vérifie, le sauvegarde et le restaure (aussi
+dans une nouvelle installation), retrouve un mot de passe oublié, réinitialise une installation d'essai, crée les
+raccourcis du menu Applications et du Bureau et prépare un compte rendu sans aucun secret. Il reprend le proxy des
+réglages d'Ubuntu. Le guide « Avant de commencer (Linux) » (HTML et PDF) mène d'un Ubuntu neuf à J-ed installé. Les
+**mêmes scripts** servent sous Windows et sous Linux. Aucun changement des données. Recette des versions candidates
+du 30 novembre au 2 décembre 2026 sur une machine virtuelle Ubuntu 26.04 derrière un proxy et sur une machine
+virtuelle Windows : mises à jour réussies, refusées et ratées (retour automatique), restaurations, et **sauvegardes
+passées dans les deux sens** entre Windows et Linux ; puis une installation complète sur un Ubuntu neuf, en suivant
+seulement le guide, en moins d'une heure (mises à jour d'Ubuntu et téléchargements compris).
+
+- 1071 tests ; Essais GitHub avec le vrai Docker (Ubuntu 26.04 et 24.04, derrière un proxy, depuis la 2.0.2 par le
+  menu) et sous le vrai Windows PowerShell 5.1.
+
+### Version candidate rc1 (26 novembre 2026)
+
+**J-ed sous Linux (Ubuntu 26.04 LTS).** Les **mêmes scripts** `.ps1` servent sous Windows (Windows PowerShell 5.1) et
+sous Linux (PowerShell 7) : une seule logique (décision D1 du 26 novembre 2026). Sous Linux, l'assistant est un
+**menu dans le Terminal** (`j-ed.sh`, `assistant/menu-j-ed.ps1`), jumeau de la fenêtre de Windows et appuyé sur le
+même module (`assistant/AssistantJed.psm1`). Aucun changement des données ; Windows inchangé.
+
+- Lot 0 : contrat des scripts commun aux deux systèmes (`docs/contrat-scripts.md`) ; sous Linux, le proxy du `.env`
+  est donné à la commande `docker` pendant une construction (sinon « failed to authorize: DeadlineExceeded »,
+  constaté sur une machine virtuelle derrière un proxy) ; messages Linux (Docker Engine, l'application Fichiers).
+- Lot 1 : menu texte (accueil, liste des installations, prérequis Linux, nouvelle installation, démarrer, arrêter,
+  ouvrir, vérifier, ajouter, sauvegarde) ; proxy des réglages d'Ubuntu ; refus de `root` ; avertissement quand le
+  conteneur (utilisateur 1000) ne peut pas écrire dans le dossier des sauvegardes.
+- Lot 2 : mise à jour sûre depuis le menu (script de la nouvelle version, question avant l'arrêt de l'ancienne,
+  retour automatique) ; dossier temporaire propre à chaque compte ; outil de recette
+  `tests/outils/archives-essai.ps1` (archives « construction impossible » et « démarrage impossible »).
+- Lot 3 : restauration (nouvelle installation ou installation choisie), mot de passe oublié, vérifier la migration,
+  réinitialiser l'essai, raccourcis du menu Applications, « Ça ne marche pas » ; tous les scripts refusent `root`.
+- Lot 4 : guide **« Avant de commencer (Linux) »** (`AVANT-DE-COMMENCER-LINUX.html` et `.pdf` : Terminal, proxy,
+  Docker Engine, groupe `docker`, PowerShell 7.6, puis J-ed) ; lien « Comment faire ? » de chaque prérequis ;
+  raccourcis rattachés à l'installation et mis à jour après une mise à jour ; aide « L'assistant J-ed » (partie
+  « Sous Linux ») ; `VERSION` 2.0.3.
+- 1027 tests, aussi sous un compte non `root` (comme sur GitHub). Essais réels sur une machine virtuelle
+  Ubuntu 26.04 : installation de la 2.0.2 par les scripts tels quels (26 novembre 2026) ; recette de la rc1 à venir.
+
+### Après la rc1 (26 novembre 2026, avant la recette)
+
+- **Journaux de Docker limités** : 3 fichiers de 10 Mo au plus par service (sans limite, ils pouvaient remplir le
+  disque au fil des mois) ; appliqué quand les conteneurs sont recréés, par exemple à la mise à jour.
+- **Sous Linux, le fichier `.env` est réservé au compte de l'utilisateur** (il contient les secrets de
+  l'installation) ; « Vérifier » signale un `.env` lisible par d'autres comptes.
+- **Essais Docker sur GitHub** (outil de recette) : installation, mises à jour réussie et ratées, sauvegarde,
+  restauration, réinitialisation et menu, avec le vrai Docker sous Linux, lancés à la demande (envoi sur la
+  branche `essais-docker`).
+- **Docker absent ou arrêté** (essais sous le vrai Windows PowerShell 5.1, 27 novembre) : les scripts donnent leur
+  message habituel au lieu du message d'erreur brut de PowerShell, en anglais (« docker is not recognized… »), et
+  ne lisent plus le code de sortie d'une commande précédente. « Vérifier » n'affiche plus, sous Windows
+  PowerShell 5.1, la mise en forme des erreurs de PowerShell (« At …, CategoryInfo… ») autour des messages de Docker.
+- **Essais Windows sur GitHub** (outil de recette) : les scripts sous Windows PowerShell 5.1, sans J-ed en marche.
+- README : macOS indiqué comme non essayé.
+
+### Recette (30 novembre et 1er décembre 2026)
+
+- **Traduction hors ligne Argos derrière un proxy** : Docker la jugeait « en mauvaise santé ». Sous Ubuntu, les
+  réglages du proxy donnent au Terminal une liste d'exceptions (`localhost,127.0.0.0/8,::1`) que le contrôle de
+  santé d'Argos ne comprend pas : il passait par le proxy pour joindre Argos lui-même. Le contrôle de santé ne passe
+  plus jamais par un proxy, et les scripts donnent à Docker la liste d'exceptions de J-ed (celle du `.env`) avant
+  celle du Terminal. Vérifié sur GitHub derrière un proxy d'essai (« healthy » après l'installation et la mise à jour).
+- **Raccourcis aussi sur le Bureau** (en plus du menu Applications), prêts à s'ouvrir d'un double-clic ; une mise à
+  jour ne remet pas sur le Bureau un raccourci que vous en avez retiré. **Icône** sur fond clair, lisible sur un
+  Bureau sombre.
+- Menu : chaque installation sur trois lignes courtes (nom, version, port, état ; sauvegarde ; dossier) ; un numéro
+  tapé à « Appuyez sur Entrée pour revenir au menu » devient le choix suivant au lieu d'être perdu ; un fichier
+  glissé depuis l'application Fichiers dans le Terminal est accepté comme chemin.
+- **Mot de passe oublié** : un mot de passe trop court (moins de 10 caractères) est signalé tout de suite, avant la
+  seconde saisie (menu Linux et fenêtre Windows).
+- Compte rendu « Ça ne marche pas » : sous Linux, plus de lignes propres à Windows (et inversement).
+- Installation arrêtée après la décompression : le message ne dit plus « Rien n'a été créé » (le dossier existe) ;
+  un fichier `.env.example` manquant est expliqué (archive incomplète) au lieu de « version trop ancienne ».
+- Guide « Avant de commencer (Linux) » : ouvrir l'assistant par un clic droit sur `j-ed.sh` → « Exécuter comme un
+  programme » ; commandes à copier sans accent (`xdg-user-dir DOWNLOAD` au lieu de « Téléchargements »).
+- Outil de recette `archives-essai.ps1` : refuse un dossier source incomplet (par exemple sans `.env.example`).
+- **Mise à jour par le menu Linux** (1er décembre) : la nouvelle version va dans un dossier « nom-version »
+  (`~/J-ed/jed-essai-2.0.4`), comme à l'installation, et non plus au nom de l'archive. Deux installations mises à jour
+  avec la même archive ne demandent donc plus le même dossier (la seconde s'arrêtait : « le dossier de destination
+  existe déjà »). Si le nom est pris, l'assistant ajoute `-2`, `-3`… **Même règle dans la fenêtre Windows**
+  (recette Windows du 1er décembre : toutes les installations y étaient aussi dans le même dossier).
+- **Menu Linux, ancien dossier** (1er décembre) : choisir par son numéro un « ancien dossier » (gardé après une
+  mise à jour) n'est plus accepté sans avertissement. Comme dans la fenêtre Windows, l'assistant dit où est la version
+  en service et demande « Continuer quand même ? » (non par défaut). Sur la machine virtuelle, une mise à jour était
+  partie de l'ancien dossier 2.0.2, avec son ancien fichier `.env` (réussie, sans dommage constaté). Après un « non »,
+  le numéro est redemandé (0 : retour), au lieu de passer à la question suivante.
+- **Menu Linux, choix d'une installation** (1er décembre, demande de l'utilisateur) : les installations proposées
+  sont rappelées juste au-dessus de la question, avec leur numéro (les anciens dossiers ne sont pas proposés) ; plus
+  besoin de remonter jusqu'à la liste de l'accueil.
+- **Icône de l'assistant** (1er décembre, choix de l'utilisateur) : le raccourci « Assistant J-ed » a sa propre icône,
+  celle de J-ed avec une petite pastille « outil », pour le reconnaître d'un coup d'œil sur le Bureau.
+- Menu Linux : les messages techniques du navigateur (« Gtk-Message… ») ne s'affichent plus dans le menu ; la fin
+  d'une nouvelle installation annonce « encore deux étapes (et les raccourcis, si vous le souhaitez) ».
+- **Menu Linux ouvert depuis une installation** (1er décembre, idée de l'utilisateur) : quand le `j-ed.sh` lancé est
+  celui d'une installation (par exemple par le raccourci « Assistant J-ed »), cette installation est marquée « celle de
+  cet assistant » et proposée à chaque choix : Entrée la choisit, un autre numéro en choisit une autre.
+  Une réponse qui n'est pas un numéro de la liste (une archive glissée trop tôt, par exemple) est signalée et la
+  question reposée, au lieu de revenir à l'accueil sans rien dire.
+- **Menu Linux, « Restaurer une sauvegarde »** (remarque de l'utilisateur) : la première question est expliquée
+  (« D'abord, où est la sauvegarde ? ») et 0 y veut dire « le fichier vient d'ailleurs » (autre ordinateur, clé USB),
+  sans installation proposée par défaut ; de même, dans « Ça ne marche pas », 0 veut dire « aucune en particulier ».
+  Le sous-menu « Opérations de maintenance » relit la liste des installations à chaque affichage : une installation
+  créée par « Restaurer » y est proposée tout de suite.
+- **Guide « Avant de commencer (Linux) »** (installation complète sur un Ubuntu neuf, 2 décembre, remarque de
+  l'utilisateur) : l'endroit où extraire l'archive est au choix, Téléchargements ou un autre dossier (par exemple
+  `~/J-ed`, par « Extraire vers… »), en gardant le `.zip` et son `.sha256` ensemble.
+
 ## 2.0.2 — 24 novembre 2026
 
 **L'assistant graphique Windows.** Un double-clic sur `J-ed.cmd` ouvre une fenêtre qui vérifie l'ordinateur,

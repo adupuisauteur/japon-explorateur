@@ -155,10 +155,12 @@ class VerifyScriptRunTests(SimpleTestCase):
         values.update(extra)
         (self.install / ".env").write_text("".join(f"{k}={v}\n" for k, v in values.items()), encoding="utf-8")
 
-    def run_script(self, *extra, **fake):
+    def run_script(self, *extra, env_terminal=None, **fake):
+        # 2.0.3 : les tests tournent parfois en root ; le script refuse root sous Linux (JED_UID_ACTUEL le simule).
         env = dict(os.environ, FAKE_DOCKER_LOG=str(self.tmp / "docker.log"), FAKE_PORT=str(self.port),
-                   FAKE_VERIF_JSON=str(self.verif),
+                   FAKE_VERIF_JSON=str(self.verif), JED_UID_ACTUEL="1000", JED_UID_CONTENEUR=str(os.getuid()),
                    PATH=str(FAKE_DOCKER_DIR) + os.pathsep + os.environ.get("PATH", ""))
+        env.update(env_terminal or {})
         env.update({f"FAKE_{k.upper()}": str(v) for k, v in fake.items()})
         result = subprocess.run([PWSH, "-NoProfile", "-NonInteractive", "-File", str(SCRIPT), "-Dossier",
                                  str(self.install), *extra], capture_output=True, text=True, timeout=300, env=env)
@@ -258,7 +260,14 @@ class VerifyScriptRunTests(SimpleTestCase):
     def test_docker_not_running(self):
         result = self.run_script(docker_info=1)
         self.assertEqual(result.returncode, 1)
-        self.assertIn("Docker Desktop : ne répond pas", result.stdout)
+        # 2.0.3 : sous Linux (où tournent les tests), « Docker » et conseil propre à Linux ; texte Windows gardé.
+        self.assertIn("[Problème] Docker : ne répond pas : vérifiez qu'il est démarré", result.stdout)
+        self.assertIn("'Docker Desktop'", SCRIPT.read_text(encoding="utf-8-sig"))
+
+    def test_linux_names_docker_engine(self):
+        result = self.run_script()
+        self.assertIn("[OK] Docker : en service", result.stdout)
+        self.assertNotIn("Docker Desktop", result.stdout)
 
     def test_tests_option_runs_the_suite_in_the_container(self):
         result = self.run_script("-AvecTests")

@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     Étapes, chacune contrôlée ; à la moindre anomalie, le script s'arrête avec un message clair :
-      1. contrôles : Docker Desktop, empreinte SHA-256 de l'archive, version de l'archive (jamais plus
+      1. contrôles : Docker (Desktop sous Windows), empreinte SHA-256 de l'archive, version de l'archive (jamais plus
          ancienne), dossier actuel, nom du projet Docker et autorisation de mise à jour ;
       2. sauvegarde vérifiée de l'installation actuelle, puis copie hors de Docker (dossier de l'ordinateur)
          et contrôle de l'empreinte de la copie ;
@@ -88,6 +88,48 @@ $ErrorActionPreference = 'Continue'
 # arrivaient abîmés (« Terminée » lu « Termin├®e », constaté le 15 novembre 2026). La sortie est lue en UTF-8.
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 $OutputEncoding = [System.Text.Encoding]::UTF8
+# 2.0.3 (Linux, décision D1) : ce script sert tel quel sous Windows (Windows PowerShell 5.1) et sous Linux
+# (PowerShell 7, lancé par « pwsh -NoProfile -File »). La variable IsLinux n'existe pas sous 5.1 : lue ainsi, elle vaut faux.
+$SousLinux = ((Get-Variable -Name IsLinux -ValueOnly -ErrorAction SilentlyContinue) -eq $true)
+$TexteDockerLinux = 'Docker ne répond pas. Vérifiez qu''il est démarré (« sudo systemctl start docker ») et que votre compte est dans le groupe docker (après l''y avoir ajouté, se déconnecter puis se reconnecter), puis relancez ce script.'
+# 2.0.3 (Linux) : pendant une construction, la commande docker elle-même demande un jeton d'accès à Docker Hub ;
+# elle ne lit pas le proxy du service Docker (/etc/docker/daemon.json) et attend alors jusqu'à « failed to
+# authorize: DeadlineExceeded » (essai du 26/11/2026 sur Ubuntu 26.04). Docker Desktop (Windows) s'en charge seul :
+# rien ne change sous Windows. Le proxy n'est donné qu'à ce script et aux commandes qu'il lance ; un proxy déjà
+# réglé dans le terminal est gardé tel quel.
+function Aligner-ExceptionsProxy([string]$FichierEnv) {
+    # 2.0.3 (recette du 30/11, R9) : pour ${NO_PROXY} dans docker-compose.yml, docker compose préfère la valeur du
+    # terminal (sous Ubuntu, celle des réglages du proxy : « localhost,127.0.0.0/8,::1 ») à celle du .env. Le service
+    # argos perdait ainsi les exceptions de J-ed (db, redis, argos, ollama, web, 127.0.0.1). Elles sont mises en tête.
+    if (-not $FichierEnv -or -not (Test-Path -LiteralPath $FichierEnv)) { return }
+    $jed = ''
+    foreach ($l in [System.IO.File]::ReadAllLines($FichierEnv, [System.Text.Encoding]::UTF8)) {
+        if ($l -match '^\s*NO_PROXY\s*=(.*)$') { $jed = $Matches[1].Trim() }
+    }
+    if (-not $jed) { return }
+    $liste = New-Object System.Collections.Generic.List[string]
+    foreach ($e in (($jed + ',' + [Environment]::GetEnvironmentVariable('NO_PROXY')) -split ',')) {
+        $e = $e.Trim()
+        if ($e -and -not ($liste -contains $e)) { $liste.Add($e) }
+    }
+    [Environment]::SetEnvironmentVariable('NO_PROXY', ($liste -join ','))
+}
+
+function Donner-Proxy-A-Docker([string]$Adresse) {
+    if (-not $SousLinux -or -not $Adresse) { return }
+    foreach ($nom in @('HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy')) {
+        if ([Environment]::GetEnvironmentVariable($nom)) {
+            Dire 'Proxy déjà réglé dans ce terminal : il est gardé pour les commandes docker.'
+            return
+        }
+    }
+    [Environment]::SetEnvironmentVariable('HTTP_PROXY', $Adresse)
+    [Environment]::SetEnvironmentVariable('HTTPS_PROXY', $Adresse)
+    if (-not ([Environment]::GetEnvironmentVariable('NO_PROXY') -or [Environment]::GetEnvironmentVariable('no_proxy'))) {
+        [Environment]::SetEnvironmentVariable('NO_PROXY', 'localhost,127.0.0.1')
+    }
+    Dire "Proxy donné à la commande docker (constructions) : $Adresse"
+}
 $NomsProteges = @('japon-explorateur', 'japon-explorateur-essai')
 $VersionMinimale = [version]'1.3.0'   # première version qui accepte AUTORISER_NOM_PROJET
 
@@ -106,6 +148,35 @@ $script:ImagesAnciennes = [ordered]@{}
 $script:Reserves = [ordered]@{}        # 2.0.1-rc3 : nom de réserve des images qui vont être remplacées
 $script:RemiseIncomplete = $false
 $Utf8SansBom = New-Object System.Text.UTF8Encoding($false)
+# 2.0.3 (Linux, décisions D4 et D5) : jamais en root (les fichiers de J-ed appartiendraient à root) ; le conteneur
+# (utilisateur 1000) copie lui-même chaque sauvegarde dans le dossier des sauvegardes : il doit pouvoir y écrire.
+# JED_UID_ACTUEL et JED_UID_CONTENEUR : réservés aux tests automatiques.
+function Proteger-Fichier([string]$Chemin) {
+    # 2.0.3 (Linux) : le fichier .env contient les secrets de l'installation ; il est réservé au compte de
+    # l'utilisateur (lecture et écriture), comme le ferait « chmod 600 ». Sans effet sous Windows.
+    if (-not $SousLinux -or -not (Test-Path -LiteralPath $Chemin)) { return }
+    & chmod 600 -- $Chemin 2>$null
+}
+function Get-UidLinux {
+    if ("$env:JED_UID_ACTUEL" -match '^\d+$') { return [int]$env:JED_UID_ACTUEL }
+    $u = "$(& id -u 2>$null)".Trim()
+    if ($u -match '^\d+$') { return [int]$u }
+    return $null
+}
+function Test-EcritureConteneur([string]$Chemin) {
+    # Vrai si l'utilisateur du conteneur peut écrire dans ce dossier, faux sinon, $null si on ne sait pas.
+    $uidConteneur = 1000
+    if ("$env:JED_UID_CONTENEUR" -match '^\d+$') { $uidConteneur = [int]$env:JED_UID_CONTENEUR }
+    if ($uidConteneur -eq 0) { return $true }
+    $s = "$(& stat -c '%u %g %a' $Chemin 2>$null)".Trim()
+    if ($s -notmatch '^(\d+) (\d+) ([0-7]{3,4})$') { return $null }
+    $uid = [int]$Matches[1]; $gid = [int]$Matches[2]
+    $mode = [Convert]::ToInt32($Matches[3].Substring($Matches[3].Length - 3), 8)
+    if ($uid -eq $uidConteneur) { return (($mode -band 0x80) -ne 0 -and ($mode -band 0x40) -ne 0) }   # u+w, u+x
+    if ($gid -eq $uidConteneur) { return (($mode -band 0x10) -ne 0 -and ($mode -band 0x8) -ne 0) }    # g+w, g+x
+    return (($mode -band 0x2) -ne 0 -and ($mode -band 0x1) -ne 0)                                      # o+w, o+x
+}
+$TexteRoot = 'ne lancez pas ce script en administrateur (sudo ou root) : les fichiers de J-ed appartiendraient à root. Relancez-le depuis votre compte, sans sudo.'
 
 # --- Journal (2.0.1) --------------------------------------------------------------------------------------
 function Ecrire-Journal([string]$Repere, [string]$Texte) {
@@ -174,6 +245,14 @@ function Docker-Dans {
     # -Discret : la sortie n'est pas écrite dans le journal (configuration complète, avec les mots de passe).
     param([string]$Dossier, [string[]]$Arguments, [switch]$Discret)
     Ecrire-Journal 'COMMANDE' "$Dossier > docker $($Arguments -join ' ')"
+    # 2.0.3 (essais Windows du 27/11) : sans docker, PowerShell écrivait son propre message d'erreur (en anglais)
+    # et $LASTEXITCODE gardait la valeur d'une commande précédente. Docker absent = code 127 et un texte clair.
+    if (-not (Get-Command docker -CommandType Application -ErrorAction SilentlyContinue)) {
+        $absent = "docker n'est pas reconnu : Docker Desktop n'est pas installé."
+        if ($SousLinux) { $absent = "docker n'est pas reconnu : Docker n'est pas installé." }
+        Ecrire-Journal 'RESULTAT' "code=127`n$absent"
+        return [pscustomobject]@{ Code = 127; Texte = $absent }
+    }
     Push-Location -LiteralPath $Dossier
     try {
         $sortie = & docker @Arguments 2>&1
@@ -352,6 +431,7 @@ Ecrire-Journal 'INFO' "Mise à jour de J-ed ; archive : $Archive ; installation 
 # --- 1. Contrôles ---------------------------------------------------------------------------------
 Etape '1/7 Contrôles'
 
+if ($SousLinux -and (Get-UidLinux) -eq 0) { Arreter $TexteRoot }
 if (-not (Test-Path -LiteralPath $Archive -PathType Leaf)) { Arreter "archive introuvable : $Archive" }
 $Archive = (Resolve-Path -LiteralPath $Archive).Path
 if (-not (Test-Path -LiteralPath $Actuel -PathType Container)) { Arreter "dossier de l'installation actuelle introuvable : $Actuel" }
@@ -372,6 +452,12 @@ try {
     Arreter "impossible d'écrire dans le dossier des sauvegardes $DossierSauvegardes : $($_.Exception.Message)"
 }
 Write-Host "Journal de la mise à jour : $script:Journal"
+if ($SousLinux -and (Test-EcritureConteneur $DossierSauvegardes) -eq $false) {
+    # 2.0.3 (Linux, D5) : pas un arrêt (la sauvegarde est copiée ici par ce script lui-même) ; mais la copie
+    # automatique de J-ed (« Copie externe ») échouerait.
+    Avertir ("Attention : J-ed (utilisateur 1000 de son conteneur) ne pourra pas écrire dans $DossierSauvegardes. " +
+        "Pour le lui permettre : chmod o+rwx `"$DossierSauvegardes`"")
+}
 
 # Empreinte : « <archive>.sha256 » ou « <nom sans .zip>.sha256 », à côté de l'archive.
 # 2.0.2 : ou le fichier donné par -Empreinte.
@@ -429,6 +515,10 @@ if ($NomsProteges -contains $Projet) {
     Avertir "Projet protégé « $Projet » : mise à jour autorisée par AUTORISER_NOM_PROJET."
 }
 Dire "Projet Docker : $Projet (ses volumes de données seront repris)"
+# 2.0.3 (Linux) : proxy de l'installation (.env, repris tel quel dans la nouvelle version) donné à la commande docker.
+$ProxyInstallation = Lire-Env $EnvActuel 'HTTPS_PROXY'
+if (-not $ProxyInstallation) { $ProxyInstallation = Lire-Env $EnvActuel 'HTTP_PROXY' }
+Donner-Proxy-A-Docker $ProxyInstallation
 
 if (-not $Destination) {
     $Destination = [System.IO.Path]::Combine((Split-Path -Parent $Actuel), [System.IO.Path]::GetFileNameWithoutExtension($Archive))
@@ -450,6 +540,7 @@ try {
 }
 
 if ((Docker-Dans $Actuel @('info') -Discret).Code -ne 0) {
+    if ($SousLinux) { Arreter $TexteDockerLinux }
     Arreter 'Docker Desktop ne répond pas. Démarrez-le, attendez « Engine running », puis relancez ce script.'
 }
 $EnService = Docker-Dans $Actuel @('compose', 'ps', '--services', '--status', 'running')
@@ -521,8 +612,12 @@ Etape '4/7 Reprise du fichier .env'
 
 $EnvNouveau = [System.IO.Path]::Combine($Destination, '.env')
 Copy-Item -LiteralPath $EnvActuel -Destination $EnvNouveau
+Proteger-Fichier $EnvNouveau
+Aligner-ExceptionsProxy $EnvNouveau
 if ($PSBoundParameters.ContainsKey('DossierSauvegardes') -and -not (Lire-Env $EnvNouveau 'DOSSIER_SAUVEGARDES')) {
-    Add-Content -LiteralPath $EnvNouveau -Value "`r`n# Ajouté par mettre-a-jour.ps1 : copie des sauvegardes visible dans Windows`r`nDOSSIER_SAUVEGARDES=$DossierSauvegardes" -Encoding UTF8
+    $ouVisible = 'visible dans Windows'
+    if ($SousLinux) { $ouVisible = 'visible sur l''ordinateur' }   # 2.0.3
+    Add-Content -LiteralPath $EnvNouveau -Value "`r`n# Ajouté par mettre-a-jour.ps1 : copie des sauvegardes $ouVisible`r`nDOSSIER_SAUVEGARDES=$DossierSauvegardes" -Encoding UTF8
 }
 # 2.0.0 (lot 7) : Argos fait partie de l'installation standard. La ligne COMPOSE_PROFILES le démarre avec J-ed ;
 # elle n'est ajoutée que si elle manque. Laissée vide (« COMPOSE_PROFILES= »), elle désactive Argos : respecté.
@@ -637,7 +732,11 @@ if (-not $Oui) {
         Arreter 'mise à jour annulée à votre demande.' $CodeAnnule
     }
     Ecrire-Journal 'REPONSE' 'OUI'
-    if ($viaAssistant) { Write-Host 'Confirmation donnée dans l''assistant J-ed (clic sur « Oui »).' }
+    if ($viaAssistant) {
+        # 2.0.3 : sous Linux, la réponse est tapée dans le menu de l'assistant (« o »), pas un clic.
+        if ($SousLinux) { Write-Host 'Confirmation donnée dans l''assistant J-ed (réponse « oui »).' }
+        else { Write-Host 'Confirmation donnée dans l''assistant J-ed (clic sur « Oui »).' }
+    }
 }
 $script:AncienneArretee = $true
 $arret = Docker-Dans $Actuel @('compose', 'down')

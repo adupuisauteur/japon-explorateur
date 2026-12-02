@@ -3,7 +3,7 @@ titre: L'assistant J-ed
 rubrique: Installation et mises à jour
 ordre: 5
 public: admin
-resume: Installer, mettre à jour, vérifier, sauvegarder et restaurer J-ed sous Windows, sans ouvrir PowerShell.
+resume: Installer, mettre à jour, vérifier, sauvegarder et restaurer J-ed sous Windows (fenêtre) ou sous Linux (menu dans le Terminal).
 ---
 L'**assistant J-ed** est une fenêtre Windows qui fait à votre place les opérations d'installation et d'entretien :
 plus besoin d'ouvrir PowerShell ni de taper des commandes. Il lance les mêmes scripts que la ligne de commande,
@@ -116,3 +116,44 @@ le message affiché dit pourquoi.
 ```
 powershell -ExecutionPolicy Bypass -File .\assistant\assistant-j-ed.ps1
 ```
+
+## Sous Linux
+
+Sous Linux (Ubuntu), l'assistant est un **menu dans le Terminal**, avec les mêmes fonctions, les mêmes noms et le
+même ordre que la fenêtre de Windows : il lance les mêmes scripts, avec les mêmes garde-fous. Pour une première
+installation, suivez le guide **Avant de commencer (Linux)** (fichier `AVANT-DE-COMMENCER-LINUX.html` de
+l'archive) : Terminal, proxy, Docker Engine, groupe `docker`, PowerShell 7.
+
+Pour l'ouvrir : raccourci **Assistant J-ed** du Bureau ou du menu Applications ; ou, dans l'application Fichiers,
+clic droit sur `j-ed.sh` → **Exécuter comme un programme** ; ou, dans le Terminal (en remplaçant le dossier par celui
+de votre installation) :
+
+```
+bash ~/J-ed/jed-2.0.3/j-ed.sh
+```
+
+- Tapez le **numéro** d'un choix, puis Entrée. Une valeur entre crochets, par exemple `[8001]`, est proposée :
+  Entrée seule la garde. `(O/n)` : Entrée vaut oui ; `(o/N)` : Entrée vaut non.
+- À « Appuyez sur Entrée pour revenir au menu », vous pouvez aussi taper directement le numéro du choix suivant.
+- Pour indiquer un fichier (une archive `.zip`, par exemple), faites-le glisser depuis l'application Fichiers dans le
+  Terminal : son chemin s'écrit tout seul.
+- Ne le lancez jamais avec `sudo` : il refuse (les fichiers de J-ed appartiendraient à l'administrateur).
+- Les installations sont rangées dans `~/J-ed` (par exemple `~/J-ed/jed-2.0.3`), leurs sauvegardes à côté (par
+  exemple `~/J-ed/sauvegardes-jed`).
+- **Mettre à jour** : la question avant l'arrêt de l'ancienne version se répond par **o** (oui).
+- **Mettre à jour une installation** : la nouvelle version va dans un nouveau dossier nommé d'après l'installation et
+  la version (par exemple `~/J-ed/jed-2.0.4`, avec `-2` si ce nom est déjà pris) ; l'ancien dossier est gardé. Il
+  apparaît dans la liste comme « ancien dossier » : choisissez toujours l'autre numéro (l'assistant vous prévient).
+- **Choisir une installation** : l'assistant rappelle les installations, avec leur numéro, juste avant de demander
+  laquelle. Ouvert depuis le dossier d'une installation (par exemple par le raccourci « Assistant J-ed »), il propose
+  celle-ci entre crochets : Entrée suffit.
+- **Mot de passe oublié** : le mot de passe ne s'affiche pas pendant la saisie ; s'il est trop court (moins de
+  10 caractères), l'assistant le dit tout de suite et le redemande.
+- **Créer les raccourcis** : deux raccourcis (« J-ed - » suivi du nom de l'installation, qui ouvre J-ed dans le
+  navigateur, et « Assistant J-ed »), dans le menu Applications et sur le Bureau. Si une icône du Bureau ne s'ouvre
+  pas d'un double-clic : clic droit sur l'icône → **Autoriser l'exécution**.
+- **Ça ne marche pas** : le compte rendu est enregistré sur le Bureau.
+- **Proxy** : l'assistant propose celui des réglages d'Ubuntu (Paramètres → Réseau → Proxy réseau) ; le service
+  Docker a son propre réglage (`/etc/docker/daemon.json`, voir le guide).
+- Si J-ed ne peut pas écrire dans le dossier des sauvegardes (compte qui n'est pas le premier de l'ordinateur),
+  l'assistant affiche la commande qui le permet, par exemple `chmod o+rwx ~/J-ed/sauvegardes-jed`.

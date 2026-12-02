@@ -35,6 +35,23 @@ param(
 $ErrorActionPreference = 'Continue'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 $OutputEncoding = [System.Text.Encoding]::UTF8
+# 2.0.3 (Linux, décision D1) : ce script sert tel quel sous Windows (Windows PowerShell 5.1) et sous Linux
+# (PowerShell 7, lancé par « pwsh -NoProfile -File »). La variable IsLinux n'existe pas sous 5.1 : lue ainsi, elle vaut faux.
+$SousLinux = ((Get-Variable -Name IsLinux -ValueOnly -ErrorAction SilentlyContinue) -eq $true)
+$ConseilDocker = 'ne répond pas : démarrez Docker Desktop, attendez « Engine running », puis relancez ce script'
+$ConseilMemoire = 'Docker Desktop → Settings → Resources (ou fichier .wslconfig).'
+if ($SousLinux) {
+    $ConseilDocker = 'ne répond pas : vérifiez qu''il est démarré (« sudo systemctl start docker ») et que votre compte est dans le groupe docker, puis relancez ce script'
+    $ConseilMemoire = 'Sous Linux, Docker utilise la mémoire de l''ordinateur : en ajouter à la machine (ou à la machine virtuelle).'
+}
+# 2.0.3 (Linux, décision D4) : refus de root. JED_UID_ACTUEL : réservé aux tests automatiques.
+function Get-UidLinux {
+    if ("$env:JED_UID_ACTUEL" -match '^\d+$') { return [int]$env:JED_UID_ACTUEL }
+    $u = "$(& id -u 2>$null)".Trim()
+    if ($u -match '^\d+$') { return [int]$u }
+    return $null
+}
+$TexteRoot = 'ne lancez pas ce script en administrateur (sudo ou root) : les fichiers de J-ed appartiendraient à root. Relancez-le depuis votre compte, sans sudo.'
 $NomsProteges = @('japon-explorateur', 'japon-explorateur-essai')
 $script:Lignes = New-Object System.Collections.Generic.List[string]
 $script:Bilan = @{ ok = 0; warning = 0; error = 0; skipped = 0 }
@@ -62,8 +79,18 @@ function Titre([string]$Texte) {
 }
 
 function Docker-Ici([string[]]$Arguments) {
+    # 2.0.3 (essais Windows du 27/11) : sans docker, PowerShell écrivait son propre message d'erreur (en anglais)
+    # et $LASTEXITCODE gardait la valeur d'une commande précédente. Docker absent = code 127 et un texte clair.
+    if (-not (Get-Command docker -CommandType Application -ErrorAction SilentlyContinue)) {
+        $absent = "docker n'est pas reconnu : Docker Desktop n'est pas installé."
+        if ($SousLinux) { $absent = "docker n'est pas reconnu : Docker n'est pas installé." }
+        return [pscustomobject]@{ Code = 127; Texte = $absent }
+    }
     $sortie = & docker @Arguments 2>&1
-    return [pscustomobject]@{ Code = $LASTEXITCODE; Texte = (($sortie | ForEach-Object { "$_" }) -join "`n").Trim() }
+    $code = $LASTEXITCODE
+    # Une ligne de la sortie d'erreur arrive comme ErrorRecord : on garde son texte (voir mettre-a-jour.ps1).
+    $lignes = $sortie | ForEach-Object { if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.Exception.Message } else { "$_" } }
+    return [pscustomobject]@{ Code = $code; Texte = (@($lignes) -join "`n").Trim() }
 }
 
 function Lire-Env([string[]]$EnvLignes, [string]$Nom) {
@@ -95,16 +122,21 @@ function Taille([double]$Octets) {
     return '{0:N0} Ko' -f ($Octets / 1KB)
 }
 
+if ($SousLinux -and (Get-UidLinux) -eq 0) {
+    Write-Host ''
+    Write-Host "ARRÊT : $TexteRoot" -ForegroundColor Red
+    exit 1
+}
 $debut = Get-Date
 $script:Lignes.Add("Vérification après migration de J-ed — $($debut.ToString('dd/MM/yyyy HH:mm'))")
-$script:Lignes.Add("Ordinateur : $env:COMPUTERNAME")
+$script:Lignes.Add("Ordinateur : $([Environment]::MachineName)")
 Write-Host "Vérification après migration de J-ed — $($debut.ToString('dd/MM/yyyy HH:mm')) (rien n'est modifié)" -ForegroundColor Cyan
 
 # ---------------------------------------------------------------------------------------------------------
 Titre '1. Docker sur cet ordinateur'
 $info = Docker-Ici @('info', '--format', '{{.ServerVersion}}|{{.MemTotal}}|{{.NCPU}}|{{.OperatingSystem}}')
 if ($info.Code -ne 0 -or -not $info.Texte -or $info.Texte -notmatch '\|') {
-    Noter 'error' 'Docker' 'ne répond pas : démarrez Docker Desktop, attendez « Engine running », puis relancez ce script' @($info.Texte -split "`n" | Select-Object -First 3)
+    Noter 'error' 'Docker' $ConseilDocker @($info.Texte -split "`n" | Select-Object -First 3)
     $script:Lignes | Set-Content -Path (Join-Path (Get-Location) ("verification-migration-{0}.txt" -f $debut.ToString('yyyyMMdd-HHmm'))) -Encoding UTF8
     exit 1
 }
@@ -115,7 +147,7 @@ $niveauMemoire = 'ok'
 if ($memoire -gt 0 -and $memoire -lt 6GB) { $niveauMemoire = 'warning' }
 Noter $niveauMemoire 'Docker' "en service, version $($p[0])" @("Mémoire accordée à Docker : $(Taille $memoire) ; cœurs : $($p[2]) ; $($p[3])")
 if ($niveauMemoire -eq 'warning') {
-    Noter 'warning' 'Mémoire' 'moins de 6 Go accordés à Docker : Argos et l''IA locale risquent de manquer de place' @('Docker Desktop → Settings → Resources (ou fichier .wslconfig).')
+    Noter 'warning' 'Mémoire' 'moins de 6 Go accordés à Docker : Argos et l''IA locale risquent de manquer de place' @($ConseilMemoire)
 }
 
 # ---------------------------------------------------------------------------------------------------------
@@ -355,9 +387,11 @@ foreach ($projet in $projets) {
     }
 
     if ($dossier -and (Existe (Chemin $dossier 'verifier-j-ed.ps1')) -and $web -and $web.Etat -eq 'running') {
-        $script:Lignes.Add("    Ensuite, pour essayer chaque fonction : cd `"$dossier`" puis powershell -ExecutionPolicy Bypass -File .\verifier-j-ed.ps1")
+        $commandeVerif = 'powershell -ExecutionPolicy Bypass -File .\verifier-j-ed.ps1'
+        if ($SousLinux) { $commandeVerif = 'pwsh -NoProfile -File ./verifier-j-ed.ps1 (ou le menu : bash j-ed.sh, choix 6)' }
+        $script:Lignes.Add("    Ensuite, pour essayer chaque fonction : cd `"$dossier`" puis $commandeVerif")
         Write-Host "    Ensuite, pour essayer chaque fonction : cd `"$dossier`"" -ForegroundColor Gray
-        Write-Host '    puis : powershell -ExecutionPolicy Bypass -File .\verifier-j-ed.ps1' -ForegroundColor Gray
+        Write-Host "    puis : $commandeVerif" -ForegroundColor Gray
     }
 }
 

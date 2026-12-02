@@ -15,6 +15,13 @@
 $script:NomsProteges = @('japon-explorateur', 'japon-explorateur-essai')
 $script:Utf8SansBom = New-Object System.Text.UTF8Encoding($false)
 $script:PageAide = 'AVANT-DE-COMMENCER.html'
+# 2.0.3 (Linux, décisions D1 et D2) : le même module sert à la fenêtre Windows et au menu texte de Linux
+# (assistant/menu-j-ed.ps1, lancé par j-ed.sh). La variable IsLinux n'existe pas sous Windows PowerShell 5.1 : lue
+# ainsi, elle vaut faux. Seuls des textes et des emplacements propres à Linux en dépendent.
+$script:SousLinux = ((Get-Variable -Name IsLinux -ValueOnly -ErrorAction SilentlyContinue) -eq $true)
+$script:Explorateur = "l'Explorateur de fichiers"
+$script:PageAideLinux = 'AVANT-DE-COMMENCER-LINUX.html'
+if ($script:SousLinux) { $script:Explorateur = "l'application Fichiers" }
 
 # --- Outils ------------------------------------------------------------------------------------------------
 
@@ -29,11 +36,52 @@ function Get-CleCheminJed([string]$Chemin) {
     return $plein.TrimEnd('\', '/').ToLowerInvariant()
 }
 
+function Test-LinuxJed {
+    <# 2.0.3 : vrai sous Linux (PowerShell 7). #>
+    return $script:SousLinux
+}
+
+function Get-DossierTemporaireJed {
+    <# 2.0.3 : dossier temporaire de l'assistant, <temp>/J-ed/<Nom>. Sous Linux, /tmp est commun à tous les
+       comptes : le dossier porte le numéro de l'utilisateur (J-ed-1000), pour ne jamais tomber sur celui d'un autre. #>
+    param([string]$Nom)
+    $base = 'J-ed'
+    if ($script:SousLinux) {
+        # Numéro réel du compte (jamais JED_UID_ACTUEL, réglage des tests : le dossier doit appartenir à ce compte).
+        $ErrorActionPreference = 'Continue'
+        $u = "$(& id -u 2>$null)".Trim()
+        if ($u -match '^\d+$') { $base = "J-ed-$u" }
+    }
+    return [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), $base, $Nom)
+}
+
+function Get-UidJed {
+    <# 2.0.3 (Linux) : numéro de l'utilisateur qui lance l'assistant (0 = root), ou $null (Windows, inconnu).
+       JED_UID_ACTUEL : réservé aux tests automatiques (qui tournent parfois en root). #>
+    if (-not $script:SousLinux) { return $null }
+    if ("$env:JED_UID_ACTUEL" -match '^\d+$') { return [int]$env:JED_UID_ACTUEL }
+    $ErrorActionPreference = 'Continue'
+    $u = "$(& id -u 2>$null)".Trim()
+    if ($u -match '^\d+$') { return [int]$u }
+    return $null
+}
+
+function Get-MoteurPowerShellJed {
+    <# Programme qui lance les scripts de J-ed : Windows PowerShell 5.1 sous Windows, ce même PowerShell 7 sous Linux. #>
+    if ($script:SousLinux) { return [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName }
+    return 'powershell.exe'
+}
+
 function Invoke-DockerJed {
     <# Lance docker (dans un dossier si demandé) ; renvoie le code et le texte (sortie et erreurs). #>
     param([string]$Dossier, [string[]]$Arguments, [scriptblock]$SurAttente, [scriptblock]$SurLigne)
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
-        return [pscustomobject]@{ Code = 127; Texte = "docker n'est pas reconnu : Docker Desktop n'est pas installé." }
+        $absent = "docker n'est pas reconnu : Docker Desktop n'est pas installé."
+        if ($script:SousLinux) { $absent = "docker n'est pas reconnu : Docker n'est pas installé." }
+        return [pscustomobject]@{ Code = 127; Texte = $absent }
+    }
+    if ($Dossier -and $Arguments.Count -and $Arguments[0] -eq 'compose') {
+        Set-ExceptionsProxyJed ([System.IO.Path]::Combine($Dossier, '.env'))
     }
     if ($SurAttente -or $SurLigne) {
         # Depuis la fenêtre : processus à part, pour qu'elle reste active pendant une longue commande.
@@ -56,6 +104,36 @@ function Invoke-DockerJed {
         if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.Exception.Message } else { "$_" }
     })
     return [pscustomobject]@{ Code = $code; Texte = ($lignes -join "`n").Trim() }
+}
+
+function Set-ExceptionsProxyJed([string]$FichierEnv) {
+    # 2.0.3 (recette du 30/11, R9) : pour ${NO_PROXY} dans docker-compose.yml, docker compose préfère la valeur du
+    # terminal (sous Ubuntu, celle des réglages du proxy : « localhost,127.0.0.0/8,::1 ») à celle du .env. Le service
+    # argos perdait ainsi les exceptions de J-ed (db, redis, argos, ollama, web, 127.0.0.1). Elles sont mises en tête
+    # (même règle dans mettre-a-jour.ps1, installer-j-ed.ps1 et reinitialiser-essai.ps1).
+    if (-not $FichierEnv -or -not (Test-Path -LiteralPath $FichierEnv)) { return }
+    $jed = ''
+    foreach ($l in [System.IO.File]::ReadAllLines($FichierEnv, [System.Text.Encoding]::UTF8)) {
+        if ($l -match '^\s*NO_PROXY\s*=(.*)$') { $jed = $Matches[1].Trim() }
+    }
+    if (-not $jed) { return }
+    $liste = New-Object System.Collections.Generic.List[string]
+    foreach ($e in (($jed + ',' + [Environment]::GetEnvironmentVariable('NO_PROXY')) -split ',')) {
+        $e = $e.Trim()
+        if ($e -and -not ($liste -contains $e)) { $liste.Add($e) }
+    }
+    [Environment]::SetEnvironmentVariable('NO_PROXY', ($liste -join ','))
+}
+
+function Get-ProblemeMotDePasseJed([string]$Mot) {
+    <# 2.0.3 (recette du 30/11, R8) : la règle la plus courante (10 caractères au moins) est vérifiée tout de suite,
+       avant la confirmation ; J-ed vérifie ensuite toutes ses règles. Renvoie '' si rien à redire. #>
+    if ($null -eq $Mot -or $Mot.Length -lt 10) {
+        $n = 0
+        if ($Mot) { $n = $Mot.Length }
+        return "Mot de passe trop court ($n caractère(s)) : il en faut au moins 10."
+    }
+    return ''
 }
 
 function Read-EnvJed([string]$Fichier) {
@@ -122,6 +200,12 @@ function Get-TexteProtegeeJed($Installation) {
 
 function Get-FichierListeJed {
     <# Fichier où l'assistant garde les dossiers d'installation déjà vus (chemins seulement). #>
+    if ($script:SousLinux) {
+        # 2.0.3 : emplacement habituel des données d'un programme sous Linux (~/.local/share).
+        $base = $env:XDG_DATA_HOME
+        if (-not $base) { $base = Join-CheminJed (Join-CheminJed ([Environment]::GetFolderPath('UserProfile')) '.local') 'share' }
+        return Join-CheminJed (Join-CheminJed $base 'J-ed') 'installations.txt'
+    }
     $base = $env:LOCALAPPDATA
     if (-not $base) { $base = [System.IO.Path]::GetTempPath() }
     return Join-CheminJed (Join-CheminJed $base 'J-ed') 'installations.txt'
@@ -238,6 +322,18 @@ function Get-FaitsSystemeJed {
         MemoireGo = $null; Virtualisation = $null; Wsl = $null
         DockerInstalle = [bool](Get-Command docker -ErrorAction SilentlyContinue)
         DockerDemarre = $false; DisqueLibreGo = $null
+        # 2.0.3 (Linux)
+        Linux = $script:SousLinux; Avx = $null; DockerDroits = $null; Root = $null
+        PowerShell = "$($PSVersionTable.PSVersion)"
+    }
+    if ($faits.Linux) {
+        try {
+            foreach ($l in [System.IO.File]::ReadAllLines('/proc/meminfo')) {
+                if ($l -match '^MemTotal:\s+(\d+) kB') { $faits.MemoireGo = [Math]::Round([double]$Matches[1] / 1MB, 1) }
+            }
+        } catch { }
+        try { $faits.Avx = ([System.IO.File]::ReadAllText('/proc/cpuinfo') -match '(?m)^flags\s*:.*\bavx\b') } catch { }
+        $faits.Root = ((Get-UidJed) -eq 0)
     }
     if ($faits.Windows) {
         try {
@@ -260,7 +356,12 @@ function Get-FaitsSystemeJed {
             $faits.Wsl = $false
         }
     }
-    if ($faits.DockerInstalle) { $faits.DockerDemarre = ((Invoke-DockerJed '' @('info')).Code -eq 0) }
+    if ($faits.DockerInstalle) {
+        $info = Invoke-DockerJed '' @('info')
+        $faits.DockerDemarre = ($info.Code -eq 0)
+        # 2.0.3 (Linux) : compte hors du groupe docker (« permission denied … docker.sock »).
+        if ($faits.Linux) { $faits.DockerDroits = -not ($info.Texte -match '(?i)permission denied') }
+    }
     try {
         $racine = [System.IO.Path]::GetPathRoot([System.IO.Path]::GetFullPath($(if ($Dossier) { $Dossier } else { '.' })))
         $faits.DisqueLibreGo = [Math]::Round((New-Object System.IO.DriveInfo($racine)).AvailableFreeSpace / 1GB, 1)
@@ -273,15 +374,74 @@ function Format-NombreJed([double]$Nombre) {
     return $Nombre.ToString('0.#', [System.Globalization.CultureInfo]::GetCultureInfo('fr-FR'))
 }
 
-function New-ControleJed([string]$Cle, [string]$Libelle, [string]$Niveau, [string]$Detail, [string]$Ancre) {
+function New-ControleJed([string]$Cle, [string]$Libelle, [string]$Niveau, [string]$Detail, [string]$Ancre, [string]$Conseil = '') {
+    <# 2.0.3 : -Conseil, ce qu'il faut faire, en une ou deux lignes (affiché par le menu texte de Linux). #>
     return [pscustomobject]@{
-        Cle = $Cle; Libelle = $Libelle; Niveau = $Niveau; Detail = $Detail; Aide = "$($script:PageAide)#$Ancre"
+        Cle = $Cle; Libelle = $Libelle; Niveau = $Niveau; Detail = $Detail; Aide = "$($script:PageAide)#$Ancre"; Conseil = $Conseil
     }
+}
+
+function Test-PrerequisLinuxJed {
+    <# 2.0.3 : prérequis sous Linux (Ubuntu) : mêmes niveaux, autres points (Docker Engine, groupe docker,
+       PowerShell, AVX, pas de root). #>
+    param([Parameter(Mandatory = $true)]$Faits)
+    $c = New-Object System.Collections.Generic.List[object]
+    if ($Faits.Root) {
+        $c.Add((New-ControleJed 'root' 'Compte' 'erreur' 'Lancé en administrateur (sudo ou root).' 'compte' 'Fermez, puis relancez j-ed.sh depuis votre compte, sans sudo.'))
+    }
+    if (-not $Faits.Bits64) {
+        $c.Add((New-ControleJed 'systeme' 'Linux 64 bits' 'erreur' 'Docker et J-ed demandent un Linux 64 bits.' 'configuration'))
+    } else {
+        $c.Add((New-ControleJed 'systeme' 'Linux' 'ok' 'Linux 64 bits.' 'configuration'))
+    }
+    if ($null -eq $Faits.MemoireGo) {
+        $c.Add((New-ControleJed 'memoire' 'Mémoire' 'attention' 'Mémoire inconnue : 8 Go sont conseillés.' 'configuration'))
+    } elseif ($Faits.MemoireGo -lt 4) {
+        $c.Add((New-ControleJed 'memoire' 'Mémoire' 'erreur' "$(Format-NombreJed $Faits.MemoireGo) Go : trop peu pour Docker et J-ed (8 Go conseillés)." 'configuration'))
+    } elseif ($Faits.MemoireGo -lt 7.5) {
+        $c.Add((New-ControleJed 'memoire' 'Mémoire' 'attention' "$(Format-NombreJed $Faits.MemoireGo) Go : J-ed fonctionnera, lentement ; 8 Go sont conseillés." 'configuration'))
+    } else {
+        $c.Add((New-ControleJed 'memoire' 'Mémoire' 'ok' "$(Format-NombreJed $Faits.MemoireGo) Go." 'configuration'))
+    }
+    if ($null -eq $Faits.Avx) {
+        $c.Add((New-ControleJed 'avx' 'Processeur' 'attention' 'Impossible de savoir si le processeur a l''instruction AVX.' 'processeur'))
+    } elseif ($Faits.Avx) {
+        $c.Add((New-ControleJed 'avx' 'Processeur' 'ok' 'Instruction AVX présente (Argos, IA locale).' 'processeur'))
+    } else {
+        $c.Add((New-ControleJed 'avx' 'Processeur' 'attention' 'Pas d''instruction AVX : la traduction Argos et l''IA locale ne fonctionneront pas.' 'processeur' 'Machine virtuelle : choisissez le type de processeur « host » (Proxmox : Hardware → Processors).'))
+    }
+    if (-not $Faits.DockerInstalle) {
+        $c.Add((New-ControleJed 'docker' 'Docker Engine' 'erreur' 'Pas installé.' 'docker' 'Installez Docker Engine depuis le dépôt de Docker (voir « Avant de commencer (Linux) »).'))
+    } elseif ($Faits.DockerDroits -eq $false) {
+        $c.Add((New-ControleJed 'docker' 'Docker Engine' 'erreur' 'Installé, mais votre compte n''a pas le droit de l''utiliser.' 'groupe-docker' 'Tapez « sudo usermod -aG docker $USER », puis déconnectez-vous et reconnectez-vous (ou redémarrez).'))
+    } elseif (-not $Faits.DockerDemarre) {
+        $c.Add((New-ControleJed 'docker' 'Docker Engine' 'erreur' 'Installé mais ne répond pas.' 'docker' 'Tapez « sudo systemctl start docker », puis recommencez.'))
+    } else {
+        $c.Add((New-ControleJed 'docker' 'Docker Engine' 'ok' 'Démarré.' 'docker'))
+    }
+    $vps = ConvertTo-VersionJed $Faits.PowerShell
+    if ($vps -and $vps -lt [version]'7.4') {
+        $c.Add((New-ControleJed 'powershell' 'PowerShell' 'attention' "Version $($Faits.PowerShell) : 7.4 ou plus récente conseillée." 'powershell' 'Installez PowerShell 7.6 (voir « Avant de commencer (Linux) »).'))
+    } else {
+        $c.Add((New-ControleJed 'powershell' 'PowerShell' 'ok' "Version $($Faits.PowerShell)." 'powershell'))
+    }
+    if ($null -eq $Faits.DisqueLibreGo) {
+        $c.Add((New-ControleJed 'disque' 'Place sur le disque' 'attention' 'Place libre inconnue : 20 Go sont conseillés.' 'disque'))
+    } elseif ($Faits.DisqueLibreGo -lt 10) {
+        $c.Add((New-ControleJed 'disque' 'Place sur le disque' 'erreur' "$(Format-NombreJed $Faits.DisqueLibreGo) Go libres : trop peu (20 Go conseillés)." 'disque'))
+    } elseif ($Faits.DisqueLibreGo -lt 20) {
+        $c.Add((New-ControleJed 'disque' 'Place sur le disque' 'attention' "$(Format-NombreJed $Faits.DisqueLibreGo) Go libres : juste (20 Go conseillés)." 'disque'))
+    } else {
+        $c.Add((New-ControleJed 'disque' 'Place sur le disque' 'ok' "$(Format-NombreJed $Faits.DisqueLibreGo) Go libres." 'disque'))
+    }
+    foreach ($x in $c) { $x.Aide = $x.Aide -replace '^[^#]*', $script:PageAideLinux }   # aide propre à Linux
+    return ,$c.ToArray()
 }
 
 function Test-PrerequisJed {
     <# Évalue les faits relevés : un contrôle par point, niveau ok, attention ou erreur. #>
     param([Parameter(Mandatory = $true)]$Faits)
+    if ($Faits.Linux) { return Test-PrerequisLinuxJed $Faits }
     $c = New-Object System.Collections.Generic.List[object]
     if (-not $Faits.Windows) {
         $c.Add((New-ControleJed 'windows' 'Windows' 'erreur' "L'assistant fonctionne sous Windows 10 ou 11." 'configuration'))
@@ -382,6 +542,16 @@ function Test-PortJed {
     return [pscustomobject]@{ Ok = $true; Raison = '' }
 }
 
+function Get-NomProposeJed {
+    <# Nom libre proposé pour une nouvelle installation : « jed », sinon « jed-2 », « jed-3 »… ('' si aucun). #>
+    param([string]$Base = 'jed', $Installations = @(), $Volumes = @())
+    if ((Test-NomProjetJed $Base $Installations $Volumes).Ok) { return $Base }
+    for ($n = 2; $n -lt 100; $n++) {
+        if ((Test-NomProjetJed "$Base-$n" $Installations $Volumes).Ok) { return "$Base-$n" }
+    }
+    return ''
+}
+
 function Get-PortLibreJed {
     param($Installations = @(), [int]$Debut = 8000)
     for ($p = $Debut; $p -lt $Debut + 200; $p++) {
@@ -396,10 +566,30 @@ function Get-EmplacementParDefautJed {
     $parents = @(@($Installations) | Where-Object { $_.Valide } |
         ForEach-Object { Split-Path -Parent $_.Dossier } | Sort-Object -Unique)
     $parent = 'C:\J-ed'
+    if ($script:SousLinux) { $parent = Join-CheminJed ([Environment]::GetFolderPath('UserProfile')) 'J-ed' }   # 2.0.3 (D5)
     if ($parents.Count -eq 1) { $parent = $parents[0] }
     $feuille = $Nom
     if ($Version) { $feuille = "$Nom-$Version" }
     return Join-CheminJed $parent $feuille
+}
+
+function Get-DestinationMiseAJourJed {
+    <# 2.0.3 (recette du 01/12, R13) : dossier de la nouvelle version pour le menu Linux, « nom-version » à côté du
+       dossier actuel, comme à l'installation (décision D5), au lieu du nom de l'archive. Sous Linux, toutes les
+       installations sont dans ~/J-ed : deux installations mises à jour avec la même archive demandaient le même
+       dossier, et la seconde s'arrêtait (« le dossier de destination existe déjà »). Si le nom est pris (ou si c'est
+       le dossier actuel, pour une réinstallation de la même version) : « -2 », « -3 »… Rien n'est créé ici. #>
+    param($Installation, [string]$Version)
+    $parent = Split-Path -Parent $Installation.Dossier
+    $base = "$($Installation.Nom)-$Version"
+    $actuel = $Installation.Dossier.TrimEnd('\', '/')
+    $d = Join-CheminJed $parent $base
+    $n = 2
+    while ((Test-Path -LiteralPath $d) -or $d.TrimEnd('\', '/') -eq $actuel) {
+        $d = Join-CheminJed $parent "$base-$n"
+        $n++
+    }
+    return $d
 }
 
 # --- Archive et empreinte ------------------------------------------------------------------------------
@@ -551,7 +741,7 @@ function Invoke-ScriptJed {
        question du journal (repère QUESTION) par ce que renvoie -SurQuestion : OUI si vrai, sinon refus.
        -SurAttente est appelé pendant l'attente (la fenêtre y garde la main). Renvoie le code de sortie, les
        lignes affichées et le chemin du journal. #>
-    param([string]$Moteur = 'powershell.exe', [string[]]$Arguments, [scriptblock]$SurLigne,
+    param([string]$Moteur = (Get-MoteurPowerShellJed), [string[]]$Arguments, [scriptblock]$SurLigne,
           [scriptblock]$SurQuestion, [scriptblock]$SurAttente, [string]$Dossier, [string]$Entree, [scriptblock]$SurEtape)
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $Moteur
@@ -636,7 +826,7 @@ function Get-ConseilDossierInstallationJed {
     if ($Code -eq 0) { return '' }
     foreach ($l in $Lignes) {
         if ($l -match '^Le dossier (.+?) a .{1,3}t.{1,3} cr.{1,3}. ; il peut') {
-            return ("Avant de recommencer, supprimez ce dossier (par exemple dans l'Explorateur de fichiers) :`n$($Matches[1])`n" +
+            return ("Avant de recommencer, supprimez ce dossier (par exemple dans $($script:Explorateur)) :`n$($Matches[1])`n" +
                 "Il ne contient aucune de vos données. L'assistant ne le supprime pas lui-même.")
         }
     }
@@ -656,7 +846,7 @@ function Get-ConseilDossierMiseAJourJed {
         if ($l -match 'Nouvelle version dans : (.+)$') { $dossier = $Matches[1].Trim() }
     }
     if (-not $dossier) { return '' }
-    return ("Avant de relancer la mise à jour, supprimez ce dossier (par exemple dans l'Explorateur de fichiers) :`n$dossier`n" +
+    return ("Avant de relancer la mise à jour, supprimez ce dossier (par exemple dans $($script:Explorateur)) :`n$dossier`n" +
         "Il ne contient que les fichiers de la nouvelle version, aucune de vos données (elles sont gardées par Docker). " +
         "L'assistant ne le supprime pas lui-même.")
 }
@@ -683,6 +873,9 @@ function Get-MessageVerificationJed([int]$Code) {
 }
 
 $script:ErreursDocker = @(
+    # 2.0.3 (Linux) : compte hors du groupe docker. Ne se produit pas sous Windows.
+    @('droits', '(?i)permission denied[^\n]*docker\.sock|docker\.sock[^\n]*permission denied',
+      "Votre compte n'a pas le droit d'utiliser Docker.", "Tapez « sudo usermod -aG docker `$USER », puis déconnectez-vous et reconnectez-vous (ou redémarrez)."),
     @('docker-absent', "(?i)docker.{0,40}(not recognized|n'est pas reconnu|introuvable)|command not found",
       "Docker Desktop n'est pas installé.", "Installez-le (voir « Avant de commencer »), puis relancez l'assistant."),
     @('docker-arrete', '(?i)error during connect|dockerDesktopLinuxEngine|Cannot connect to the Docker daemon|daemon is not running|The system cannot find the file specified',
@@ -697,12 +890,23 @@ $script:ErreursDocker = @(
       "Docker ne joint pas Internet.", "Vérifiez la connexion. Derrière un proxy, réglez-le dans Docker Desktop (Settings → Resources → Proxies).")
 )
 
+# 2.0.3 : explication et solution sous Linux (Docker Engine), quand elles diffèrent de Windows.
+$script:ErreursDockerLinux = @{
+    'docker-absent' = @("Docker n'est pas installé.", "Installez Docker Engine (voir « Avant de commencer (Linux) »), puis relancez l'assistant.")
+    'docker-arrete' = @("Docker ne répond pas.", "Tapez « sudo systemctl start docker », puis recommencez.")
+    'internet' = @("Docker ne joint pas Internet.", "Vérifiez la connexion. Derrière un proxy, réglez-le pour le service Docker (/etc/docker/daemon.json) et indiquez-le à l'installation.")
+}
+
 function Convert-ErreurDockerJed([string]$Texte) {
     <# Explication en français de l'erreur Docker reconnue dans le texte, ou $null. #>
     if (-not $Texte) { return $null }
     foreach ($e in $script:ErreursDocker) {
         if ($Texte -match $e[1]) {
-            return [pscustomobject]@{ Cle = $e[0]; Explication = $e[2]; Solution = $e[3] }
+            $explication = $e[2]; $solution = $e[3]
+            if ($script:SousLinux -and $script:ErreursDockerLinux.ContainsKey($e[0])) {
+                $explication = $script:ErreursDockerLinux[$e[0]][0]; $solution = $script:ErreursDockerLinux[$e[0]][1]
+            }
+            return [pscustomobject]@{ Cle = $e[0]; Explication = $explication; Solution = $solution }
         }
     }
     return $null
@@ -852,6 +1056,132 @@ function New-RaccourcisJed {
     return ,$ecrits.ToArray()
 }
 
+function ConvertTo-ArgumentDesktopJed([string]$Texte) {
+    <# 2.0.3 : un argument de la ligne Exec d'un fichier .desktop, entre guillemets (spécification freedesktop :
+       \ " ` $ précédés d'une barre oblique inverse ; % doublé). #>
+    $t = $Texte.Replace('\', '\\').Replace('"', '\"').Replace('`', '\`').Replace('$', '\$').Replace('%', '%%')
+    return '"' + $t + '"'
+}
+
+function New-RaccourcisLinuxJed {
+    <# 2.0.3 (lot 3) : raccourcis du menu Applications d'Ubuntu (fichiers .desktop dans ~/.local/share/applications,
+       ou $XDG_DATA_HOME/applications) : « J-ed - <nom> » (ouvre J-ed dans le navigateur par xdg-open) et
+       « Assistant J-ed » (ouvre le menu j-ed.sh dans un terminal). Remplace seulement des fichiers de ces mêmes
+       noms. Renvoie les fichiers écrits.
+       2.0.3 (recette du 30/11, R5) : les deux mêmes raccourcis sont aussi posés sur le Bureau d'Ubuntu (rendus
+       exécutables et marqués « de confiance », pour que l'icône s'ouvre d'un double-clic). Avec -BureauSiPresent
+       (mise à jour), seulement ceux qui y sont déjà : un raccourci que la personne a retiré du Bureau ne revient
+       pas. -Bureau '' : rien sur le Bureau. #>
+    param($Installation, [string]$DossierAssistant, [string]$Dossier, [string]$Bureau, [switch]$BureauSiPresent)
+    if (-not $Dossier) { $Dossier = Get-DossierApplicationsJed }
+    if (-not $PSBoundParameters.ContainsKey('Bureau')) { $Bureau = Get-DossierBureauLinuxJed }
+    New-Item -ItemType Directory -Force -Path $Dossier | Out-Null
+    # 2.0.3 (recette du 30/11, R4) : icône sur fond clair arrondi (lisible sur un Bureau sombre) ; sinon le logo.
+    $icone = Join-CheminJed $DossierAssistant (Join-CheminJed 'assistant' 'j-ed-icone.svg')
+    if (-not (Test-Path -LiteralPath $icone)) {
+        $icone = Join-CheminJed $DossierAssistant (Join-CheminJed 'static' (Join-CheminJed 'img' 'logo-j-ed.svg'))
+    }
+    $ligneIcone = ''
+    if (Test-Path -LiteralPath $icone) { $ligneIcone = "Icon=$icone`n" }
+    $ecrits = New-Object System.Collections.Generic.List[string]
+    $id = ("$($Installation.Nom)" -replace '[^A-Za-z0-9-]', '-')
+    $web = Join-CheminJed $Dossier "j-ed-$id.desktop"
+    $texte = "[Desktop Entry]`nType=Application`nVersion=1.0`nName=$(Get-NomRaccourciJed $Installation)`n" +
+        "Comment=Ouvrir J-ed ($($Installation.Nom)) dans le navigateur`n" +
+        "Exec=xdg-open $(ConvertTo-ArgumentDesktopJed (Get-AdresseJed $Installation))`n$ligneIcone" +
+        "Terminal=false`nCategories=Education;Office;`n"
+    [System.IO.File]::WriteAllText($web, $texte, $script:Utf8SansBom)
+    $ecrits.Add($web)
+    $lanceur = Join-CheminJed $DossierAssistant 'j-ed.sh'
+    if (Test-Path -LiteralPath $lanceur) {
+        $assistant = Join-CheminJed $Dossier 'j-ed-assistant.desktop'
+        # 2.0.3 (recette du 01/12, R20, choix A) : icône de l'assistant distincte (pastille « outil »), pour la
+        # reconnaître sans lire son nom ; sinon la même que J-ed.
+        $ligneIconeAssistant = $ligneIcone
+        $iconeAssistant = Join-CheminJed $DossierAssistant (Join-CheminJed 'assistant' 'j-ed-assistant-icone.svg')
+        if (Test-Path -LiteralPath $iconeAssistant) { $ligneIconeAssistant = "Icon=$iconeAssistant`n" }
+        $texte = "[Desktop Entry]`nType=Application`nVersion=1.0`nName=Assistant J-ed`n" +
+            "Comment=Installer, mettre à jour, vérifier et sauvegarder J-ed`n" +
+            "Exec=bash $(ConvertTo-ArgumentDesktopJed $lanceur)`nPath=$DossierAssistant`n$ligneIconeAssistant" +
+            "Terminal=true`nCategories=Utility;`n"
+        [System.IO.File]::WriteAllText($assistant, $texte, $script:Utf8SansBom)
+        $ecrits.Add($assistant)
+    }
+    if ($Bureau -and (Test-Path -LiteralPath $Bureau -PathType Container)) {
+        foreach ($f in @($ecrits.ToArray())) {
+            $copie = Join-CheminJed $Bureau ([System.IO.Path]::GetFileName($f))
+            if ($BureauSiPresent -and -not (Test-Path -LiteralPath $copie)) { continue }
+            [System.IO.File]::WriteAllText($copie, [System.IO.File]::ReadAllText($f), $script:Utf8SansBom)
+            Set-RaccourciBureauExecutableJed $copie
+            $ecrits.Add($copie)
+        }
+    }
+    return ,$ecrits.ToArray()
+}
+
+function Set-RaccourciBureauExecutableJed([string]$Fichier) {
+    <# 2.0.3 (R5) : sur le Bureau d'Ubuntu, un fichier .desktop ne s'ouvre d'un double-clic que s'il est exécutable
+       et marqué « de confiance » (gio). Si gio n'y arrive pas (pas de session graphique), la personne peut le faire
+       elle-même : clic droit sur l'icône, « Autoriser l'exécution ». Aucune erreur n'est levée pour cela. #>
+    $ErrorActionPreference = 'Continue'
+    if (Get-Command chmod -ErrorAction SilentlyContinue) { & chmod 755 $Fichier 2>$null | Out-Null }
+    if (Get-Command gio -ErrorAction SilentlyContinue) {
+        & gio set $Fichier metadata::trusted true 2>$null | Out-Null
+    }
+    $global:LASTEXITCODE = 0
+}
+
+function Get-DossierBureauLinuxJed {
+    <# 2.0.3 (R5) : dossier du Bureau d'Ubuntu (son nom dépend de la langue : « Bureau », « Desktop »…), ou '' s'il
+       n'y en a pas (jamais le dossier personnel : on n'y pose pas de raccourcis). Lu par xdg-user-dir, sinon dans
+       ~/.config/user-dirs.dirs. #>
+    $profil = [Environment]::GetFolderPath('UserProfile')
+    if ($env:HOME) { $profil = $env:HOME }
+    $d = ''
+    $config = $env:XDG_CONFIG_HOME
+    if (-not $config) { $config = Join-CheminJed $profil '.config' }
+    $fichier = Join-CheminJed $config 'user-dirs.dirs'
+    if (Test-Path -LiteralPath $fichier) {
+        foreach ($ligne in [System.IO.File]::ReadAllLines($fichier)) {
+            if ($ligne -match '^\s*XDG_DESKTOP_DIR\s*=\s*"(.*)"\s*$') {
+                $d = $Matches[1].Replace('$HOME', $profil)
+            }
+        }
+    }
+    if (-not $d -and (Get-Command xdg-user-dir -ErrorAction SilentlyContinue)) {
+        $ErrorActionPreference = 'Continue'
+        $d = "$(& xdg-user-dir DESKTOP 2>$null)".Trim()
+        $global:LASTEXITCODE = 0
+    }
+    if (-not $d) { return '' }
+    $d = $d.TrimEnd('/')
+    if ($d -eq $profil.TrimEnd('/') -or -not (Test-Path -LiteralPath $d -PathType Container)) { return '' }
+    return $d
+}
+
+function Get-DossierApplicationsJed {
+    <# 2.0.3 : dossier des raccourcis du menu Applications (~/.local/share/applications, ou $XDG_DATA_HOME). #>
+    $base = $env:XDG_DATA_HOME
+    if (-not $base) { $base = Join-CheminJed (Join-CheminJed ([Environment]::GetFolderPath('UserProfile')) '.local') 'share' }
+    return Join-CheminJed $base 'applications'
+}
+
+function Test-RaccourcisLinuxJed($Installation) {
+    <# 2.0.3 : vrai si le raccourci « J-ed - <nom> » existe déjà dans le menu Applications. #>
+    $id = ("$($Installation.Nom)" -replace '[^A-Za-z0-9-]', '-')
+    return (Test-Path -LiteralPath (Join-CheminJed (Get-DossierApplicationsJed) "j-ed-$id.desktop"))
+}
+
+function Get-DossierBureauJed {
+    <# Bureau de l'utilisateur. 2.0.3 : sous Linux, celui d'Ubuntu (son nom dépend de la langue), sinon le dossier
+       personnel. #>
+    $profil = [Environment]::GetFolderPath('UserProfile')
+    if (-not $script:SousLinux) { return [Environment]::GetFolderPath('Desktop') }
+    $d = Get-DossierBureauLinuxJed
+    if (-not $d) { $d = $profil }
+    return $d
+}
+
 # --- Compte rendu « Ça ne marche pas » --------------------------------------------------------------------
 
 function Protect-TexteJed {
@@ -890,8 +1220,20 @@ function New-CompteRenduJed {
     $l.Add('')
     $l.Add('== Ordinateur')
     $faits = Get-FaitsSystemeJed -Dossier $(if ($Installation) { $Installation.Dossier } else { '' })
-    foreach ($p in $faits.PSObject.Properties) { $l.Add("$($p.Name) : $($p.Value)") }
+    # 2.0.3 (recette du 30/11, R6) : seulement les points qui ont un sens sur ce système.
+    $propres = @('Windows', 'Build', 'Virtualisation', 'Wsl')
+    if (-not $script:SousLinux) { $propres = @('Linux', 'Avx', 'DockerDroits', 'Root') }
+    foreach ($p in $faits.PSObject.Properties) {
+        if ($propres -contains $p.Name) { continue }
+        $l.Add("$($p.Name) : $($p.Value)")
+    }
     $l.Add("Système : $([Environment]::OSVersion.VersionString)")
+    if ($script:SousLinux -and (Test-Path -LiteralPath '/etc/os-release')) {
+        # 2.0.3 : nom de la distribution (par exemple « Ubuntu 26.04.1 LTS »).
+        foreach ($ligne in [System.IO.File]::ReadAllLines('/etc/os-release')) {
+            if ($ligne -match '^PRETTY_NAME="?([^"]*)"?$') { $l.Add("Distribution : $($Matches[1])") }
+        }
+    }
     $l.Add('')
     $l.Add('== Prérequis')
     foreach ($c in (Test-PrerequisJed $faits)) { $l.Add("[$($c.Niveau)] $($c.Libelle) : $($c.Detail)") }
@@ -928,7 +1270,7 @@ function New-CompteRenduJed {
     }
     New-Item -ItemType Directory -Force -Path $Destination | Out-Null
     $nom = "compte-rendu-j-ed-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
-    $temp = Join-CheminJed ([System.IO.Path]::GetTempPath()) $nom
+    $temp = Get-DossierTemporaireJed $nom   # 2.0.3 : propre à chaque compte sous Linux
     New-Item -ItemType Directory -Force -Path $temp | Out-Null
     try {
         [System.IO.File]::WriteAllText((Join-CheminJed $temp 'compte-rendu.txt'), $texte, $script:Utf8SansBom)
@@ -999,6 +1341,16 @@ function Compare-VersionJed([string]$A, [string]$B) {
 
 function Get-DossierTelechargementsJed {
     $profil = [Environment]::GetFolderPath('UserProfile')
+    if ($script:SousLinux) {
+        # 2.0.3 : dossier « Téléchargements » d'Ubuntu (son nom dépend de la langue), sinon ~/Downloads.
+        $d = ''
+        if (Get-Command xdg-user-dir -ErrorAction SilentlyContinue) {
+            $ErrorActionPreference = 'Continue'
+            $d = "$(& xdg-user-dir DOWNLOAD 2>$null)".Trim()
+        }
+        if (-not $d -or $d -eq $profil) { $d = Join-CheminJed $profil 'Downloads' }
+        return Join-CheminJed $d 'J-ed'
+    }
     return Join-CheminJed (Join-CheminJed $profil 'Downloads') 'J-ed'
 }
 
@@ -1028,9 +1380,37 @@ function Save-DerniereVersionJed {
 
 $script:ExceptionsProxy = 'localhost,127.0.0.1,db,redis,argos,ollama,web'
 
+function Get-ProxyGnomeJed {
+    <# 2.0.3 (Linux) : proxy réglé dans Ubuntu (Paramètres → Réseau → Proxy réseau, mode « Manuel »), ou $null. #>
+    if (-not (Get-Command gsettings -ErrorAction SilentlyContinue)) { return $null }
+    $ErrorActionPreference = 'Continue'
+    $mode = "$(& gsettings get org.gnome.system.proxy mode 2>$null)".Trim().Trim("'")
+    if ($mode -ne 'manual') { return $null }
+    foreach ($schema in @('org.gnome.system.proxy.https', 'org.gnome.system.proxy.http')) {
+        $hote = "$(& gsettings get $schema host 2>$null)".Trim().Trim("'").Trim()
+        $port = "$(& gsettings get $schema port 2>$null)".Trim()
+        if ($port -match '(\d+)$') { $port = [int]$Matches[1] } else { $port = 0 }
+        if ($hote -and $port -gt 0) {
+            $hote = $hote -replace '^https?://', '' -replace '/+$', ''
+            return "http://$($hote):$port"
+        }
+    }
+    return $null
+}
+
 function Get-ProxySystemeJed {
-    <# Adresse réelle du proxy que Windows utilise pour cette adresse (un fichier PAC est appliqué), ou $null. #>
+    <# Adresse réelle du proxy que Windows utilise pour cette adresse (un fichier PAC est appliqué), ou $null.
+       2.0.3 (Linux) : proxy du terminal (HTTPS_PROXY, HTTP_PROXY), sinon celui des réglages d'Ubuntu. #>
     param([string]$Url = 'https://registry-1.docker.io/')
+    if ($script:SousLinux) {
+        foreach ($nom in @('HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy')) {
+            $v = [Environment]::GetEnvironmentVariable($nom)
+            if ($v) {
+                try { $u = New-Object System.Uri($v); return "$($u.Scheme)://$($u.Authority)" } catch { return $v }
+            }
+        }
+        return Get-ProxyGnomeJed
+    }
     try {
         $uri = New-Object System.Uri($Url)
         $p = [System.Net.WebRequest]::GetSystemWebProxy().GetProxy($uri)
@@ -1075,9 +1455,19 @@ function Set-ProxyEnvJed {
     $lignes.Add("NO_PROXY=$($script:ExceptionsProxy)")
     $nouveau = ($lignes -join $fin) + $fin
     # Copie de l'ancien .env à côté de lui, avant toute modification (jamais rien perdu).
-    Copy-Item -LiteralPath $Fichier -Destination "$Fichier.avant-proxy-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+    $copie = "$Fichier.avant-proxy-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+    Copy-Item -LiteralPath $Fichier -Destination $copie
     $encodage = New-Object System.Text.UTF8Encoding($bom)
     [System.IO.File]::WriteAllText($Fichier, $nouveau, $encodage)
+    Protect-FichierSecretJed $copie   # 2.0.3 : la copie contient les mêmes secrets
+    Protect-FichierSecretJed $Fichier
+}
+
+function Protect-FichierSecretJed([string]$Chemin) {
+    <# 2.0.3 (Linux) : fichier réservé au compte de l'utilisateur (comme « chmod 600 ») ; sans effet sous Windows. #>
+    if (-not $script:SousLinux -or -not (Test-Path -LiteralPath $Chemin)) { return }
+    $ErrorActionPreference = 'Continue'
+    & chmod 600 -- $Chemin 2>$null
 }
 
 function Get-CommandeAccesRegistreJed {
@@ -1086,6 +1476,14 @@ function Get-CommandeAccesRegistreJed {
 }
 
 function Get-ConseilProxyDockerJed([string]$Proxy) {
+    if ($script:SousLinux) {
+        # 2.0.3 : le service Docker de Linux lit son proxy dans /etc/docker/daemon.json.
+        $t = "Le service Docker doit passer par le proxy :`n" +
+            "1. écrivez son adresse dans /etc/docker/daemon.json (voir « Avant de commencer (Linux) », partie Proxy)"
+        if ($Proxy) { $t += " : $Proxy" }
+        $t += " ;`n2. redémarrez Docker : sudo systemctl restart docker ;`n3. recommencez « Docker joint-il Internet ? »."
+        return $t
+    }
     $t = "Docker Desktop doit passer par le proxy :`n" +
         "1. ouvrez Docker Desktop, puis Settings (roue dentée) → Resources → Proxies ;`n" +
         "2. choisissez « System proxy » pour Docker Desktop et pour les conteneurs ;`n"
@@ -1109,7 +1507,7 @@ function New-ArgumentsInstallationJed {
     return ,$a
 }
 
-function Get-MessageInstallationJed([int]$Code, [switch]$PourRestauration) {
+function Get-MessageInstallationJed([int]$Code, [switch]$PourRestauration, [string[]]$Lignes = @()) {
     $fin = "J-ed est installé et répond. Il reste à créer le compte administrateur dans le navigateur."
     # 2.0.2-rc5 (R16) : avant une restauration, les comptes viendront de la sauvegarde.
     if ($PourRestauration) { $fin = "J-ed est installé et répond. La sauvegarde va maintenant y être restaurée : les comptes viendront de la sauvegarde (aucun compte à créer)." }
@@ -1118,6 +1516,16 @@ function Get-MessageInstallationJed([int]$Code, [switch]$PourRestauration) {
         1 = @('attention', 'Installation arrêtée avant de commencer', "Rien n'a été créé. Le message affiché dit pourquoi (nom, port, archive, Docker).")
         3 = @('attention', 'Construction impossible', "Le plus souvent, Docker ne joint pas Internet (ou un proxy le bloque). Le dossier a été créé, rien n'a démarré : il peut être supprimé avant de recommencer.")
         5 = @('erreur', 'J-ed ne démarre pas', "L'installation est faite mais J-ed ne répond pas. Utilisez « Ça ne marche pas » pour préparer un compte rendu.")
+    }
+    # 2.0.3 (recette du 30/11, R10) : un arrêt (code 1) peut venir après la décompression ; le script dit alors
+    # « Le dossier … a été créé ». Ne pas affirmer « Rien n'a été créé » dans ce cas.
+    if ($Code -eq 1) {
+        foreach ($l in $Lignes) {
+            if ($l -match '^Le dossier (.+?) a .{1,3}t.{1,3} cr.{1,3}. ; il peut') {
+                $m[1] = @('attention', 'Installation arrêtée',
+                    "Le message affiché dit pourquoi. Le dossier de l'installation a été créé, mais rien n'a démarré ; aucune autre installation n'a été touchée.")
+            }
+        }
     }
     if ($m.ContainsKey($Code)) {
         $v = $m[$Code]
@@ -1163,7 +1571,11 @@ function Set-MotDePasseJed {
     param($Installation, [string]$Utilisateur, [string]$MotDePasse, [scriptblock]$SurAttente)
     if (-not $MotDePasse) { return [pscustomobject]@{ Ok = $false; Message = 'Aucun mot de passe saisi.' } }
     $moteur = (Get-Command docker -ErrorAction SilentlyContinue)
-    if (-not $moteur) { return [pscustomobject]@{ Ok = $false; Message = "Docker Desktop n'est pas installé." } }
+    if (-not $moteur) {
+        $texteDocker = "Docker Desktop n'est pas installé."
+        if ($script:SousLinux) { $texteDocker = "Docker n'est pas installé." }
+        return [pscustomobject]@{ Ok = $false; Message = $texteDocker }
+    }
     $r = Invoke-ScriptJed -Moteur $moteur.Source -Dossier $Installation.Dossier -Entree "$MotDePasse`n" -SurAttente $SurAttente `
         -Arguments @('compose', 'exec', '-T', 'web', 'python', 'manage.py', 'mot_de_passe_oublie', '--utilisateur', $Utilisateur)
     $texte = Protect-TexteJed ((@($r.Lignes) -join "`n").Trim()) @($MotDePasse)
