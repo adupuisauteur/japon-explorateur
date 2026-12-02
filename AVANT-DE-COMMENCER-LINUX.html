@@ -289,7 +289,8 @@ Super, puis tapez « J-ed »), ou par la commande <code>bash ~/J-ed/jed-X.Y.Z/j-
     l'annonce avant de commencer).</li>
   <li><strong>10. Opérations de maintenance</strong> : créer une sauvegarde, ouvrir le dossier des sauvegardes,
     restaurer une sauvegarde (de préférence dans une nouvelle installation), mot de passe oublié, vérifier la migration,
-    réinitialiser une installation d'essai.</li>
+    réinitialiser une installation d'essai, montrer J-ed sur le réseau local (les autres ordinateurs l'ouvrent en
+    HTTPS, chacun avec son propre compte ; si le pare-feu ufw est actif : <code>sudo ufw allow 8443/tcp</code>).</li>
   <li id="sauvegardes"><strong>Dossier des sauvegardes</strong> : J-ed y copie lui-même chaque sauvegarde, depuis son
     conteneur (utilisateur numéro 1000). Si votre compte n'est pas le premier de l'ordinateur, l'assistant peut
     afficher « J-ed ne pourra pas écrire dans … » avec la commande qui le permet, par exemple
@@ -324,6 +325,9 @@ Super, puis tapez « J-ed »), ou par la commande <code>bash ~/J-ed/jed-X.Y.Z/j-
   <tr><td>Le disque est plein</td><td>Libérez de la place (<a href="#disque">étape 8</a>).</td></tr>
   <tr><td>Mot de passe de J-ed oublié</td><td>Assistant → 10 Opérations de maintenance → <strong>4 Mot de passe
       oublié</strong>.</td></tr>
+  <tr><td>Ouvrir J-ed depuis un autre ordinateur de la maison ou du bureau</td><td>Assistant → 10 Opérations de
+      maintenance → <strong>7 Montrer J-ed sur le réseau local</strong>. Le mode d'emploi (certificat à importer,
+      adresses) est posé sur le Bureau ; chaque personne utilise son propre compte J-ed.</td></tr>
   <tr><td>Autre chose</td><td>Assistant → <strong>11 Ça ne marche pas</strong> : un compte rendu (sans aucun mot de
       passe) est enregistré sur le Bureau ; envoyez-le à la personne qui vous aide.</td></tr>
 </table>

@@ -192,6 +192,13 @@ function Test-ReseauHttps([string]$Ip, [int]$PortReseau, [string]$Cert, [string]
     Verifier ($code -eq '200') "$Quand : https://${Ip}:$PortReseau répond, certificat de J-ed reconnu (HTTP $code)"
 }
 
+function Get-SortieVerification {
+    # 2.0.4 (lot 2b) : ce qu'a affiché le dernier verifier-j-ed.ps1 lancé par Lancer (son journal).
+    $j = Get-ChildItem -LiteralPath $Journaux -Filter 'verifier-j-ed-*.txt' -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if (-not $j) { return '' }
+    return [System.IO.File]::ReadAllText($j.FullName)
+}
+
 function Test-SanteArgos([string]$Ici, [string]$Quand) {
     # Docker juge-t-il le conteneur Argos en bonne santé ? (son contrôle interroge 127.0.0.1 dans le conteneur)
     $id = ((Docker-Dans $Ici @('compose', 'ps', '-q', 'argos')).Texte -split "`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
@@ -401,6 +408,7 @@ New-ClesEssai $A
 Etape 'E3 Vérification (verifier-j-ed.ps1)'
 $code = Lancer ([System.IO.Path]::Combine($Racine, 'verifier-j-ed.ps1')) @('-Dossier', $A)
 Verifier ($code -eq 0) "vérification sans problème (code $code, attendu 0)"
+Verifier ((Get-SortieVerification) -match '\[OK\] Réseau local : mode local') 'Vérifier : ligne « Réseau local : mode local »'
 
 # --- E4 Sauvegarde ------------------------------------------------------------------------------------------
 Etape 'E4 Sauvegarde (module de l''assistant)'
@@ -420,10 +428,21 @@ Verifier ([bool]$IpReseau) "adresse IP privée de la machine trouvée : $IpResea
 if ($IpReseau) {
     $BureauEssai = [System.IO.Path]::Combine($Dossier, 'bureau-essai')
     New-Item -ItemType Directory -Force -Path $BureauEssai | Out-Null
-    $o = Open-ModeReseauJed (Get-InstallationJed $A) $adr.Nom @($IpReseau) 8443 $BureauEssai -SurLigne { param($l) Write-Host "  $l" }
+    # 2.0.4 (lot 2b) : tout le parcours de l'assistant (Start-ModeReseauJed) : ouverture, pare-feu, mode d'emploi.
+    $o = Start-ModeReseauJed -Installation (Get-InstallationJed $A) -Nom $adr.Nom -Ip @($adr.Ips)[0] -Port 8443 `
+        -DossierCertificat $BureauEssai -SurLigne { param($l) Write-Host "  $l" } -SurEtape { param($t) Write-Host "  == $t" }
     Verifier ([bool]$o.Ok) "mode réseau ouvert : $($o.Message)"
     $CertReseau = "$($o.Certificat)"
     Verifier ($CertReseau -and (Test-Path -LiteralPath $CertReseau)) "certificat copié : $CertReseau"
+    Verifier ($o.Message -match 'sudo ufw allow 8443/tcp') 'pare-feu : conseil pour Ubuntu (ufw)'
+    $LisezMoi = "$($o.LisezMoi)"
+    Verifier ($LisezMoi -and (Test-Path -LiteralPath $LisezMoi)) "mode d'emploi posé à côté du certificat : $LisezMoi"
+    if ($LisezMoi -and (Test-Path -LiteralPath $LisezMoi) -and $CertReseau) {
+        $html = [System.IO.File]::ReadAllText($LisezMoi)
+        $empreinte = Get-EmpreintesCertificatJed $CertReseau
+        Verifier ($null -ne $empreinte -and $html.Contains($empreinte.Sha256)) "mode d'emploi : empreinte SHA-256 du vrai certificat de Caddy ($($empreinte.Sha256))"
+        Verifier ($html.Contains("https://${IpReseau}:8443")) "mode d'emploi : adresse https://${IpReseau}:8443"
+    }
     if ($o.Ok -and $CertReseau) {
         $ReseauOuvert = $true
         Test-ReseauHttps $IpReseau 8443 $CertReseau 'à l''ouverture'
@@ -444,6 +463,12 @@ if ($IpReseau) {
         $faux = "$(& curl --noproxy '*' -sS -m 20 -o /dev/null -w '%{http_code}' -H 'X-Forwarded-Proto: https' -H 'X-Jed-Reseau: absent' "http://127.0.0.1:$Port/sante/" 2>&1)"
         Verifier ($faux -eq '200') "en-têtes forgés sur l'ordinateur : sans effet (HTTP $faux)"
         Test-Protections $A 'avec le mode réseau'
+        # 2.0.4 (lot 2b) : « Vérifier » avec le mode ouvert.
+        $code = Lancer ([System.IO.Path]::Combine($Racine, 'verifier-j-ed.ps1')) @('-Dossier', $A)
+        $sortie = Get-SortieVerification
+        Verifier ($sortie -match '\[OK\] Réseau local : ouvert aux autres ordinateurs') "Vérifier, mode ouvert : relais HTTPS reconnu (code $code)"
+        Verifier ($sortie -notmatch '\[À surveiller\] Adresse IP') 'Vérifier, mode ouvert : adresse IP inchangée'
+        Verifier ($code -eq 0) "Vérifier, mode ouvert : aucun problème (code $code, attendu 0)"
     }
 }
 

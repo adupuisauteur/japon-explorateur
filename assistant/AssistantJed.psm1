@@ -1817,6 +1817,314 @@ function Close-ModeReseauJed {
     return $res
 }
 
+# --- Mode « réseau local » : pare-feu, type de réseau, mode d'emploi (2.0.4, lot 2b) -----------------------
+# Un seul port réseau (8443) pour l'ordinateur (demande de l'utilisateur du 02/12) : une seule installation ouverte au
+# réseau à la fois, et autant d'ordinateurs clients qu'on veut (chaque personne avec son propre compte J-ed, D10).
+
+function Get-NomRegleReseauJed([int]$Port = 8443) {
+    return "J-ed – réseau local (port $Port)"
+}
+
+function Test-AdministrateurJed {
+    <# Vrai si l'assistant tourne déjà en administrateur (Windows ; sous Linux : root). #>
+    if ($script:SousLinux) { return ((Get-UidJed) -eq 0) }
+    try {
+        $p = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+        return $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    } catch { return $false }
+}
+
+function Get-PareFeuReseauJed([int]$Port = 8443) {
+    <# Règle d'entrée du pare-feu de Windows pour le mode réseau. Gere : faux hors de Windows (rien à régler ici) ;
+       Presente : une règle active de ce nom autorise ce port en TCP pour les réseaux privés.
+       JED_ESSAI_PAREFEU (present, absent, refus) : réservé aux tests. #>
+    $r = [pscustomobject]@{ Gere = $false; Presente = $false; Nom = (Get-NomRegleReseauJed $Port) }
+    if ($env:JED_ESSAI_PAREFEU) {
+        $r.Gere = $true
+        $r.Presente = ("$env:JED_ESSAI_PAREFEU" -eq 'present')
+        return $r
+    }
+    if ($script:SousLinux -or -not (Get-Command Get-NetFirewallRule -ErrorAction SilentlyContinue)) { return $r }
+    $r.Gere = $true
+    foreach ($g in @(Get-NetFirewallRule -DisplayName $r.Nom -ErrorAction SilentlyContinue)) {
+        if ("$($g.Enabled)" -ne 'True' -or "$($g.Direction)" -ne 'Inbound' -or "$($g.Action)" -ne 'Allow') { continue }
+        if ("$($g.Profile)" -notmatch 'Private|Any') { continue }
+        $f = $g | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue
+        if ($f -and "$($f.Protocol)" -eq 'TCP' -and (@($f.LocalPort) -contains "$Port")) { $r.Presente = $true }
+    }
+    return $r
+}
+
+function Set-PareFeuReseauJed([int]$Port = 8443) {
+    <# Crée la règle « J-ed – réseau local (port 8443) » si elle manque : entrée, TCP, ce port, réseaux PRIVÉS
+       seulement (jamais un réseau public : café, gare, hôtel). Windows demande son accord (« Voulez-vous autoriser
+       cette application… ? ») sauf si l'assistant tourne déjà en administrateur. Le type de réseau (public, privé)
+       n'est jamais changé. Renvoie Ok, Creee (règle créée maintenant), Message. #>
+    $res = [pscustomobject]@{ Ok = $false; Creee = $false; Message = '' }
+    $avant = Get-PareFeuReseauJed $Port
+    if (-not $avant.Gere) {
+        $res.Ok = $true
+        if ($script:SousLinux) { $res.Message = "Pare-feu : si celui d'Ubuntu (ufw) est actif, autorisez le port : sudo ufw allow $Port/tcp" }
+        return $res
+    }
+    if ($avant.Presente) {
+        $res.Ok = $true
+        $res.Message = "Pare-feu de Windows : la règle « $($avant.Nom) » existe déjà."
+        return $res
+    }
+    $refus = ("Windows n'a pas donné son accord : la règle du pare-feu n'est pas créée, et les autres ordinateurs ne " +
+        "joindront pas J-ed. Relancez « Montrer J-ed sur le réseau local » et répondez Oui à la fenêtre de Windows.")
+    if ($env:JED_ESSAI_PAREFEU) {
+        if ("$env:JED_ESSAI_PAREFEU" -eq 'refus') { $res.Message = $refus; return $res }
+        $env:JED_ESSAI_PAREFEU = 'present'
+    } else {
+        $description = 'Ouverte par l''assistant J-ed (mode réseau local). Réseaux privés seulement.'
+        $admin = Test-AdministrateurJed
+        try {
+            if ($admin) {
+                $null = New-NetFirewallRule -DisplayName $avant.Nom -Group 'J-ed' -Description $description -Direction Inbound `
+                    -Action Allow -Protocol TCP -LocalPort $Port -Profile Private -ErrorAction Stop
+            } else {
+                # Commande passée encodée (UTF-16) : le tiret et les accents du nom arrivent intacts.
+                $nomEchappe = $avant.Nom -replace "'", "''"
+                $descEchappee = $description -replace "'", "''"
+                $commande = "`$ErrorActionPreference = 'Stop'; try { `$null = New-NetFirewallRule -DisplayName '$nomEchappe' " +
+                    "-Group 'J-ed' -Description '$descEchappee' -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port " +
+                    "-Profile Private; exit 0 } catch { exit 1 }"
+                $code = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($commande))
+                $p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle Hidden -Wait -PassThru `
+                    -ArgumentList @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $code)
+                if ($p.ExitCode -ne 0) { $res.Message = "La règle « $($avant.Nom) » n'a pas pu être créée (code $($p.ExitCode))."; return $res }
+            }
+        } catch {
+            if ($admin) { $res.Message = "La règle « $($avant.Nom) » n'a pas pu être créée : $($_.Exception.Message)" }
+            else { $res.Message = $refus }
+            return $res
+        }
+    }
+    $apres = Get-PareFeuReseauJed $Port
+    if (-not $apres.Presente) { $res.Message = "La règle « $($avant.Nom) » reste introuvable dans le pare-feu de Windows."; return $res }
+    $res.Ok = $true
+    $res.Creee = $true
+    $res.Message = "Pare-feu de Windows : règle « $($avant.Nom) » créée (réseaux privés seulement)."
+    return $res
+}
+
+function Get-ProfilsReseauJed {
+    <# Type de chaque réseau auquel l'ordinateur est relié (Windows) : nom de la carte → Prive, Public ou Domaine.
+       Vide sous Linux. JED_ESSAI_PROFILS_RESEAU (« Wi-Fi=Public;Ethernet=Private ») : réservé aux tests. #>
+    $t = @{}
+    $brut = New-Object System.Collections.Generic.List[object]
+    if ($env:JED_ESSAI_PROFILS_RESEAU) {
+        foreach ($m in ("$env:JED_ESSAI_PROFILS_RESEAU" -split ';')) {
+            if ($m -match '^\s*(.+?)\s*=\s*(\S+)\s*$') { $brut.Add(@($Matches[1], $Matches[2])) }
+        }
+    } elseif (-not $script:SousLinux -and (Get-Command Get-NetConnectionProfile -ErrorAction SilentlyContinue)) {
+        foreach ($p in @(Get-NetConnectionProfile -ErrorAction SilentlyContinue)) { $brut.Add(@("$($p.InterfaceAlias)", "$($p.NetworkCategory)")) }
+    }
+    foreach ($b in $brut) {
+        $t[$b[0]] = switch ($b[1]) { 'Public' { 'Public' } 'Private' { 'Prive' } 'DomainAuthenticated' { 'Domaine' } default { '' } }
+    }
+    return $t
+}
+
+function Get-AvisReseauJed {
+    <# Avertissements pour les cartes réseau par lesquelles J-ed sera joint : réseau « public » (le pare-feu y bloque
+       J-ed, c'est voulu), réseau d'entreprise, règle du pare-feu absente. Liste de textes, vide si tout va bien. #>
+    param([string[]]$Cartes = @(), [int]$Port = 8443, $PareFeu = $null)
+    $avis = New-Object System.Collections.Generic.List[string]
+    $profils = Get-ProfilsReseauJed
+    foreach ($c in @($Cartes | Where-Object { $_ } | Select-Object -Unique)) {
+        $p = $profils[$c]
+        if ($p -eq 'Public') {
+            $avis.Add("Le réseau « $c » est de type « public » dans Windows : le pare-feu y bloque J-ed (c'est voulu : café, " +
+                "gare, hôtel…). Si c'est le réseau de votre maison ou de votre bureau, choisissez « Privé » : Paramètres → " +
+                "Réseau et Internet → $c → Type de profil réseau. L'assistant ne change pas ce réglage lui-même.")
+        } elseif ($p -eq 'Domaine') {
+            $avis.Add("Le réseau « $c » est géré par une entreprise (domaine) : son pare-feu dépend du service informatique ; " +
+                "demandez-lui d'autoriser le port $Port en TCP.")
+        }
+    }
+    if ($null -eq $PareFeu) { $PareFeu = Get-PareFeuReseauJed $Port }
+    if ($PareFeu.Gere -and -not $PareFeu.Presente) {
+        $avis.Add("La règle « $($PareFeu.Nom) » manque dans le pare-feu de Windows : les autres ordinateurs ne joignent " +
+            "pas J-ed. « Montrer J-ed sur le réseau local » la crée (avec l'accord de Windows).")
+    }
+    return @($avis)
+}
+
+function Get-AdresseIpChangeeJed($Installation) {
+    <# Mode réseau ouvert avec une adresse IP que l'ordinateur n'a plus (box redémarrée, autre réseau) : renvoie
+       cette ancienne adresse, sinon ''. Les adresses par le nom de l'ordinateur marchent encore. #>
+    $f = Join-CheminJed $Installation.Dossier '.env'
+    if (-not $Installation.Dossier -or -not (Test-Path -LiteralPath $f)) { return '' }
+    if (-not (Get-EtatReseauJed $Installation).Ouvert) { return '' }
+    $sni = "$((Read-EnvJed $f)['JED_RESEAU_SNI'])".Trim()
+    if ($sni -notmatch '^\d{1,3}(\.\d{1,3}){3}$') { return '' }
+    $ici = @((Get-AdressesOrdinateurJed).Ips | ForEach-Object { $_.Adresse })
+    if ($ici.Count -eq 0 -or $ici -contains $sni) { return '' }
+    return $sni
+}
+
+function Find-ReseauOuvertJed {
+    <# Autres installations déjà ouvertes au réseau local (un seul port réseau : une seule à la fois). Les anciens
+       dossiers gardés après une mise à jour ne comptent pas. #>
+    param($Installations, $Installation)
+    $cle = Get-CleCheminJed $Installation.Dossier
+    return @(@($Installations) | Where-Object {
+        $_ -and $_.Valide -and -not $_.Ancien -and (Get-CleCheminJed $_.Dossier) -ne $cle -and (Get-EtatReseauJed $_).Ouvert })
+}
+
+function Get-EmpreintesCertificatJed([string]$Fichier) {
+    <# Empreintes SHA-1 (celle que montre Windows) et SHA-256 d'un certificat, pour vérifier qu'on importe le bon. #>
+    try {
+        $c = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($Fichier)
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try { $h = $sha.ComputeHash($c.RawData) } finally { $sha.Dispose() }
+        return [pscustomobject]@{ Sha1 = $c.Thumbprint; Sha256 = (($h | ForEach-Object { $_.ToString('X2') }) -join ':'); Fin = $c.NotAfter }
+    } catch { return $null }
+}
+
+function New-LisezMoiReseauJed {
+    <# Mode d'emploi HTML posé à côté du certificat : importer le certificat sur chaque autre ordinateur (Windows avec
+       Edge ou Chrome, Firefox, Ubuntu), puis ouvrir J-ed. Renvoie le chemin du fichier. #>
+    param([string]$Certificat, [string[]]$Adresses, [string]$NomInstallation, [int]$Port = 8443)
+    $dossier = Split-Path -Parent $Certificat
+    $nomCert = [System.Net.WebUtility]::HtmlEncode((Split-Path -Leaf $Certificat))
+    $nom = [System.Net.WebUtility]::HtmlEncode($NomInstallation)
+    $fichier = Join-CheminJed $dossier "J-ed-reseau-LISEZ-MOI-$NomInstallation.html"
+    $liste = (@($Adresses) | ForEach-Object { "<li><code>$([System.Net.WebUtility]::HtmlEncode($_))</code></li>" }) -join "`n"
+    $e = Get-EmpreintesCertificatJed $Certificat
+    $empreintes = '<p>Empreintes non lues : comparez au moins le nom du fichier.</p>'
+    if ($e) {
+        $empreintes = "<p>Empreinte SHA-1 (celle que montre Windows) : <code>$($e.Sha1)</code><br>" +
+            "Empreinte SHA-256 (celle que montre Firefox) : <code>$($e.Sha256)</code><br>" +
+            "Valable jusqu'au $($e.Fin.ToString('dd/MM/yyyy')).</p>"
+    }
+    $html = @"
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>J-ed sur le réseau local ($nom)</title>
+<style>body{font-family:Segoe UI,Ubuntu,Arial,sans-serif;max-width:52em;margin:2em auto;padding:0 1em;line-height:1.5;color:#222}
+h1{font-size:1.5em}h2{font-size:1.15em;margin-top:1.6em;border-bottom:1px solid #ccc}code{background:#f2f2f2;padding:0 .2em}
+.note{background:#fdf0d7;border-left:4px solid #be6e00;padding:.5em 1em}li{margin:.2em 0}</style></head>
+<body>
+<h1>Ouvrir J-ed « $nom » depuis un autre ordinateur</h1>
+<p>J-ed est installé sur un ordinateur de votre réseau (maison, bureau). Les autres ordinateurs du <b>même réseau</b>
+l'ouvrent dans leur navigateur, en HTTPS. Rien n'est ouvert vers Internet.</p>
+
+<h2>1. Ce qu'il faut</h2>
+<ul>
+<li>L'ordinateur où J-ed est installé allumé, et J-ed démarré.</li>
+<li>L'autre ordinateur relié au même réseau (même box, même Wi-Fi).</li>
+<li>Le fichier <code>$nomCert</code>, copié sur l'autre ordinateur (clé USB, dossier partagé…).</li>
+<li>Un compte J-ed à votre nom : une personne, un compte. L'administrateur le crée dans J-ed
+(Administration, Comptes et rôles).</li>
+</ul>
+
+<h2>2. Importer le certificat (une seule fois par ordinateur)</h2>
+<p>Le certificat dit à votre navigateur que la connexion vient bien de votre ordinateur J-ed. Sans lui, le navigateur
+affiche « Votre connexion n'est pas privée ». N'importez ce fichier que s'il vient de votre ordinateur J-ed.</p>
+<p><b>Windows, avec Edge ou Chrome</b></p>
+<ol>
+<li>Double-cliquez sur le fichier <code>$nomCert</code>, puis cliquez sur « Installer le certificat… ».</li>
+<li>Choisissez « Utilisateur actuel », puis Suivant.</li>
+<li>Choisissez « Placer tous les certificats dans le magasin suivant », cliquez sur Parcourir et choisissez
+« Autorités de certification racines de confiance ». OK, Suivant, Terminer.</li>
+<li>Windows affiche un avertissement de sécurité : vérifiez que l'empreinte est celle du point 3 ci-dessous, puis Oui.</li>
+<li>Fermez complètement le navigateur, puis rouvrez-le.</li>
+</ol>
+<p><b>Firefox (Windows et Ubuntu)</b> : Firefox garde ses propres certificats.</p>
+<ol>
+<li>Menu ☰, Paramètres, Vie privée et sécurité ; tout en bas, « Afficher les certificats… ».</li>
+<li>Onglet « Autorités », bouton « Importer… », choisissez le fichier <code>$nomCert</code>.</li>
+<li>Cochez « Confirmer cette AC pour identifier des sites web », puis OK.</li>
+</ol>
+<p><b>Ubuntu, avec Chrome ou Chromium</b></p>
+<ol>
+<li>Paramètres, Confidentialité et sécurité, Sécurité, « Gérer les certificats ».</li>
+<li>Partie des certificats installés par vous (ou onglet « Autorités »), bouton « Importer », choisissez le fichier.</li>
+<li>Cochez la case qui fait confiance à ce certificat pour identifier des sites web, puis OK.</li>
+</ol>
+<p>Pour un Mac, une tablette ou un téléphone : cherchez « installer un certificat racine » dans l'aide de l'appareil.</p>
+
+<h2>3. Vérifier que c'est le bon certificat</h2>
+$empreintes
+<p>Ce certificat est propre à cette installation de J-ed et ne sert à rien d'autre.</p>
+
+<h2>4. Ouvrir J-ed</h2>
+<p>Dans le navigateur de l'autre ordinateur, tapez l'une de ces adresses. Si la première ne répond pas, essayez la
+suivante : l'adresse en chiffres marche presque toujours.</p>
+<ul>
+$liste
+</ul>
+<p>Puis connectez-vous avec <b>votre</b> compte J-ed.</p>
+
+<h2>5. Si ça ne marche pas</h2>
+<ul>
+<li><b>La page ne s'ouvre pas</b> : l'ordinateur J-ed est-il allumé, J-ed démarré, sur le même réseau ? Sur l'ordinateur
+J-ed, lancez « Vérifier » dans l'assistant : il signale un réseau de type « public » ou une règle du pare-feu absente.</li>
+<li><b>« Votre connexion n'est pas privée »</b> : le certificat n'est pas importé, ou le navigateur n'a pas été
+redémarré.</li>
+<li><b>L'adresse en chiffres ne marche plus</b> (box redémarrée) : sur l'ordinateur J-ed, assistant, Opérations de
+maintenance, « Revenir au mode local », puis « Mettre à jour les adresses ».</li>
+</ul>
+<p class="note">Aide complète : dans J-ed, page d'aide « Montrer J-ed depuis un autre PC ».</p>
+</body></html>
+"@
+    [System.IO.File]::WriteAllText($fichier, $html, (New-Object System.Text.UTF8Encoding($true)))
+    return $fichier
+}
+
+function Start-ModeReseauJed {
+    <# 2.0.4 (lot 2b) : tout le parcours « Montrer J-ed sur le réseau local », commun à la fenêtre et au menu :
+       1. remet d'abord en mode local les installations de $Fermer (un seul port réseau) ;
+       2. ouvre le mode réseau (Open-ModeReseauJed) avec l'adresse IP choisie ;
+       3. crée la règle du pare-feu de Windows si elle manque (accord de Windows) ;
+       4. pose le mode d'emploi HTML à côté du certificat ;
+       5. rassemble les avertissements (réseau public, règle absente).
+       Renvoie Ok, Niveau (ok, attention, erreur), Message, Adresses, Certificat, LisezMoi, Avis. #>
+    param($Installation, [string]$Nom, $Ip = $null, [int]$Port = 8443, [string]$DossierCertificat, $Fermer = @(),
+          [scriptblock]$SurAttente, [scriptblock]$SurLigne, [scriptblock]$SurEtape)
+    $res = [pscustomobject]@{ Ok = $false; Niveau = 'erreur'; Message = ''; Adresses = @(); Certificat = ''; LisezMoi = ''; Avis = @() }
+    foreach ($autre in @($Fermer | Where-Object { $_ })) {
+        if ($SurEtape) { & $SurEtape "« $($autre.Nom) » revient au mode local…" }
+        $c = Close-ModeReseauJed $autre -SurAttente $SurAttente -SurLigne $SurLigne
+        if (-not $c.Ok) { $res.Message = "« $($autre.Nom) » n'a pas pu revenir au mode local : rien d'autre n'a été changé.`n$($c.Message)"; return $res }
+        if ($SurLigne) { & $SurLigne $c.Message }
+    }
+    $ips = @()
+    $cartes = @()
+    if ($Ip) { $ips = @("$($Ip.Adresse)"); $cartes = @("$($Ip.Carte)") }
+    if ($SurEtape) { & $SurEtape "Ouverture de « $($Installation.Nom) » au réseau local (une à deux minutes)…" }
+    $o = Open-ModeReseauJed $Installation $Nom $ips $Port $DossierCertificat -SurAttente $SurAttente -SurLigne $SurLigne
+    if (-not $o.Ok) { $res.Message = $o.Message; return $res }
+    $res.Adresses = $o.Adresses
+    $res.Certificat = $o.Certificat
+    $lignes = New-Object System.Collections.Generic.List[string]
+    $lignes.Add("J-ed « $($Installation.Nom) » est ouvert au réseau local. Sur l'autre ordinateur, ouvrez :")
+    foreach ($a in $o.Adresses) { $lignes.Add("   $a") }
+    if ($SurEtape) { & $SurEtape 'Pare-feu…' }
+    $pf = Set-PareFeuReseauJed $Port
+    if ($pf.Message) { $lignes.Add($pf.Message) }
+    if ($o.Certificat) {
+        $res.LisezMoi = New-LisezMoiReseauJed -Certificat $o.Certificat -Adresses $o.Adresses -NomInstallation $Installation.Nom -Port $Port
+        $lignes.Add("Sur le Bureau : le certificat à importer sur chaque autre ordinateur, et son mode d'emploi :")
+        $lignes.Add("   $($o.Certificat)")
+        $lignes.Add("   $($res.LisezMoi)")
+    } else {
+        $lignes.Add("Le certificat n'a pas pu être copié : relancez « Montrer J-ed sur le réseau local ».")
+    }
+    $lignes.Add('Chaque personne se connecte avec son propre compte J-ed.')
+    # La règle du pare-feu est déjà traitée juste au-dessus (créée, ou message de refus) : pas de second avis.
+    $res.Avis = @(Get-AvisReseauJed -Cartes $cartes -Port $Port -PareFeu ([pscustomobject]@{ Gere = $false; Presente = $false; Nom = '' }))
+    foreach ($a in $res.Avis) { $lignes.Add("Attention : $a") }
+    $res.Ok = $true
+    $res.Niveau = 'ok'
+    if ($res.Avis.Count -gt 0 -or -not $pf.Ok -or -not $o.Certificat) { $res.Niveau = 'attention' }
+    $res.Message = $lignes -join "`n"
+    return $res
+}
+
 # --- Clés d'API après une restauration (2.0.4, lot 1) ----------------------------------------------------
 
 function Get-CleChiffrementJed([string]$Dossier) {

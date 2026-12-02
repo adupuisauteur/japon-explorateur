@@ -326,6 +326,7 @@ function Show-Maintenance {
         Write-Host '   1. Créer une sauvegarde        2. Dossier des sauvegardes'
         Write-Host '   3. Restaurer une sauvegarde    4. Mot de passe oublié'
         Write-Host '   5. Vérifier la migration       6. Réinitialiser l''essai'
+        Write-Host '   7. Montrer J-ed sur le réseau local (ou Revenir au mode local)'
         Write-Host '   0. Retour'
         switch (Read-Choix) {
             '1' { New-Sauvegarde }
@@ -341,10 +342,103 @@ function Show-Maintenance {
             '4' { Reset-MotDePasse }
             '5' { Start-VerificationMigration }
             '6' { Reset-Essai }
+            '7' { Show-ReseauLocal }
             '0' { return }
             default { Write-Host 'Choix inconnu.' }
         }
     }
+}
+
+# --- Réseau local (2.0.4, lot 2b) ---------------------------------------------------------------------------
+
+function Show-ReseauLocal {
+    <# Comme la fenêtre : « Montrer J-ed sur le réseau local » ; si l'installation l'est déjà, « Revenir au mode
+       local » ou « Mettre à jour les adresses ». #>
+    $i = Select-Installation 'à montrer sur le réseau local (ou à remettre en mode local)'
+    if (-not $i) { return }
+    $etat = Get-EtatReseauJed $i
+    if (-not $etat.Ouvert) { Open-ReseauLocal $i; return }
+    Write-Titre "« $($i.Nom) » est ouverte au réseau local"
+    foreach ($a in $etat.Adresses) { Write-Host "  $a" }
+    $ancienne = Get-AdresseIpChangeeJed $i
+    if ($ancienne) { Write-Host "  L'adresse $ancienne n'est plus celle de cet ordinateur : mettez à jour les adresses (2)." -ForegroundColor Yellow }
+    Write-Host ''
+    Write-Host '   1. Revenir au mode local (les autres ordinateurs ne pourront plus ouvrir J-ed ; rien n''est effacé)'
+    Write-Host '   2. Mettre à jour les adresses (après un changement d''adresse IP de cet ordinateur)'
+    Write-Host '   0. Retour'
+    switch (Read-Choix) {
+        '1' {
+            Write-Titre "Revenir au mode local : « $($i.Nom) »"
+            Write-Host 'Le certificat reste valable si vous montrez J-ed de nouveau plus tard.'
+            $c = Close-ModeReseauJed $i -SurLigne { param($l) Write-Ligne $l }
+            if ($c.Ok) { Show-Resultat 'ok' 'Mode local' $c.Message }
+            else { Show-Resultat 'erreur' 'Retour au mode local incomplet' $c.Message }
+            Wait-Entree
+        }
+        '2' { Open-ReseauLocal $i -MiseAJour }
+    }
+}
+
+function Open-ReseauLocal($Installation, [switch]$MiseAJour) {
+    $titre = 'Montrer J-ed sur le réseau local'
+    if ($MiseAJour) { $titre = 'Mettre à jour les adresses' }
+    Write-Titre "$titre : « $($Installation.Nom) »"
+    Write-Host "Les autres ordinateurs de votre réseau (maison, bureau) pourront ouvrir « $($Installation.Nom) »"
+    Write-Host 'dans leur navigateur, en HTTPS, par le port 8443. Rien n''est ouvert vers Internet.'
+    Write-Host 'Chaque personne se connecte avec son propre compte J-ed.'
+    $o = Get-AdressesOrdinateurJed
+    $ips = @($o.Ips)
+    if (-not $o.Nom -and $ips.Count -eq 0) {
+        Show-Resultat 'attention' 'Aucune adresse' 'Aucune adresse de réseau local trouvée pour cet ordinateur : est-il relié à la box (Wi-Fi ou câble) ?'
+        Wait-Entree
+        return
+    }
+    $ip = $null
+    Write-Host ''
+    if ($ips.Count -eq 1) {
+        $ip = $ips[0]
+        Write-Host "  Adresse IP de cet ordinateur : $($ip.Adresse) (carte « $($ip.Carte) »)"
+    } elseif ($ips.Count -gt 1) {
+        Write-Host 'Adresse IP de cet ordinateur à donner aux autres :'
+        for ($n = 0; $n -lt $ips.Count; $n++) { Write-Host ("  [{0}] {1}   (carte « {2} »)" -f ($n + 1), $ips[$n].Adresse, $ips[$n].Carte) }
+        while (-not $ip) {
+            $r = Read-Ligne 'Numéro de l''adresse (0 : retour)' '1'
+            if ($r -eq '0') { return }
+            $num = 0
+            if ([int]::TryParse($r, [ref]$num) -and $num -ge 1 -and $num -le $ips.Count) { $ip = $ips[$num - 1] }
+            else { Write-Host 'Réponse non comprise : tapez un numéro de la liste.' -ForegroundColor Yellow }
+        }
+    } else {
+        Write-Host '  Aucune adresse IP : J-ed sera joint par le nom de l''ordinateur.' -ForegroundColor Yellow
+    }
+    if ($o.Nom) { Write-Host "  Par le nom de l'ordinateur : https://$($o.Nom).local:8443 et https://$($o.Nom):8443" }
+    $cartes = @()
+    if ($ip) { $cartes = @("$($ip.Carte)") }
+    foreach ($a in @(Get-AvisReseauJed -Cartes $cartes -PareFeu ([pscustomobject]@{ Gere = $false; Presente = $false; Nom = '' }))) {
+        Write-Host "  Attention : $a" -ForegroundColor Yellow
+    }
+    $autres = @(Find-ReseauOuvertJed $script:Installations $Installation)
+    Write-Host ''
+    if ($autres.Count -gt 0) {
+        Write-Host "« $($autres[0].Nom) » est déjà montrée sur le réseau. Un seul port réseau : une seule installation à la fois." -ForegroundColor Yellow
+        if (-not (Read-OuiNon "Remettre d'abord « $($autres[0].Nom) » en mode local, puis continuer ?" $false)) {
+            Write-Host 'Annulé : rien n''a changé.'
+            Wait-Entree
+            return
+        }
+    } elseif (-not (Read-OuiNon "$titre ?" $true)) {
+        Write-Host 'Annulé : rien n''a changé.'
+        Wait-Entree
+        return
+    }
+    $x = Start-ModeReseauJed -Installation $Installation -Nom $o.Nom -Ip $ip -Fermer $autres `
+        -SurLigne { param($l) Write-Ligne $l } -SurEtape { param($t) Write-Host "== $t" -ForegroundColor Cyan }
+    if ($x.Ok) { Show-Resultat $x.Niveau 'J-ed est ouvert au réseau local' $x.Message }
+    else {
+        Show-Resultat 'erreur' 'J-ed n''est pas ouvert au réseau local' $x.Message
+        Show-ErreurDocker $x.Message
+    }
+    Wait-Entree
 }
 
 function New-Sauvegarde {
@@ -892,6 +986,14 @@ while ($true) {
     Write-Host 'J-ed — Assistant (Linux)' -ForegroundColor White
     Write-Host 'Installer, mettre à jour, vérifier et sauvegarder J-ed.'
     Show-Installations
+    # 2.0.4 (lot 2b) : rappel quand une installation est montrée sur le réseau local (comme le bandeau de la fenêtre).
+    foreach ($x in @($script:Installations | Where-Object { $_.Valide -and -not $_.Ancien -and (Get-EtatReseauJed $_).Ouvert })) {
+        Write-Host ''
+        Write-Host ("  Réseau local : « {0} » est ouverte aux autres ordinateurs ({1})." -f $x.Nom, @((Get-EtatReseauJed $x).Adresses)[0]) -ForegroundColor Yellow
+        $ancienne = Get-AdresseIpChangeeJed $x
+        if ($ancienne) { Write-Host "  L'adresse $ancienne a changé : 10, puis 7, pour mettre à jour les adresses." -ForegroundColor Yellow }
+        else { Write-Host '  Pour revenir au mode local : 10 (Opérations de maintenance), puis 7.' -ForegroundColor Yellow }
+    }
     Write-Host ''
     Show-ResumePrerequis (Get-Prerequis)
     Write-Host ''

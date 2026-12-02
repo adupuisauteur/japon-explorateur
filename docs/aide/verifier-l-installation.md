@@ -42,7 +42,8 @@ powershell -ExecutionPolicy Bypass -File .\verifier-j-ed.ps1
 
 1. **Dossier et `.env`** : version, nom de l'installation, mots de passe renseignés, dossier des sauvegardes, lignes en
    double.
-2. **Docker et conteneurs** : les conteneurs attendus sont en service (Argos, et l'IA locale si elle est prévue).
+2. **Docker et conteneurs** : les conteneurs attendus sont en service (Argos, et l'IA locale si elle est prévue),
+   et le mode réseau local (voir [Montrer J-ed depuis un autre PC](aide:montrer-j-ed-sur-le-reseau)).
 3. **Adresse** : les pages répondent.
 4. **Fonctions de l'application** : chaque fonction est essayée avec des **données fictives**, sans modifier votre
    base.

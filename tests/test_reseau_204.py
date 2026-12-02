@@ -2,7 +2,9 @@
 
 Données et jetons fictifs uniquement.
 """
+import json
 import os
+import shutil
 import re
 import subprocess
 import sys
@@ -163,3 +165,154 @@ class CaddyTests(SimpleTestCase):
         self.assertIn('"127.0.0.1:${WEB_PORT:-8000}:8000"', web, "web reste sur la boucle locale")
         self.assertIsNone(re.search(r"(?m)^\s+profiles:.*reseau", texte.split("\n  caddy:\n", 1)[0]),
                           "aucun autre service dans le profil reseau")
+
+
+# --- 2.0.4, lot 2b : menu Linux et verifier-j-ed.ps1 (faux docker, adresses et réseaux fictifs) ---------------
+
+from . import test_linux_203 as l203  # noqa: E402  (module importé, pas ses classes : leurs tests ne tournent qu'une fois)
+
+
+class MenuReseauTests(l203.LinuxTestCase):
+    """Opérations de maintenance → 7 : montrer J-ed sur le réseau local, revenir au mode local, autre installation."""
+
+    liste = l203.MenuTests.liste
+    ajouter = l203.MenuTests.ajouter
+
+    def setUp(self):
+        super().setUp()
+        self.install = self.make_install("jed-essai-2.0.4", "jed-essai", port=8001, version="2.0.4")
+        self.ajouter(self.install)
+
+    def menu(self, *reponses, **env):
+        env.setdefault("fake_compose_ls", "[]")
+        env.setdefault("FAKE_ACTUEL", str(self.install))
+        env.setdefault("JED_ESSAI_NOM_ORDINATEUR", "pc-salon")
+        env.setdefault("JED_ESSAI_ADRESSES_IP", "192.168.1.20=eth0;10.0.0.5=wlan0")
+        return l203.MenuTests.menu(self, *reponses, **env)
+
+    def env_de(self, d):
+        return (d / ".env").read_text(encoding="utf-8")
+
+    def test_open_then_back_to_local_mode(self):
+        r = self.menu("10", "7", "2", "o", "", "0", "0")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("7. Montrer J-ed sur le réseau local (ou Revenir au mode local)", self.sortie)
+        self.assertIn("[2] 10.0.0.5   (carte « wlan0 »)", self.sortie)
+        self.assertIn("OK — J-ed est ouvert au réseau local", self.sortie)
+        self.assertIn("https://10.0.0.5:8443", self.sortie)
+        self.assertIn("https://pc-salon.local:8443", self.sortie)
+        self.assertIn("sudo ufw allow 8443/tcp", self.sortie)
+        self.assertIn("son propre compte J-ed", self.sortie)
+        env = self.env_de(self.install)
+        self.assertIn("JED_RESEAU=true\n", env)
+        self.assertIn("JED_RESEAU_SNI=10.0.0.5\n", env)
+        self.assertNotIn("192.168.1.20", env, "seule l'adresse choisie est donnée")
+        jeton = re.search(r"(?m)^JED_RESEAU_JETON=(.+)$", env).group(1)
+        self.assertNotIn(jeton, self.sortie)
+        self.assertTrue(list(self.home.rglob("J-ed-certificat-reseau-jed-essai.crt")))
+        self.assertTrue(list(self.home.rglob("J-ed-reseau-LISEZ-MOI-jed-essai.html")))
+        fin = self.sortie.rsplit("OK — J-ed est ouvert au réseau local", 1)[1]
+        self.assertIn("Réseau local : « jed-essai » est ouverte aux autres ordinateurs (https://pc-salon.local:8443).", fin,
+                      "rappel à l'accueil")
+        self.assertIn("Pour revenir au mode local : 10 (Opérations de maintenance), puis 7.", fin)
+
+        r = self.menu("10", "7", "1", "", "0", "0")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("« jed-essai » est ouverte au réseau local", self.sortie)
+        self.assertIn("OK — Mode local", self.sortie)
+        self.assertNotIn("JED_RESEAU", self.env_de(self.install))
+        self.assertNotIn("est ouverte aux autres ordinateurs", self.sortie.rsplit("OK — Mode local", 1)[1])
+
+    def test_one_installation_at_a_time_and_changed_address(self):
+        autre = self.make_install("jed-deux-2.0.4", "jed-deux", port=8002, version="2.0.4")
+        self.ajouter(self.install, autre)
+        with open(self.install / ".env", "a", encoding="utf-8") as f:
+            f.write("JED_RESEAU=true\nCOMPOSE_PROFILES=argos,reseau\nJED_RESEAU_PORT=8443\n"
+                    "JED_RESEAU_ADRESSES=https://pc-salon.local:8443, https://192.168.1.99:8443, https://localhost:8443\n"
+                    "JED_RESEAU_SNI=192.168.1.99\n")
+        avant = self.env_de(autre)
+        r = self.menu("10", "7", "1", "n", "", "0", "0", JED_ESSAI_ADRESSES_IP="192.168.1.20=eth0")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("L'adresse 192.168.1.99 a changé : 10, puis 7, pour mettre à jour les adresses.", self.sortie)
+        self.assertIn("« jed-essai » est déjà montrée sur le réseau. Un seul port réseau", self.sortie)
+        self.assertIn("Annulé : rien n'a changé.", self.sortie)
+        self.assertEqual(self.env_de(autre), avant)
+        self.assertIn("JED_RESEAU=true", self.env_de(self.install))
+
+        r = self.menu("10", "7", "1", "o", "", "0", "0", JED_ESSAI_ADRESSES_IP="192.168.1.20=eth0")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("J-ed est revenu au mode local", self.sortie)
+        self.assertNotIn("JED_RESEAU", self.env_de(self.install))
+        self.assertIn("COMPOSE_PROFILES=argos\n", self.env_de(self.install))
+        self.assertIn("JED_RESEAU_SNI=192.168.1.20\n", self.env_de(autre))
+        self.assertIn("Réseau local : « jed-deux » est ouverte", self.sortie.rsplit("J-ed est ouvert au réseau local", 1)[1])
+
+    def test_update_the_addresses_of_an_open_installation(self):
+        with open(self.install / ".env", "a", encoding="utf-8") as f:
+            f.write("JED_RESEAU=true\nCOMPOSE_PROFILES=reseau\nJED_RESEAU_PORT=8443\nJED_RESEAU_JETON=" + "j" * 32 + "\n"
+                    "JED_RESEAU_ADRESSES=https://192.168.1.99:8443, https://localhost:8443\nJED_RESEAU_SNI=192.168.1.99\n")
+        r = self.menu("10", "7", "2", "1", "o", "", "0", "0")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("L'adresse 192.168.1.99 n'est plus celle de cet ordinateur", self.sortie)
+        self.assertIn("== Mettre à jour les adresses : « jed-essai »", self.sortie)
+        env = self.env_de(self.install)
+        self.assertIn("JED_RESEAU_SNI=192.168.1.20\n", env)
+        self.assertIn("JED_RESEAU_JETON=" + "j" * 32 + "\n", env, "le jeton est gardé")
+        self.assertNotIn("192.168.1.99", env)
+
+
+class VerificationReseauTests(l203.LinuxTestCase):
+    """verifier-j-ed.ps1, chapitre « Docker et conteneurs » : lignes du mode réseau local."""
+
+    verifier = l203.ScriptsLinuxTests.verifier
+
+    def ouvrir_env(self, sni="192.168.1.20", profil=True, actif=True):
+        self.make_install("installation", "jed-essai", sauvegardes=str(self.tmp / "sauvegardes"))
+        lignes = "JED_RESEAU_PORT=8443\nJED_RESEAU_ADRESSES=https://pc-salon.local:8443, https://192.168.1.20:8443, " \
+                 f"https://localhost:8443\nJED_RESEAU_SNI={sni}\n"
+        if actif:
+            lignes += "JED_RESEAU=true\n"
+        lignes += "COMPOSE_PROFILES=argos,reseau\n" if profil else "COMPOSE_PROFILES=argos\n"
+        with open(self.tmp / "installation" / ".env", "a", encoding="utf-8") as f:
+            f.write(lignes)
+
+    def test_local_mode(self):
+        r = self.verifier()
+        self.assertIn("[OK] Réseau local : mode local : J-ed n'est joignable que depuis cet ordinateur", r.stdout)
+        self.assertNotIn("Pare-feu de Windows", r.stdout)
+        r = self.verifier(fake_caddy=1)
+        self.assertIn("[À surveiller] Réseau local : le relais (caddy) tourne encore", r.stdout)
+
+    def test_open_with_firewall_rule_missing_and_public_network(self):
+        self.ouvrir_env()
+        r = self.verifier(fake_caddy=1, JED_ESSAI_ADRESSES_IP="192.168.1.20=Wi-Fi;10.0.0.5=eth0",
+                          JED_ESSAI_PAREFEU="absent", JED_ESSAI_PROFILS_RESEAU="Wi-Fi=Public;eth0=Public")
+        self.assertIn("[OK] Réseau local : ouvert aux autres ordinateurs : https://pc-salon.local:8443 ou "
+                      "https://192.168.1.20:8443", r.stdout)
+        self.assertIn("[À surveiller] Pare-feu de Windows : la règle « J-ed – réseau local (port 8443) » manque", r.stdout)
+        self.assertIn("[À surveiller] Type de réseau : le réseau « Wi-Fi » est de type « public »", r.stdout)
+        self.assertNotIn("« eth0 »", r.stdout, "seule la carte de l'adresse donnée compte")
+        self.assertNotIn("[À surveiller] Adresse IP", r.stdout)
+        self.assertTrue(any("--connect-to localhost:8443:caddy:8443" in c for c in self.calls()))
+        r = self.verifier(fake_caddy=1, JED_ESSAI_ADRESSES_IP="192.168.1.20=Wi-Fi", JED_ESSAI_PAREFEU="present",
+                          JED_ESSAI_PROFILS_RESEAU="Wi-Fi=Private")
+        self.assertIn("[OK] Pare-feu de Windows : règle « J-ed – réseau local (port 8443) » présente", r.stdout)
+        self.assertNotIn("Type de réseau", r.stdout)
+
+    def test_open_but_relay_stopped_or_silent(self):
+        self.ouvrir_env()
+        r = self.verifier(JED_ESSAI_ADRESSES_IP="192.168.1.20=Wi-Fi")
+        self.assertIn("[À surveiller] Réseau local : ouvert dans .env, mais le relais (caddy) est arrêté", r.stdout)
+        self.assertIn("docker compose logs --tail 100 caddy", r.stdout)
+        r = self.verifier(fake_caddy=1, fake_relais="ko", JED_ESSAI_ADRESSES_IP="192.168.1.20=Wi-Fi")
+        self.assertIn("[À surveiller] Réseau local : le relais (caddy) tourne, mais ne répond pas en HTTPS", r.stdout)
+
+    def test_changed_ip_and_half_done_setting(self):
+        self.ouvrir_env()
+        r = self.verifier(fake_caddy=1, JED_ESSAI_ADRESSES_IP="192.168.1.42=Wi-Fi")
+        self.assertIn("[À surveiller] Adresse IP : cet ordinateur n'a plus l'adresse 192.168.1.20", r.stdout)
+        self.assertIn("« Mettre à jour les adresses »", r.stdout)
+        shutil.rmtree(self.tmp / "installation")
+        self.ouvrir_env(actif=False)
+        r = self.verifier()
+        self.assertIn("[À surveiller] Réseau local : réglage à moitié fait dans .env", r.stdout)

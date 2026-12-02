@@ -25,6 +25,10 @@ case "$*" in
       echo "permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock" >&2; exit 1
     fi
     exit "${FAKE_DOCKER_INFO:-0}" ;;
+  "info --format {{.MemTotal}}|{{.NCPU}}|{{.ServerVersion}}")
+    # 2.0.4 (lot 2b) : verifier-j-ed.ps1 (mémoire, cœurs, version de Docker), pour aller jusqu'au chapitre 2.
+    [ "${FAKE_DOCKER_INFO:-0}" != 0 ] && exit 1
+    echo "8589934592|4|29.9.3"; exit 0 ;;
   "compose ls -a --format json")
     # 2.0.2 (assistant) : projets Compose connus de Docker, au format JSON de « docker compose ls ».
     printf '%s\n' "${FAKE_COMPOSE_LS:-[]}"; exit "${FAKE_COMPOSE_LS_CODE:-0}" ;;
@@ -72,7 +76,9 @@ case "$*" in
   "volume ls --format {{.Name}}")
     for v in ${FAKE_VOLUMES:-}; do echo "$v"; done; exit 0 ;;
   "compose ps --services --status running")
-    printf 'db\nredis\nweb\nworker\nbeat\n'; [ "${FAKE_ARGOS:-0}" = 1 ] && echo argos; exit 0 ;;
+    printf 'db\nredis\nweb\nworker\nbeat\n'; [ "${FAKE_ARGOS:-0}" = 1 ] && echo argos
+    [ "${FAKE_CADDY:-0}" = 1 ] && echo caddy   # 2.0.4 (lot 2b) : relais du mode réseau en service
+    exit 0 ;;
   "compose exec -T web python manage.py backup --verify")
     # Réponses telles que les lit Windows PowerShell 5.1 avec la page de code 850 (constat du 15 novembre 2026)
     if [ "${FAKE_BACKUP:-ok}" = "accents-abimes" ]; then

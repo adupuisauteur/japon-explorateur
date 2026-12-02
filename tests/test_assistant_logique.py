@@ -1184,6 +1184,135 @@ class ReseauTests(AssistantTestCase):
         self.assertIn("déjà utilisé", r["Message"])
         self.assertEqual(self.env(), avant)
 
+    # --- 2.0.4, lot 2b : pare-feu, type de réseau, mode d'emploi, une seule installation ouverte ----------------
+
+    def demarrer(self, d=None, ip="192.168.1.20", carte="Wi-Fi", avant="", fermer="@()", **fake):
+        d = d or self.d
+        return self.ps(f"{avant} Start-ModeReseauJed -Installation (Get-InstallationJed '{d}') -Nom 'pc-salon' "
+                       f"-Ip ([pscustomobject]@{{ Adresse = '{ip}'; Carte = '{carte}' }}) -Port {self.PORT} "
+                       f"-DossierCertificat '{self.bureau}' -Fermer {fermer}", actuel=self.d, **fake)
+
+    def test_start_creates_the_firewall_rule_and_the_readme(self):
+        r = self.demarrer(avant="$env:JED_ESSAI_PAREFEU = 'absent'; $env:JED_ESSAI_PROFILS_RESEAU = 'Wi-Fi=Private';")
+        self.assertTrue(r["Ok"], r)
+        self.assertEqual(r["Niveau"], "ok", r["Message"])
+        self.assertEqual(r["Avis"], [])
+        self.assertIn(f"règle « J-ed – réseau local (port {self.PORT}) » créée (réseaux privés seulement)", r["Message"])
+        self.assertIn(f"https://192.168.1.20:{self.PORT}", r["Message"])
+        self.assertIn("son propre compte J-ed", r["Message"])
+        lisez = Path(r["LisezMoi"])
+        self.assertEqual(lisez.parent, self.bureau, "à côté du certificat")
+        self.assertEqual(lisez.name, "J-ed-reseau-LISEZ-MOI-jed-essai.html")
+        self.assertTrue(lisez.read_bytes().startswith(b"\xef\xbb\xbf"))
+        html = lisez.read_text(encoding="utf-8-sig")
+        for attendu in ("J-ed-certificat-reseau-jed-essai.crt", f"https://pc-salon.local:{self.PORT}",
+                        f"https://192.168.1.20:{self.PORT}", "Autorités de certification racines de confiance",
+                        "Firefox", "Ubuntu", "Confirmer cette AC pour identifier des sites web", "une personne, un compte",
+                        "Empreintes non lues"):
+            self.assertIn(attendu, html)
+        self.assertNotIn(f"https://localhost:{self.PORT}", html, "localhost ne sert pas sur un autre ordinateur")
+        jeton = re.search(r"(?m)^JED_RESEAU_JETON=(.+)$", self.env()).group(1)
+        self.assertNotIn(jeton, html)
+        self.assertNotIn(jeton, r["Message"])
+
+    def test_readme_gives_the_certificate_fingerprints(self):
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        import datetime
+
+        cle = ec.generate_private_key(ec.SECP256R1())
+        nom = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "Autorite locale fictive")])
+        debut = datetime.datetime(2026, 12, 1, tzinfo=datetime.timezone.utc)
+        cert = (x509.CertificateBuilder().subject_name(nom).issuer_name(nom).public_key(cle.public_key())
+                .serial_number(42).not_valid_before(debut).not_valid_after(debut + datetime.timedelta(days=3650))
+                .sign(cle, hashes.SHA256()))
+        f = self.bureau / "J-ed-certificat-reseau-jed-essai.crt"
+        f.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+        e = self.ps(f"Get-EmpreintesCertificatJed '{f}'")
+        self.assertEqual(e["Sha1"], cert.fingerprint(hashes.SHA1()).hex().upper())
+        self.assertEqual(e["Sha256"], ":".join(f"{o:02X}" for o in cert.fingerprint(hashes.SHA256())))
+        lisez = self.ps(f"New-LisezMoiReseauJed -Certificat '{f}' -Adresses @('https://pc-salon.local:8443') "
+                        "-NomInstallation 'jed-essai'")
+        html = Path(lisez).read_text(encoding="utf-8-sig")
+        self.assertIn(e["Sha1"], html)
+        self.assertIn(e["Sha256"], html)
+        self.assertIn("Valable jusqu'au 28/11/2036", html)
+        self.assertIsNone(self.ps(f"Get-EmpreintesCertificatJed '{self.tmp / 'absent.crt'}'"))
+
+    def test_firewall_rule_is_created_only_if_missing(self):
+        r = self.demarrer(avant="$env:JED_ESSAI_PAREFEU = 'present';")
+        self.assertEqual(r["Niveau"], "ok")
+        self.assertIn("existe déjà", r["Message"])
+        self.assertNotIn("créée", r["Message"])
+
+    def test_refused_firewall_leaves_the_mode_open_with_a_warning(self):
+        r = self.demarrer(avant="$env:JED_ESSAI_PAREFEU = 'refus';")
+        self.assertTrue(r["Ok"], r)
+        self.assertEqual(r["Niveau"], "attention")
+        self.assertIn("Windows n'a pas donné son accord", r["Message"])
+        self.assertEqual(r["Message"].count("pare-feu"), 1, "un seul message pour le pare-feu")
+        self.assertIn("JED_RESEAU=true\n", self.env())
+
+    def test_public_network_is_explained_not_changed(self):
+        r = self.demarrer(avant="$env:JED_ESSAI_PAREFEU = 'present'; $env:JED_ESSAI_PROFILS_RESEAU = 'Wi-Fi=Public;Ethernet=Private';")
+        self.assertEqual(r["Niveau"], "attention")
+        self.assertEqual(len(r["Avis"]), 1, r["Avis"])
+        self.assertIn("« Wi-Fi » est de type « public »", r["Avis"][0])
+        self.assertIn("ne change pas ce réglage lui-même", r["Avis"][0])
+        avis = self.ps("$env:JED_ESSAI_PAREFEU = 'absent'; $env:JED_ESSAI_PROFILS_RESEAU = 'Bureau=DomainAuthenticated'; "
+                       "Get-AvisReseauJed -Cartes @('Bureau', 'Bureau', '')")
+        self.assertEqual(len(avis), 2, avis)
+        self.assertIn("service informatique", avis[0])
+        self.assertIn("règle « J-ed – réseau local (port 8443) » manque", avis[1])
+        self.assertEqual(self.ps("@(Get-AvisReseauJed -Cartes @('eth0')).Count"), 0, "sous Linux : rien à signaler")
+
+    def test_firewall_is_not_handled_on_linux(self):
+        r = self.ps("Set-PareFeuReseauJed 8443")
+        self.assertTrue(r["Ok"])
+        self.assertFalse(r["Creee"])
+        self.assertIn("sudo ufw allow 8443/tcp", r["Message"])
+        self.assertEqual(self.ps("(Get-PareFeuReseauJed 8443).Gere"), False)
+
+    def test_only_one_installation_open_at_a_time(self):
+        autre = self.make_install("jed2", "jed-deux", port=8002)
+        self.ouvrir()
+        liste = f"@((Get-InstallationJed '{self.d}'), (Get-InstallationJed '{autre}'))"
+        ouvertes = self.ps(f"@(Find-ReseauOuvertJed {liste} (Get-InstallationJed '{autre}') | ForEach-Object {{ $_.Nom }})")
+        self.assertEqual(ouvertes, "jed-essai")
+        self.assertEqual(self.ps(f"@(Find-ReseauOuvertJed {liste} (Get-InstallationJed '{self.d}')).Count"), 0,
+                         "l'installation elle-même ne compte pas")
+        self.log.unlink()
+        r = self.demarrer(d=autre, avant="$env:JED_ESSAI_PAREFEU = 'present';",
+                          fermer=f"@(Find-ReseauOuvertJed {liste} (Get-InstallationJed '{autre}'))")
+        self.assertTrue(r["Ok"], r)
+        self.assertNotIn("JED_RESEAU", self.env(), "la première est revenue au mode local")
+        self.assertIn("JED_RESEAU=true\n", (autre / ".env").read_text(encoding="utf-8"))
+        lignes = self.log.read_text().splitlines()
+        rm = [i for i, l in enumerate(lignes) if l.startswith(f"{self.d} | compose --profile reseau rm")]
+        up = [i for i, l in enumerate(lignes) if l.startswith(f"{autre} | compose up -d")]
+        self.assertTrue(rm and up and rm[0] < up[0], lignes)
+        ancien = self.ps(f"$a = Get-InstallationJed '{self.d}'; $a.Ancien = $true; "
+                         f"@(Find-ReseauOuvertJed @($a) (Get-InstallationJed '{autre}')).Count")
+        self.assertEqual(ancien, 0)
+
+    def test_changed_ip_is_detected(self):
+        self.ouvrir()
+        i = f"Get-AdresseIpChangeeJed (Get-InstallationJed '{self.d}')"
+        self.assertEqual(self.ps(f"$env:JED_ESSAI_ADRESSES_IP = '192.168.1.42=Wi-Fi'; {i}"), "192.168.1.20")
+        self.assertEqual(self.ps(f"$env:JED_ESSAI_ADRESSES_IP = '192.168.1.20=Wi-Fi;10.0.0.5=eth0'; {i}"), "")
+        self.ps(f"Close-ModeReseauJed (Get-InstallationJed '{self.d}')", actuel=self.d)
+        self.assertEqual(self.ps(f"$env:JED_ESSAI_ADRESSES_IP = '192.168.1.42=Wi-Fi'; {i}"), "", "mode local : rien à dire")
+
+    def test_failed_other_close_stops_before_anything_else(self):
+        autre = self.make_install("jed2", "jed-deux", port=8002)
+        self.ouvrir()
+        avant = (autre / ".env").read_text(encoding="utf-8")
+        r = self.demarrer(d=autre, fermer=f"@((Get-InstallationJed '{self.d}'))", up_ancienne=1)
+        self.assertFalse(r["Ok"])
+        self.assertIn("« jed-essai » n'a pas pu revenir au mode local", r["Message"])
+        self.assertEqual((autre / ".env").read_text(encoding="utf-8"), avant, "rien d'autre n'a été changé")
+
     def test_env_writer_keeps_format(self):
         f = self.tmp / "e.env"
         f.write_bytes(b"\xef\xbb\xbfA=1\r\nJED_RESEAU=true\r\nB=2\r\nA=3\r\n")

@@ -88,6 +88,9 @@ jeu d'essai** (notices fictives ; voir [Essayer J-ed](aide:essayer-j-ed)).
   que l'on peut cocher toutes les deux : **faire d'abord une sauvegarde** (conseillé) et **réinitialisation
   complète** (efface aussi les paquets de langues Argos de l'essai, et ses images si aucune autre installation ne
   s'en sert ; l'essai reste alors arrêté : **Démarrer** le reconstruit).
+- **Montrer J-ed sur le réseau local** (ou **Revenir au mode local**, quand c'est déjà fait) : les autres
+  ordinateurs de la maison ou du bureau ouvrent J-ed en HTTPS, chacun avec son propre compte. Voir
+  [Montrer J-ed depuis un autre PC](aide:montrer-j-ed-sur-le-reseau).
 
 ## Derrière un proxy
 

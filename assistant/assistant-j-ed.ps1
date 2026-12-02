@@ -354,6 +354,7 @@ function Update-ListeJed {
     }
     $lv.EndUpdate()
     if ($lv.Items.Count -eq 1) { $lv.Items[0].Selected = $true }
+    Update-BandeauReseauJed
 }
 
 function Get-ChoixJed {
@@ -1113,7 +1114,10 @@ function Show-MaintenanceJed {
     $bMotDePasse = New-BoutonJed 'Mot de passe oublié' 296 92 290 36
     $bMigration = New-BoutonJed 'Vérifier la migration' 16 138 270 36
     $bEssai = New-BoutonJed 'Réinitialiser l''essai' 296 138 290 36
-    $note = New-EtiquetteJed 'Restaurer : choisissez d''abord, dans la liste, l''installation dont vient la sauvegarde (son dossier des sauvegardes s''ouvre). Réinitialiser l''essai : seulement une installation d''essai.' 16 190 570 60
+    # 2.0.4 (lot 2b) : 7e bouton, dont le libellé suit l'installation choisie (ouverte au réseau ou non).
+    $bReseau = New-BoutonJed (Get-TexteBoutonReseauJed) 16 184 570 36
+    $bReseau.Add_Click({ Show-ReseauLocalJed; $bReseau.Text = Get-TexteBoutonReseauJed })
+    $note = New-EtiquetteJed 'Restaurer : choisissez d''abord, dans la liste, l''installation dont vient la sauvegarde (son dossier des sauvegardes s''ouvre). Réinitialiser l''essai : seulement une installation d''essai.' 16 232 570 60
     $bRestaurer.Add_Click({ Show-RestaurationJed })
     $bMotDePasse.Add_Click({ Show-MotDePasseJed })
     $bMigration.Add_Click({ Start-VerificationMigrationJed })
@@ -1130,7 +1134,7 @@ function Show-MaintenanceJed {
         }
         Open-DossierJed $i.DossierSauvegardes
     })
-    $f.Controls.AddRange(@($bSauver, $bDossier, $bRestaurer, $bMotDePasse, $bMigration, $bEssai, $note, $bFermer))
+    $f.Controls.AddRange(@($bSauver, $bDossier, $bRestaurer, $bMotDePasse, $bMigration, $bEssai, $bReseau, $note, $bFermer))
     [void]$f.ShowDialog()
 }
 
@@ -1145,6 +1149,206 @@ function Start-CompteRenduJed {
         & $surLigne "Compte rendu : $zip"
         return New-ResultatJed 'ok' 'Compte rendu prêt' ("Fichier enregistré sur le Bureau : $zip`n" +
             'Il ne contient ni mot de passe, ni clé, ni adresse électronique. Envoyez-le à la personne qui vous aide.') $null $zip
+    })
+}
+
+# --- Réseau local (2.0.4, lot 2b) -------------------------------------------------------------------------
+# Montrer J-ed aux autres ordinateurs du réseau (HTTPS, port 8443), ou revenir au mode local. Toute la logique est
+# dans le module (Start-ModeReseauJed, Close-ModeReseauJed) ; ici, seulement les fenêtres.
+
+function Get-TexteBoutonReseauJed {
+    # Libellé du 7e bouton des Opérations de maintenance, selon l'installation choisie dans la liste.
+    if ($script:ListeVue -and $script:ListeVue.SelectedItems.Count -gt 0) {
+        $i = $script:ListeVue.SelectedItems[0].Tag
+        if ($i.Valide -and (Get-EtatReseauJed $i).Ouvert) { return 'Revenir au mode local' }
+    }
+    return 'Montrer J-ed sur le réseau local'
+}
+
+function Update-BandeauReseauJed {
+    # Rappel à l'accueil (les réglages sont dans les Opérations de maintenance, réservées à l'administrateur).
+    if (-not $script:BandeauReseau) { return }
+    $ouvertes = @($script:Installations | Where-Object { $_ -and $_.Valide -and -not $_.Ancien -and (Get-EtatReseauJed $_).Ouvert })
+    if ($ouvertes.Count -eq 0) { $script:BandeauReseau.Visible = $false; return }
+    $i = $ouvertes[0]
+    $etat = Get-EtatReseauJed $i
+    $texte = "Réseau local : « $($i.Nom) » est ouverte aux autres ordinateurs ($(@($etat.Adresses)[0]))."
+    $ancienne = Get-AdresseIpChangeeJed $i
+    if ($ancienne) { $texte += " L'adresse $ancienne a changé : Opérations de maintenance, « Revenir au mode local », « Mettre à jour les adresses »." }
+    else { $texte += ' Pour revenir au mode local : Opérations de maintenance.' }
+    $script:BandeauReseau.Text = $texte
+    $script:BandeauReseau.Visible = $true
+}
+
+function Show-ReseauLocalJed {
+    $i = Get-ChoixJed
+    if (-not $i) { return }
+    $etat = Get-EtatReseauJed $i
+    if ($etat.Ouvert) {
+        $choix = Show-RetourLocalJed $i $etat
+        if ($choix -eq 'local') { Start-RetourLocalJed $i }
+        elseif ($choix -eq 'adresses') { Show-OuvertureReseauJed $i -MiseAJour }
+    } else {
+        Show-OuvertureReseauJed $i
+    }
+    Update-ListeJed
+}
+
+function Show-OuvertureReseauJed($Installation, [switch]$MiseAJour) {
+    $o = Get-AdressesOrdinateurJed
+    $ips = @($o.Ips)
+    if (-not $o.Nom -and $ips.Count -eq 0) {
+        Show-ErreurJed 'Aucune adresse de réseau local trouvée pour cet ordinateur : est-il relié à la box (Wi-Fi ou câble) ?'
+        return
+    }
+    $autres = @(Find-ReseauOuvertJed $script:Installations $Installation)
+    $titre = 'Montrer J-ed sur le réseau local'
+    if ($MiseAJour) { $titre = 'Mettre à jour les adresses' }
+    $f = New-FenetreJed "$titre : « $($Installation.Nom) »" 660 600
+    $intro = New-EtiquetteJed ("Les autres ordinateurs de votre réseau (maison, bureau) pourront ouvrir « $($Installation.Nom) » " +
+        "dans leur navigateur, en HTTPS, par le port 8443. Rien n'est ouvert vers Internet : seules les adresses du réseau " +
+        "local sont acceptées. Chaque personne se connecte avec son propre compte J-ed.") 16 14 610 88
+    $lIp = New-EtiquetteJed 'Adresse IP de cet ordinateur à donner aux autres :' 16 108 610 24
+    $liste = New-Object System.Windows.Forms.ComboBox
+    $liste.DropDownStyle = 'DropDownList'
+    $liste.Font = $script:Police
+    $liste.Location = New-Object System.Drawing.Point(16, 136)
+    $liste.Size = New-Object System.Drawing.Size(610, 28)
+    foreach ($ip in $ips) { [void]$liste.Items.Add("$($ip.Adresse)   (carte « $($ip.Carte) »)") }
+    if ($ips.Count -eq 0) { [void]$liste.Items.Add('(aucune : J-ed sera joint par le nom de l''ordinateur)') }
+    $liste.SelectedIndex = 0
+    $liste.Enabled = ($ips.Count -gt 1)
+    $texteNom = 'Nom de l''ordinateur : inutilisable dans une adresse, seule l''adresse IP servira.'
+    if ($o.Nom) { $texteNom = "Par le nom de l'ordinateur : https://$($o.Nom).local:8443 et https://$($o.Nom):8443 (toujours valables, même si l'adresse IP change)." }
+    $lNom = New-EtiquetteJed $texteNom 16 172 610 46
+    $avis = New-EtiquetteJed '' 16 226 610 260
+    $avis.Padding = New-Object System.Windows.Forms.Padding(6)
+    $avis.ForeColor = $script:Couleurs['attention']
+    $avis.BackColor = $script:Fonds['attention']
+    $majAvis = {
+        $textes = @()
+        if ($autres.Count -gt 0) {
+            $textes += "« $($autres[0].Nom) » est déjà montrée sur le réseau. Un seul port réseau : une seule installation à la fois. " +
+                "« $($autres[0].Nom) » reviendra d'abord au mode local."
+        }
+        $pf = Get-PareFeuReseauJed 8443
+        if ($pf.Gere -and -not $pf.Presente) {
+            $textes += "Le pare-feu de Windows sera réglé : règle « $($pf.Nom) », réseaux privés seulement. Windows demandera votre accord."
+        }
+        $cartes = @()
+        if ($ips.Count -gt 0) { $cartes = @("$($ips[$liste.SelectedIndex].Carte)") }
+        $textes += @(Get-AvisReseauJed -Cartes $cartes -PareFeu ([pscustomobject]@{ Gere = $false; Presente = $false; Nom = '' }))
+        $avis.Text = ($textes -join "`n`n")
+        $avis.Visible = ($textes.Count -gt 0)
+    }
+    $liste.Add_SelectedIndexChanged({ & $majAvis })
+    & $majAvis
+    $texteOk = 'Montrer sur le réseau'
+    if ($MiseAJour) { $texteOk = 'Mettre à jour' }
+    $bOk = New-BoutonJed $texteOk 256 500 210 38
+    $bOk.DialogResult = 'OK'
+    $bNon = New-BoutonJed 'Annuler' 476 500 150 38
+    $bNon.DialogResult = 'Cancel'
+    $f.AcceptButton = $bOk
+    $f.CancelButton = $bNon
+    $f.Controls.AddRange(@($intro, $lIp, $liste, $lNom, $avis, $bOk, $bNon))
+    if ($f.ShowDialog() -ne 'OK') { return }
+    $ip = $null
+    if ($ips.Count -gt 0) { $ip = $ips[$liste.SelectedIndex] }
+    $nom = $o.Nom
+    # Pas « $etat » : Start-OperationJed a sa propre variable de ce nom, que le bloc ci-dessous verrait à la place.
+    $suiviReseau = @{ Resultat = $null }
+    [void](Start-OperationJed "$titre : « $($Installation.Nom) »" {
+        param($surLigne, $surAttente, $surEtape)
+        $x = Start-ModeReseauJed -Installation $Installation -Nom $nom -Ip $ip -Fermer $autres -SurAttente $surAttente -SurLigne $surLigne -SurEtape $surEtape
+        $suiviReseau.Resultat = $x
+        & $surLigne ''
+        foreach ($l in ($x.Message -split "`n")) { & $surLigne $l }
+        if (-not $x.Ok) { return New-ResultatJed 'erreur' 'J-ed n''est pas ouvert au réseau local' $x.Message $null $null }
+        $texte = 'Les adresses à taper sur l''autre ordinateur et le certificat sont dans la fenêtre suivante.'
+        if ($x.Niveau -eq 'attention') { $texte += ' Un point reste à régler : voir la fenêtre suivante.' }
+        return New-ResultatJed $x.Niveau 'J-ed est ouvert au réseau local' $texte $null $x.LisezMoi
+    })
+    if ($suiviReseau.Resultat -and $suiviReseau.Resultat.Ok) { Show-ResultatReseauJed $Installation $suiviReseau.Resultat }
+}
+
+function Show-ResultatReseauJed($Installation, $Resultat) {
+    $f = New-FenetreJed "Réseau local : « $($Installation.Nom) »" 700 600
+    $titre = New-EtiquetteJed "« $($Installation.Nom) » est ouverte aux autres ordinateurs du réseau." 16 14 650 26
+    $titre.Font = $script:PoliceGras
+    $l1 = New-EtiquetteJed 'Sur l''autre ordinateur, ouvrez l''une de ces adresses (si la première ne répond pas, essayez la suivante) :' 16 46 650 44
+    $adresses = New-Object System.Windows.Forms.TextBox
+    $adresses.Multiline = $true
+    $adresses.ReadOnly = $true
+    $adresses.Font = New-Object System.Drawing.Font('Consolas', 11)
+    $adresses.Location = New-Object System.Drawing.Point(16, 94)
+    $adresses.Size = New-Object System.Drawing.Size(650, 84)
+    $adresses.Text = (@($Resultat.Adresses) -join "`r`n")
+    $texteCert = ("Avant la première fois, importez le certificat sur chaque autre ordinateur : il est sur le Bureau, avec son " +
+        "mode d'emploi (LISEZ-MOI). Copiez-les sur une clé USB, par exemple. Chaque personne se connecte avec son propre compte J-ed.")
+    if (-not $Resultat.Certificat) { $texteCert = "Le certificat n'a pas pu être copié sur le Bureau : relancez « Montrer J-ed sur le réseau local »." }
+    $l2 = New-EtiquetteJed $texteCert 16 188 650 68
+    $avis = New-EtiquetteJed (@($Resultat.Avis) -join "`n`n") 16 262 650 230
+    $avis.Padding = New-Object System.Windows.Forms.Padding(6)
+    $avis.ForeColor = $script:Couleurs['attention']
+    $avis.BackColor = $script:Fonds['attention']
+    $avis.Visible = (@($Resultat.Avis).Count -gt 0)
+    $bCopier = New-BoutonJed 'Copier l''adresse' 16 506 150 38
+    $bBureau = New-BoutonJed 'Ouvrir le Bureau' 176 506 150 38
+    $bLisez = New-BoutonJed 'Mode d''emploi' 336 506 150 38
+    $bFermer = New-BoutonJed 'Fermer' 516 506 150 38
+    $bCopier.Add_Click({
+        $a = @($Resultat.Adresses)
+        if ($a.Count -eq 0) { return }
+        [System.Windows.Forms.Clipboard]::SetText("$($a[0])")
+        Show-InfoJed "Adresse copiée : $($a[0])"
+    })
+    $bBureau.Add_Click({ if ($Resultat.Certificat) { Open-DossierJed $Resultat.Certificat } else { Open-DossierJed (Get-DossierBureauJed) } })
+    $bLisez.Enabled = [bool]$Resultat.LisezMoi
+    $bLisez.Add_Click({ try { Start-Process -FilePath $Resultat.LisezMoi } catch { Open-DossierJed $Resultat.LisezMoi } })
+    $bFermer.Add_Click({ $f.Close() })
+    $f.Controls.AddRange(@($titre, $l1, $adresses, $l2, $avis, $bCopier, $bBureau, $bLisez, $bFermer))
+    [void]$f.ShowDialog()
+}
+
+function Show-RetourLocalJed($Installation, $Etat) {
+    <# Renvoie 'local' (revenir au mode local), 'adresses' (mettre à jour les adresses) ou '' (annuler). #>
+    $f = New-FenetreJed "Revenir au mode local : « $($Installation.Nom) »" 660 460
+    $texte = "« $($Installation.Nom) » est ouverte au réseau local :`n   " + (@($Etat.Adresses) -join "`n   ")
+    $l1 = New-EtiquetteJed $texte 16 14 610 110
+    $l2 = New-EtiquetteJed ("Revenir au mode local : les autres ordinateurs ne pourront plus ouvrir J-ed ; sur cet ordinateur, rien " +
+        "ne change. Rien n'est effacé : le certificat reste valable si vous montrez J-ed de nouveau plus tard. La règle du " +
+        "pare-feu de Windows est gardée (plus rien n'écoute sur ce port).") 16 128 610 92
+    $l3 = New-EtiquetteJed ("Mettre à jour les adresses : après un changement d'adresse IP de cet ordinateur (box redémarrée, autre " +
+        "réseau). J-ed reste ouvert au réseau.") 16 226 610 50
+    $ancienne = Get-AdresseIpChangeeJed $Installation
+    $l4 = New-EtiquetteJed "L'adresse $ancienne n'est plus celle de cet ordinateur : mettez à jour les adresses." 16 282 610 46
+    $l4.Padding = New-Object System.Windows.Forms.Padding(6)
+    $l4.ForeColor = $script:Couleurs['attention']
+    $l4.BackColor = $script:Fonds['attention']
+    $l4.Visible = [bool]$ancienne
+    $bLocal = New-BoutonJed 'Revenir au mode local' 16 360 210 38
+    $bLocal.DialogResult = 'Yes'
+    $bAdresses = New-BoutonJed 'Mettre à jour les adresses' 236 360 230 38
+    $bAdresses.DialogResult = 'Retry'
+    $bNon = New-BoutonJed 'Annuler' 476 360 150 38
+    $bNon.DialogResult = 'Cancel'
+    $f.CancelButton = $bNon
+    $f.Controls.AddRange(@($l1, $l2, $l3, $l4, $bLocal, $bAdresses, $bNon))
+    switch ("$($f.ShowDialog())") {
+        'Yes' { return 'local' }
+        'Retry' { return 'adresses' }
+    }
+    return ''
+}
+
+function Start-RetourLocalJed($Installation) {
+    [void](Start-OperationJed "Revenir au mode local : « $($Installation.Nom) »" {
+        param($surLigne, $surAttente, $surEtape)
+        & $surEtape 'Retour au mode local (une minute environ)…'
+        $c = Close-ModeReseauJed $Installation -SurAttente $surAttente -SurLigne $surLigne
+        if ($c.Ok) { return New-ResultatJed 'ok' 'Mode local' $c.Message $null $null }
+        return Add-ExplicationJed (New-ResultatJed 'erreur' 'Retour au mode local incomplet' $c.Message $null $null) @($c.Message)
     })
 }
 
@@ -1191,7 +1395,13 @@ function Show-AssistantJed {
     $bRaccourcis = New-BoutonJed 'Créer les raccourcis' 604 266 170
     $bAjouter = New-BoutonJed 'Ajouter une installation…' 12 306 220
     $bActualiser = New-BoutonJed 'Actualiser' 240 306 140
-    $groupe.Controls.AddRange(@($lv, $bDemarrer, $bArreter, $bOuvrir, $bVerifier, $bRaccourcis, $bAjouter, $bActualiser))
+    # 2.0.4 (lot 2b) : rappel quand une installation est montrée sur le réseau local.
+    $script:BandeauReseau = New-EtiquetteJed '' 388 300 538 46
+    $script:BandeauReseau.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
+    $script:BandeauReseau.ForeColor = $script:Couleurs['attention']
+    $script:BandeauReseau.BackColor = $script:Fonds['attention']
+    $script:BandeauReseau.Visible = $false
+    $groupe.Controls.AddRange(@($lv, $bDemarrer, $bArreter, $bOuvrir, $bVerifier, $bRaccourcis, $bAjouter, $bActualiser, $script:BandeauReseau))
 
     $script:EtiquettePrerequis = New-EtiquetteJed 'Prérequis : vérification…' 20 514 640 26
     $script:EtiquettePrerequis.Font = $script:PoliceGras
