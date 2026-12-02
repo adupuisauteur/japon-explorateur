@@ -1055,3 +1055,137 @@ class ClesRestaurationTests(AssistantTestCase):
             self.assertIn("-SurReprise $surReprise", texte, nom)
             self.assertIn("Reprendre", texte, nom)
             self.assertNotIn("il faudra les saisir à nouveau", texte, nom)
+
+
+class ReseauTests(AssistantTestCase):
+    """2.0.4 (lot 2) : mode « réseau local » (ouvrir, revenir, état), avec le faux docker. Adresses fictives."""
+
+    PORT = 18443
+
+    def setUp(self):
+        super().setUp()
+        self.d = self.make_install("jed", "jed-essai", port=8001)
+        with open(self.d / ".env", "a", encoding="utf-8", newline="") as f:
+            f.write("COMPOSE_PROFILES=argos\nHTTP_PROXY=http://proxy.exemple.fr:3128\n")
+        self.bureau = self.tmp / "Bureau"
+        self.bureau.mkdir()
+
+    def env(self):
+        return (self.d / ".env").read_text(encoding="utf-8")
+
+    def ouvrir(self, ips="192.168.1.20", **fake):
+        return self.ps(f"$x = Open-ModeReseauJed (Get-InstallationJed '{self.d}') 'pc-salon' @('{ips}') {self.PORT} "
+                       f"'{self.bureau}'; $x", actuel=self.d, **fake)
+
+    def appels(self):
+        return [c.split(" | ", 1)[1] for c in self.log.read_text().splitlines()]
+
+    def test_open_writes_the_env_starts_caddy_and_copies_the_certificate(self):
+        r = self.ouvrir()
+        self.assertTrue(r["Ok"], r)
+        env = self.env()
+        self.assertIn("JED_RESEAU=true\n", env)
+        self.assertIn(f"JED_RESEAU_PORT={self.PORT}\n", env)
+        self.assertIn(f"JED_RESEAU_ADRESSES=https://pc-salon.local:{self.PORT}, https://pc-salon:{self.PORT}, "
+                      f"https://192.168.1.20:{self.PORT}, https://localhost:{self.PORT}\n", env)
+        self.assertRegex(env, r"(?m)^JED_RESEAU_JETON=[A-Za-z0-9]{32}$")
+        self.assertRegex(env, r"(?m)^SETUP_TOKEN=[A-Za-z0-9]{24}$")
+        self.assertIn("COMPOSE_PROFILES=argos,reseau\n", env)
+        self.assertIn("HTTP_PROXY=http://proxy.exemple.fr:3128\n", env, "le reste du .env est gardé")
+        self.assertEqual(r["Adresses"], [f"https://pc-salon.local:{self.PORT}", f"https://pc-salon:{self.PORT}",
+                                         f"https://192.168.1.20:{self.PORT}"])
+        cert = Path(r["Certificat"])
+        self.assertEqual(cert.parent, self.bureau)
+        self.assertEqual(cert.name, "J-ed-certificat-reseau-jed-essai.crt")
+        self.assertIn("BEGIN CERTIFICATE", cert.read_text())
+        self.assertNotIn("JED_RESEAU_JETON=", Path(r["CopieEnv"]).read_text(encoding="utf-8"))
+        calls = self.appels()
+        self.assertIn("compose up -d", calls)
+        self.assertTrue(any("--connect-to localhost:18443:caddy:18443" in c for c in calls))
+        jeton = re.search(r"(?m)^JED_RESEAU_JETON=(.+)$", env).group(1)
+        self.assertNotIn(jeton, self.log.read_text(), "le jeton ne passe jamais en argument")
+        self.assertNotIn(jeton, r["Message"])
+        if os.name == "posix":
+            self.assertEqual((self.d / ".env").stat().st_mode & 0o777, 0o600)
+        etat = self.ps(f"Get-EtatReseauJed (Get-InstallationJed '{self.d}')")
+        self.assertEqual((etat["Ouvert"], etat["Port"], etat["Incoherent"]), (True, self.PORT, False))
+        self.assertEqual(len(etat["Adresses"]), 3)
+
+    def test_reopening_keeps_the_token_and_updates_the_addresses(self):
+        self.ouvrir()
+        jeton = re.search(r"(?m)^JED_RESEAU_JETON=(.+)$", self.env()).group(1)
+        r = self.ouvrir(ips="192.168.1.42")
+        self.assertTrue(r["Ok"], r)
+        env = self.env()
+        self.assertIn(f"https://192.168.1.42:{self.PORT}", env)
+        self.assertNotIn("192.168.1.20", env)
+        self.assertEqual(env.count("JED_RESEAU_ADRESSES="), 1)
+        self.assertIn(f"JED_RESEAU_JETON={jeton}\n", env)
+        self.assertEqual(env.count("COMPOSE_PROFILES="), 1)
+        self.assertIn("COMPOSE_PROFILES=argos,reseau\n", env)
+
+    def test_failed_start_comes_back_to_local_mode(self):
+        r = self.ouvrir(relais="ko")
+        self.assertFalse(r["Ok"])
+        self.assertIn("revenu au mode local", r["Message"])
+        env = self.env()
+        self.assertNotIn("JED_RESEAU", env)
+        self.assertIn("COMPOSE_PROFILES=argos\n", env)
+
+    def test_close_removes_only_the_network_lines(self):
+        self.ouvrir()
+        with open(self.d / ".env", "a", encoding="utf-8") as f:
+            f.write("HTTPS_PROXY=http://proxy.exemple.fr:3128\n")  # changé pendant que le mode était ouvert
+        self.log.unlink()
+        r = self.ps(f"Close-ModeReseauJed (Get-InstallationJed '{self.d}')", actuel=self.d)
+        self.assertTrue(r["Ok"], r)
+        env = self.env()
+        self.assertNotIn("JED_RESEAU", env)
+        self.assertIn("COMPOSE_PROFILES=argos\n", env)
+        self.assertIn("HTTPS_PROXY=http://proxy.exemple.fr:3128\n", env, "un réglage changé entre-temps est gardé")
+        self.assertRegex(env, r"(?m)^SETUP_TOKEN=", "le jeton de première configuration reste")
+        self.assertEqual(self.appels(), ["compose --profile reseau rm -s -f caddy", "compose up -d"])
+        self.assertFalse(any("volume" in c for c in self.appels()), "le volume du certificat est gardé")
+        etat = self.ps(f"Get-EtatReseauJed (Get-InstallationJed '{self.d}')")
+        self.assertEqual((etat["Ouvert"], etat["Incoherent"]), (False, False))
+
+    def test_profile_without_the_setting_is_reported_as_inconsistent(self):
+        with open(self.d / ".env", "a", encoding="utf-8") as f:
+            f.write("COMPOSE_PROFILES=argos,reseau\n")
+        etat = self.ps(f"Get-EtatReseauJed (Get-InstallationJed '{self.d}')")
+        self.assertEqual((etat["Ouvert"], etat["Incoherent"]), (False, True))
+
+    def test_computer_addresses_keep_private_networks_only(self):
+        r = self.ps("$env:JED_ESSAI_NOM_ORDINATEUR = 'PC-Salon'; "
+                    "$env:JED_ESSAI_ADRESSES_IP = '192.168.1.20=Wi-Fi;10.0.0.5=Ethernet;172.20.1.2=eth1;"
+                    "172.32.0.1=eth2;8.8.8.8=eth3;169.254.3.4=eth4'; Get-AdressesOrdinateurJed")
+        self.assertEqual(r["Nom"], "pc-salon")
+        self.assertEqual([i["Adresse"] for i in r["Ips"]], ["192.168.1.20", "10.0.0.5", "172.20.1.2"])
+        r = self.ps("$env:JED_ESSAI_NOM_ORDINATEUR = 'PC_salon'; $env:JED_ESSAI_ADRESSES_IP = '192.168.1.20=x'; "
+                    "Get-AdressesOrdinateurJed")
+        self.assertEqual(r["Nom"], "", "nom inutilisable dans une adresse : adresse IP seulement")
+
+    def test_busy_port_is_refused_before_touching_anything(self):
+        import socket
+
+        s = socket.socket()
+        s.bind(("0.0.0.0", 0))
+        s.listen(1)
+        port = s.getsockname()[1]
+        try:
+            avant = self.env()
+            r = self.ps(f"Open-ModeReseauJed (Get-InstallationJed '{self.d}') 'pc' @('192.168.1.20') {port} '{self.bureau}'",
+                        actuel=self.d)
+        finally:
+            s.close()
+        self.assertFalse(r["Ok"])
+        self.assertIn("déjà utilisé", r["Message"])
+        self.assertEqual(self.env(), avant)
+
+    def test_env_writer_keeps_format(self):
+        f = self.tmp / "e.env"
+        f.write_bytes(b"\xef\xbb\xbfA=1\r\nJED_RESEAU=true\r\nB=2\r\nA=3\r\n")
+        self.ps(f"Set-LignesEnvJed '{f}' ([ordered]@{{ A = 'x'; C = 'neuf' }}) -Retirer @('JED_RESEAU') -Commentaire 'essai'")
+        brut = f.read_bytes()
+        self.assertTrue(brut.startswith(b"\xef\xbb\xbf"))
+        self.assertEqual(brut[3:].decode(), "A=x\r\nB=2\r\n\r\n# essai\r\nC=neuf\r\n")

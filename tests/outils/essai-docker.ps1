@@ -186,6 +186,12 @@ function Get-EtatCles([string]$Ici) {
     return $etat
 }
 
+function Test-ReseauHttps([string]$Ip, [int]$PortReseau, [string]$Cert, [string]$Quand) {
+    # 2.0.4 (lot 2) : J-ed répond en HTTPS sur l'adresse IP de la machine, avec le certificat copié (comme l'autre PC).
+    $code = "$(& curl --noproxy '*' -sS -m 20 --cacert $Cert -o /dev/null -w '%{http_code}' "https://${Ip}:$PortReseau/sante/" 2>&1)"
+    Verifier ($code -eq '200') "$Quand : https://${Ip}:$PortReseau répond, certificat de J-ed reconnu (HTTP $code)"
+}
+
 function Test-SanteArgos([string]$Ici, [string]$Quand) {
     # Docker juge-t-il le conteneur Argos en bonne santé ? (son contrôle interroge 127.0.0.1 dans le conteneur)
     $id = ((Docker-Dans $Ici @('compose', 'ps', '-q', 'argos')).Texte -split "`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
@@ -404,6 +410,38 @@ $Tar = Get-ChildItem -LiteralPath $SauvA -Filter 'sauvegarde-*.tar' -File -Error
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
 Verifier ($null -ne $Tar) 'sauvegarde copiée dans le dossier des sauvegardes'
 
+# --- E4b Mode « réseau local » (2.0.4, lot 2) ---------------------------------------------------------------
+# Ouvert avant les mises à jour : E5 à E7 vérifient aussi qu'il survit au retour automatique et à la mise à jour.
+Etape 'E4b Mode « réseau local » : ouverture (module de l''assistant)'
+$ReseauOuvert = $false
+$adr = Get-AdressesOrdinateurJed
+$IpReseau = "$(@($adr.Ips | ForEach-Object { $_.Adresse }) | Select-Object -First 1)"
+Verifier ([bool]$IpReseau) "adresse IP privée de la machine trouvée : $IpReseau ; nom : $($adr.Nom)"
+if ($IpReseau) {
+    $BureauEssai = [System.IO.Path]::Combine($Dossier, 'bureau-essai')
+    New-Item -ItemType Directory -Force -Path $BureauEssai | Out-Null
+    $o = Open-ModeReseauJed (Get-InstallationJed $A) $adr.Nom @($IpReseau) 8443 $BureauEssai -SurLigne { param($l) Write-Host "  $l" }
+    Verifier ([bool]$o.Ok) "mode réseau ouvert : $($o.Message)"
+    $CertReseau = "$($o.Certificat)"
+    Verifier ($CertReseau -and (Test-Path -LiteralPath $CertReseau)) "certificat copié : $CertReseau"
+    if ($o.Ok -and $CertReseau) {
+        $ReseauOuvert = $true
+        Test-ReseauHttps $IpReseau 8443 $CertReseau 'à l''ouverture'
+        $entetes = (& curl --noproxy '*' -sS -m 20 --cacert $CertReseau -D - -o /dev/null "https://${IpReseau}:8443/comptes/connexion/" 2>&1) -join "`n"
+        Verifier ($entetes -match '(?im)^set-cookie:\s*csrftoken=[^\r\n]*;\s*Secure') 'depuis le réseau : cookie protégé (Secure)'
+        Verifier ($entetes -notmatch '(?im)^strict-transport-security') 'depuis le réseau : pas de HSTS'
+        $local = (& curl --noproxy '*' -sS -m 20 -D - -o /dev/null "http://127.0.0.1:$Port/comptes/connexion/" 2>&1) -join "`n"
+        Verifier (($local -match '(?m)^HTTP/\S+ 200') -and ($local -notmatch '(?im)^location:') -and
+            ($local -notmatch '(?im)^set-cookie:\s*csrftoken=[^\r\n]*;\s*Secure')) 'sur l''ordinateur : http://127.0.0.1 reste utilisable (pas de redirection, cookie ordinaire)'
+        & curl --noproxy '*' -sS -m 20 --cacert $CertReseau --resolve "inconnu.exemple:8443:$IpReseau" -o /dev/null 'https://inconnu.exemple:8443/' 2>&1 | Out-Null
+        Verifier ($LASTEXITCODE -ne 0) 'adresse inconnue refusée par le relais'
+        $global:LASTEXITCODE = 0
+        $faux = "$(& curl --noproxy '*' -sS -m 20 -o /dev/null -w '%{http_code}' -H 'X-Forwarded-Proto: https' -H 'X-Jed-Reseau: absent' "http://127.0.0.1:$Port/sante/" 2>&1)"
+        Verifier ($faux -eq '200') "en-têtes forgés sur l'ordinateur : sans effet (HTTP $faux)"
+        Test-Protections $A 'avec le mode réseau'
+    }
+}
+
 # --- E5 à E7 Mises à jour -----------------------------------------------------------------------------------
 $MettreAJour = [System.IO.Path]::Combine($Racine, 'mettre-a-jour.ps1')
 Etape 'E5 Mise à jour « construction impossible »'
@@ -415,6 +453,10 @@ Etape 'E6 Mise à jour « démarrage impossible » (retour automatique)'
 $code = Lancer $MettreAJour @('-Archive', $Demarrage, '-Actuel', $A, '-DossierSauvegardes', $SauvA, '-Oui', '-DelaiControle', '120')
 Verifier ($code -eq 4) "retour automatique à l'ancienne version (code $code, attendu 4)"
 Verifier (Test-Sante $A) 'l''ancienne version répond après le retour'
+if ($ReseauOuvert) {
+    Verifier (Wait-RelaisReseauJed $A 8443 -Secondes 90) 'mode réseau : le relais répond après le retour automatique'
+    Test-ReseauHttps $IpReseau 8443 $CertReseau 'après le retour automatique'
+}
 Verifier ((Get-NombreNotices $A) -eq $Notices) "mêmes notices après le retour ($Notices)"
 
 Etape 'E7 Mise à jour réussie'
@@ -430,6 +472,22 @@ if ($AvecArgos) { Test-SanteArgos $B 'après la mise à jour' }
 # 2.0.4 (lot 1) : la mise à jour reprend le .env, donc la clé de chiffrement : rien à ressaisir.
 $k = Get-EtatCles $B
 Verifier ($k.total -eq 2 -and $k.illisibles -eq 0 -and $k.a_ressaisir -eq 0) 'après la mise à jour, les clés d''API restent lisibles (rien à ressaisir)'
+# 2.0.4 (lot 2) : le mode réseau reste ouvert après la mise à jour, avec le même certificat ; puis retour au mode local.
+if ($ReseauOuvert) {
+    Verifier ((Get-EtatReseauJed (Get-InstallationJed $B)).Ouvert) 'mode réseau toujours ouvert après la mise à jour'
+    Verifier (Wait-RelaisReseauJed $B 8443 -Secondes 90) 'le relais répond après la mise à jour'
+    Test-ReseauHttps $IpReseau 8443 $CertReseau 'après la mise à jour (même certificat)'
+
+    Etape 'E7c Mode « réseau local » : retour au mode local'
+    $c = Close-ModeReseauJed (Get-InstallationJed $B) -SurLigne { param($l) Write-Host "  $l" }
+    Verifier ([bool]$c.Ok) "retour au mode local : $($c.Message)"
+    $etatB = Get-EtatReseauJed (Get-InstallationJed $B)
+    Verifier ((-not $etatB.Ouvert) -and (-not $etatB.Incoherent)) '.env remis en mode local'
+    & curl --noproxy '*' -sS -m 10 --cacert $CertReseau -o /dev/null "https://${IpReseau}:8443/sante/" 2>&1 | Out-Null
+    Verifier ($LASTEXITCODE -ne 0) 'plus rien ne répond sur le port 8443'
+    $global:LASTEXITCODE = 0
+    Verifier (Test-Sante $B) 'J-ed répond toujours sur l''ordinateur'
+}
 
 # --- E8 Restauration dans une nouvelle installation ------------------------------------------------------------
 Etape 'E8 Restauration de la sauvegarde dans une nouvelle installation'

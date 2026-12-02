@@ -1582,6 +1582,238 @@ function Set-MotDePasseJed {
     return [pscustomobject]@{ Ok = ($r.Code -eq 0); Message = $texte }
 }
 
+# --- Mode « réseau local » (2.0.4, lot 2) ------------------------------------------------------------------
+# Montrer J-ed depuis un autre ordinateur du réseau local, en HTTPS, par le relais Caddy (profil « reseau » de
+# docker-compose.yml). Ouvert et refermé depuis les Opérations de maintenance de la fenêtre et du menu. Le .env reçoit
+# JED_RESEAU, JED_RESEAU_ADRESSES, JED_RESEAU_JETON, JED_RESEAU_PORT et le profil ; au retour au mode local, seules
+# ces lignes sont retirées (un autre réglage changé entre-temps n'est jamais perdu).
+
+$script:ClesReseauJed = @('JED_RESEAU', 'JED_RESEAU_ADRESSES', 'JED_RESEAU_JETON', 'JED_RESEAU_PORT')
+
+function New-JetonJed([int]$Longueur = 32) {
+    <# Jeton aléatoire (lettres et chiffres), tiré par le générateur cryptographique. #>
+    $alphabet = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+    $octets = New-Object byte[] ($Longueur)
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($octets) } finally { $rng.Dispose() }
+    return -join ($octets | ForEach-Object { $alphabet[$_ % $alphabet.Length] })
+}
+
+function Set-LignesEnvJed {
+    <# 2.0.4 : remplace (ou ajoute à la fin) des lignes « CLÉ=valeur » du .env et retire d'autres clés ; tout le reste
+       est gardé tel quel, encodage et fins de ligne compris. Une copie « .env.<Suffixe>-AAAAMMJJ-HHMMSS » est faite
+       avant (600 sous Linux, comme le .env). Renvoie le chemin de la copie. #>
+    param([string]$Fichier, [System.Collections.IDictionary]$Valeurs = @{}, [string[]]$Retirer = @(),
+          [string]$Suffixe = 'avant', [string]$Commentaire = '')
+    $octets = [System.IO.File]::ReadAllBytes($Fichier)
+    $bom = ($octets.Length -ge 3 -and $octets[0] -eq 0xEF -and $octets[1] -eq 0xBB -and $octets[2] -eq 0xBF)
+    $texte = [System.Text.Encoding]::UTF8.GetString($octets)
+    if ($bom) { $texte = $texte.Substring(1) }
+    $fin = "`n"
+    if ($texte -match "`r`n") { $fin = "`r`n" }
+    $faites = @{}
+    $lignes = New-Object System.Collections.Generic.List[string]
+    foreach ($l in ($texte -split "`r?`n")) {
+        if ($l -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=') {
+            $cle = $Matches[1]
+            if ($Retirer -contains $cle) { continue }
+            if ($Valeurs.Contains($cle)) {
+                if (-not $faites.ContainsKey($cle)) { $lignes.Add("$cle=$($Valeurs[$cle])"); $faites[$cle] = $true }
+                continue
+            }
+        }
+        $lignes.Add($l)
+    }
+    while ($lignes.Count -gt 0 -and $lignes[$lignes.Count - 1] -eq '') { $lignes.RemoveAt($lignes.Count - 1) }
+    $ajout = @($Valeurs.Keys | Where-Object { -not $faites.ContainsKey($_) })
+    if ($ajout.Count -gt 0) {
+        $lignes.Add('')
+        if ($Commentaire) { $lignes.Add("# $Commentaire") }
+        foreach ($cle in $ajout) { $lignes.Add("$cle=$($Valeurs[$cle])") }
+    }
+    $copie = "$Fichier.$Suffixe-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+    Copy-Item -LiteralPath $Fichier -Destination $copie
+    [System.IO.File]::WriteAllText($Fichier, (($lignes -join $fin) + $fin), (New-Object System.Text.UTF8Encoding($bom)))
+    Protect-FichierSecretJed $copie
+    Protect-FichierSecretJed $Fichier
+    return $copie
+}
+
+function Get-ProfilsJed([string]$Valeur, [string]$Ajouter = '', [string]$Retirer = '') {
+    <# Valeur de COMPOSE_PROFILES avec un profil en plus ou en moins (ordre gardé, sans doublon). #>
+    $liste = New-Object System.Collections.Generic.List[string]
+    foreach ($p in ("$Valeur" -split ',')) {
+        $p = $p.Trim()
+        if ($p -and $p -ne $Retirer -and -not $liste.Contains($p)) { $liste.Add($p) }
+    }
+    if ($Ajouter -and -not $liste.Contains($Ajouter)) { $liste.Add($Ajouter) }
+    return ($liste -join ',')
+}
+
+function Get-EtatReseauJed($Installation) {
+    <# Mode réseau d'une installation, d'après son .env : Ouvert, Adresses (https://…, sans localhost), Port,
+       Incoherent (une moitié des réglages seulement : par exemple le profil sans JED_RESEAU). #>
+    $etat = [pscustomobject]@{ Ouvert = $false; Adresses = @(); Port = 8443; Incoherent = $false }
+    $f = Join-CheminJed $Installation.Dossier '.env'
+    if (-not $Installation.Dossier -or -not (Test-Path -LiteralPath $f)) { return $etat }
+    $e = Read-EnvJed $f
+    $actif = ("$($e['JED_RESEAU'])".Trim().ToLower() -eq 'true')
+    $profil = @("$($e['COMPOSE_PROFILES'])" -split ',' | ForEach-Object { $_.Trim() }) -contains 'reseau'
+    if ("$($e['JED_RESEAU_PORT'])" -match '^\d+$') { $etat.Port = [int]$e['JED_RESEAU_PORT'] }
+    $etat.Adresses = @("$($e['JED_RESEAU_ADRESSES'])" -split '[,\s]+' | Where-Object { $_ -and $_ -notmatch '^https://localhost[:/]' })
+    $etat.Ouvert = ($actif -and $profil)
+    $etat.Incoherent = ($actif -ne $profil)
+    return $etat
+}
+
+function Test-IpPriveeJed([string]$Ip) {
+    <# Vrai pour une adresse IPv4 d'un réseau privé (10/8, 172.16/12, 192.168/16) : celles que Caddy accepte. #>
+    if ($Ip -notmatch '^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$') { return $false }
+    $a = [int]$Matches[1]; $b = [int]$Matches[2]
+    return ($a -eq 10 -or ($a -eq 172 -and $b -ge 16 -and $b -le 31) -or ($a -eq 192 -and $b -eq 168))
+}
+
+function Get-AdressesOrdinateurJed {
+    <# Nom de l'ordinateur et adresses IPv4 de ses cartes réseau réelles (réseaux privés seulement ; cartes virtuelles
+       de WSL, Hyper-V, Docker, VirtualBox, VMware et VPN écartées). Renvoie Nom ('' si le nom ne convient pas à une
+       adresse) et Ips (objets Adresse, Carte).
+       JED_ESSAI_NOM_ORDINATEUR et JED_ESSAI_ADRESSES_IP (« 192.168.1.20=eth0;10.0.0.5=wlan0 ») : réservés aux tests. #>
+    $nom = "$env:JED_ESSAI_NOM_ORDINATEUR"
+    if (-not $nom) { $nom = [System.Net.Dns]::GetHostName() }
+    $nom = "$nom".Trim().ToLower()
+    if ($nom -notmatch '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$') { $nom = '' }
+    $ips = New-Object System.Collections.Generic.List[object]
+    $virtuelles = 'vEthernet|Hyper-V|WSL|Docker|VirtualBox|VMware|Loopback|TAP-|VPN|Tailscale|WireGuard|ZeroTier|Bluetooth'
+    if ($env:JED_ESSAI_ADRESSES_IP) {
+        foreach ($morceau in ("$env:JED_ESSAI_ADRESSES_IP" -split ';')) {
+            if ($morceau -match '^\s*([\d.]+)\s*=\s*(.+?)\s*$') { $ips.Add([pscustomobject]@{ Adresse = $Matches[1]; Carte = $Matches[2] }) }
+        }
+    } elseif ($script:SousLinux) {
+        $ErrorActionPreference = 'Continue'
+        $sortie = @(& ip -4 -o addr show scope global 2>$null)
+        $global:LASTEXITCODE = 0
+        foreach ($l in $sortie) {
+            if ("$l" -match '^\d+:\s+(\S+)\s+inet\s+([\d.]+)/\d+') {
+                $carte = $Matches[1]; $ip = $Matches[2]
+                if ($carte -match '^(docker|br-|veth|virbr|lxc|lxd|cni|flannel|tailscale|wg|tun|tap|zt)') { continue }
+                $ips.Add([pscustomobject]@{ Adresse = $ip; Carte = $carte })
+            }
+        }
+    } else {
+        $cartes = @{}
+        foreach ($c in @(Get-NetAdapter -ErrorAction SilentlyContinue)) { $cartes[[int]$c.ifIndex] = $c }
+        foreach ($a in @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue)) {
+            $c = $cartes[[int]$a.InterfaceIndex]
+            if (-not $c -or "$($c.Status)" -ne 'Up' -or $c.Virtual) { continue }
+            if ("$($c.Name) $($c.InterfaceDescription)" -match $virtuelles) { continue }
+            if ("$($a.AddressState)" -and "$($a.AddressState)" -ne 'Preferred') { continue }
+            $ips.Add([pscustomobject]@{ Adresse = "$($a.IPAddress)"; Carte = "$($c.Name)" })
+        }
+    }
+    $gardees = @($ips | Where-Object { Test-IpPriveeJed $_.Adresse })
+    return [pscustomobject]@{ Nom = $nom; Ips = $gardees }
+}
+
+function Get-AdressesReseauJed([string]$Nom, [string[]]$Ips, [int]$Port = 8443) {
+    <# Adresses que le relais accepte (et que son certificat couvre) : nom.local, nom, chaque adresse IP, et localhost
+       (contrôles faits sur l'ordinateur lui-même). #>
+    $liste = New-Object System.Collections.Generic.List[string]
+    if ($Nom) { $liste.Add("https://$Nom.local:$Port"); $liste.Add("https://${Nom}:$Port") }
+    foreach ($ip in @($Ips)) { if ($ip -and -not $liste.Contains("https://${ip}:$Port")) { $liste.Add("https://${ip}:$Port") } }
+    $liste.Add("https://localhost:$Port")
+    return @($liste)
+}
+
+function Wait-RelaisReseauJed {
+    <# Attend que le relais réponde en HTTPS (au plus $Secondes) : demande /sante/ faite depuis le conteneur « web »
+       vers Caddy, sous le nom localhost (certificat non vérifié ici : c'est un contrôle de marche). #>
+    param([string]$Dossier, [int]$Port = 8443, [int]$Secondes = 90, [scriptblock]$SurAttente)
+    $fin = (Get-Date).AddSeconds($Secondes)
+    do {
+        $r = Invoke-DockerJed $Dossier @('compose', 'exec', '-T', 'web', 'curl', '-fsk', '-o', '/dev/null', '--max-time', '10',
+            '--connect-to', "localhost:${Port}:caddy:${Port}", "https://localhost:${Port}/sante/")
+        if ($r.Code -eq 0) { return $true }
+        for ($i = 0; $i -lt 30; $i++) {
+            if ($SurAttente) { & $SurAttente }
+            Start-Sleep -Milliseconds 100
+        }
+    } while ((Get-Date) -lt $fin)
+    return $false
+}
+
+function Open-ModeReseauJed {
+    <# 2.0.4 : ouvre (ou met à jour) le mode réseau d'une installation : .env (copie gardée), J-ed recréé par
+       « up -d », relais vérifié, certificat racine de Caddy copié dans $DossierCertificat (le Bureau par défaut).
+       En cas d'échec au démarrage, les lignes du .env sont remises et J-ed relancé : rien ne reste à moitié ouvert.
+       Le pare-feu de Windows est réglé à part (Set-PareFeuReseauJed). #>
+    param($Installation, [string]$Nom, [string[]]$Ips, [int]$Port = 8443, [string]$DossierCertificat,
+          [scriptblock]$SurAttente, [scriptblock]$SurLigne)
+    $res = [pscustomobject]@{ Ok = $false; Message = ''; Adresses = @(); Certificat = ''; CopieEnv = '' }
+    $d = $Installation.Dossier
+    $f = Join-CheminJed $d '.env'
+    if (-not $Nom -and @($Ips).Count -eq 0) { $res.Message = 'Aucune adresse : ni nom d''ordinateur utilisable, ni adresse IP.'; return $res }
+    $avant = Get-EtatReseauJed $Installation
+    if (-not ($avant.Ouvert -and $avant.Port -eq $Port)) {
+        if (-not (Test-EcouteLibreJed $Port)) { $res.Message = "Le port $Port est déjà utilisé par un autre programme."; return $res }
+    }
+    $e = Read-EnvJed $f
+    $jeton = "$($e['JED_RESEAU_JETON'])"
+    if ($jeton.Length -lt 24) { $jeton = New-JetonJed 32 }
+    $adresses = Get-AdressesReseauJed $Nom $Ips $Port
+    $valeurs = [ordered]@{
+        JED_RESEAU          = 'true'
+        JED_RESEAU_PORT     = "$Port"
+        JED_RESEAU_ADRESSES = ($adresses -join ', ')
+        JED_RESEAU_JETON    = $jeton
+        COMPOSE_PROFILES    = (Get-ProfilsJed "$($e['COMPOSE_PROFILES'])" -Ajouter 'reseau')
+    }
+    if (-not "$($e['SETUP_TOKEN'])") { $valeurs['SETUP_TOKEN'] = New-JetonJed 24 }
+    $res.CopieEnv = Set-LignesEnvJed $f $valeurs -Suffixe 'avant-reseau' -Commentaire "Mode « réseau local » (assistant J-ed, $(Get-Date -Format 'yyyy-MM-dd'))"
+    $up = Invoke-DockerJed $d @('compose', 'up', '-d') -SurAttente $SurAttente -SurLigne $SurLigne
+    $pret = ($up.Code -eq 0) -and (Wait-RelaisReseauJed $d $Port -SurAttente $SurAttente)
+    if (-not $pret) {
+        $null = Close-ModeReseauJed $Installation -SurAttente $SurAttente -SurLigne $SurLigne
+        $res.Message = "Le mode réseau n'a pas pu démarrer : J-ed est revenu au mode local.`n$($up.Texte)".Trim()
+        return $res
+    }
+    # Certificat racine de l'autorité locale de Caddy (créée au premier démarrage, gardée dans le volume caddy-data).
+    # Copié d'abord dans le dossier de l'installation, sous un nom sans « : » (docker compose cp lit « C:\… » comme un
+    # service), puis sur le Bureau.
+    $nomCert = "J-ed-certificat-reseau-$($Installation.Nom).crt"
+    $cp = Invoke-DockerJed $d @('compose', 'cp', 'caddy:/data/caddy/pki/authorities/local/root.crt', $nomCert)
+    $local = Join-CheminJed $d $nomCert
+    if ($cp.Code -eq 0 -and (Test-Path -LiteralPath $local)) {
+        if (-not $DossierCertificat) { $DossierCertificat = Get-DossierBureauJed }
+        $res.Certificat = Join-CheminJed $DossierCertificat $nomCert
+        Copy-Item -LiteralPath $local -Destination $res.Certificat -Force
+    }
+    $res.Adresses = @($adresses | Where-Object { $_ -notmatch '^https://localhost[:/]' })
+    $res.Ok = $true
+    $res.Message = "J-ed est ouvert au réseau local. Sur l'autre ordinateur, ouvrez : $($res.Adresses -join ' ou ')"
+    if ($res.Certificat) { $res.Message += "`nCertificat à importer sur l'autre ordinateur : $($res.Certificat)" }
+    else { $res.Message += "`nLe certificat n'a pas pu être copié : relancez « Montrer J-ed sur le réseau local »." }
+    return $res
+}
+
+function Close-ModeReseauJed {
+    <# 2.0.4 : revient au mode local : lignes du mode réseau retirées du .env (copie gardée), relais arrêté et retiré
+       (son volume, donc son certificat, est gardé), J-ed recréé par « up -d ». La règle du pare-feu de Windows est
+       gardée (décision B du 02/12) : rien n'écoute plus sur ce port. #>
+    param($Installation, [scriptblock]$SurAttente, [scriptblock]$SurLigne)
+    $res = [pscustomobject]@{ Ok = $false; Message = ''; CopieEnv = '' }
+    $d = $Installation.Dossier
+    $f = Join-CheminJed $d '.env'
+    $e = Read-EnvJed $f
+    $res.CopieEnv = Set-LignesEnvJed $f ([ordered]@{ COMPOSE_PROFILES = (Get-ProfilsJed "$($e['COMPOSE_PROFILES'])" -Retirer 'reseau') }) `
+        -Retirer $script:ClesReseauJed -Suffixe 'avant-local'
+    $null = Invoke-DockerJed $d @('compose', '--profile', 'reseau', 'rm', '-s', '-f', 'caddy') -SurAttente $SurAttente -SurLigne $SurLigne
+    $up = Invoke-DockerJed $d @('compose', 'up', '-d') -SurAttente $SurAttente -SurLigne $SurLigne
+    if ($up.Code -ne 0) { $res.Message = "Mode local remis dans le .env, mais J-ed n'a pas redémarré : utilisez « Démarrer ».`n$($up.Texte)"; return $res }
+    $res.Ok = $true
+    $res.Message = "J-ed est revenu au mode local : il n'est plus joignable depuis le réseau."
+    return $res
+}
+
 # --- Clés d'API après une restauration (2.0.4, lot 1) ----------------------------------------------------
 
 function Get-CleChiffrementJed([string]$Dossier) {

@@ -230,7 +230,7 @@ foreach ($projet in $projets) {
         if (-not $volumes.ContainsKey("${projet}_$req")) { $manquants += "${projet}_$req" }
     }
     $facultatifs = @()
-    foreach ($opt in @('argos-packages', 'argos-depot', 'ollama-models', 'sauvegardes-externes')) {
+    foreach ($opt in @('argos-packages', 'argos-depot', 'ollama-models', 'sauvegardes-externes', 'caddy-data')) {   # 2.0.4 : caddy-data (mode réseau)
         if ($volumes.ContainsKey("${projet}_$opt")) { $facultatifs += $opt }
     }
     if ($manquants.Count -gt 0) {

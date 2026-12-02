@@ -152,6 +152,14 @@ case "$*" in
         fi ;;
     esac
     echo "curl: (7) Failed to connect to localhost port 8000: Connection refused" >&2; exit 7 ;;
+  "compose exec -T web curl -fsk -o /dev/null --max-time 10 --connect-to localhost:"*":caddy:"*" https://localhost:"*"/sante/")
+    # 2.0.4 (lot 2) : le relais HTTPS du mode réseau répond-il ? (FAKE_RELAIS=ko : jamais)
+    [ "${FAKE_RELAIS:-ok}" = ko ] && { echo "curl: (7) Failed to connect to caddy" >&2; exit 7; }
+    exit 0 ;;
+  "compose cp caddy:/data/caddy/pki/authorities/local/root.crt "*)
+    # 2.0.4 (lot 2) : certificat racine fictif de l'autorité locale de Caddy.
+    shift 3; printf -- '-----BEGIN CERTIFICATE-----\nFICTIF\n-----END CERTIFICATE-----\n' > "$1"; exit 0 ;;
+  "compose --profile reseau rm -s -f caddy") exit 0 ;;
   "compose exec -T web python manage.py etat_installation --json")
     niveau=ok; [ "${FAKE_ETAT:-ok}" = ko ] && niveau=error
     echo "{\"version\": \"$(cat VERSION)\", \"etat\": \"warning\", \"controles\": [{\"cle\": \"base\", \"libelle\": \"Base de données et migrations\", \"niveau\": \"$niveau\", \"resume\": \"À jour\", \"details\": []}]}"

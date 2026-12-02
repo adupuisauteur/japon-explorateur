@@ -197,6 +197,35 @@ services:
       - ollama-models:/root/.ollama
     restart: unless-stopped
 
+  # 2.0.4 (lot 2) : relais HTTPS du mode « réseau local », pour montrer J-ed depuis un autre ordinateur du réseau.
+  # Absent par défaut (profil « reseau ») : l'assistant ou le menu l'ouvrent et le ferment (Opérations de
+  # maintenance), en écrivant JED_RESEAU, JED_RESEAU_ADRESSES, JED_RESEAU_JETON et le profil dans .env. Seul ce
+  # service écoute sur le réseau ; « web » reste sur 127.0.0.1. Certificats faits par Caddy lui-même (autorité
+  # locale, volume caddy-data, gardé quand le mode est refermé). Il ne reçoit que ses trois réglages, aucun secret
+  # de J-ed. Configuration : docker/caddy/Caddyfile.
+  caddy:
+    profiles: ["reseau"]
+    logging: *journaux
+    image: caddy:${CADDY_VERSION:-2.11}-alpine
+    depends_on:
+      - web
+    ports:
+      - "${JED_RESEAU_PORT:-8443}:${JED_RESEAU_PORT:-8443}"
+    environment:
+      JED_RESEAU_ADRESSES: ${JED_RESEAU_ADRESSES:-https://localhost:8443}
+      JED_RESEAU_JETON: ${JED_RESEAU_JETON:-}
+      JED_RESEAU_PORT: ${JED_RESEAU_PORT:-8443}
+    volumes:
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 $${JED_RESEAU_PORT:-8443}"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
 volumes:
   db-data:
   app-data:
@@ -204,3 +233,6 @@ volumes:
   argos-depot:
   ollama-models:
   sauvegardes-externes:
+  # 2.0.4 (lot 2) : autorité de certification locale et certificats de Caddy (mode « réseau local »).
+  caddy-data:
+  caddy-config:
