@@ -43,9 +43,18 @@ def popups(request):
     """Fenêtres en attente (appelé par HTMX à chaque page puis périodiquement) et compteur à jour."""
     from apps.translation.queue import running_label
 
+    # 2.0.4 (lot 2 bis, D12) : avertissement 5 minutes avant la déconnexion sans activité (postes du réseau local).
+    # Calculé à chaque fois pour cette session : jamais enregistré dans la liste des notifications.
+    from apps.accounts.sessions import AVERTIR_AVANT, temps_restant
+
+    restant = temps_restant(request)
+    restant_minutes = None
+    if restant is not None and restant <= AVERTIR_AVANT:
+        restant_minutes = max(1, int((restant.total_seconds() + 59) // 60))
     return render(request, "notifications/_popups.html", {
         "popups": services.take_popups(request.user), "unread": services.unread_count(request.user),
-        "tasks_running": running_label(request.user) if request.user.can_edit else ""})
+        "tasks_running": running_label(request.user) if request.user.can_edit else "",
+        "restant_minutes": restant_minutes})
 
 
 @login_required

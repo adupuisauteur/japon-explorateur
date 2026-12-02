@@ -31,7 +31,8 @@ from .models import BackupJob
 
 logger = logging.getLogger(__name__)
 
-EXCLUDED_MODELS = ["contenttypes", "auth.permission", "sessions", "admin.logentry"]
+EXCLUDED_MODELS = ["contenttypes", "auth.permission", "sessions", "admin.logentry",
+                   "accounts.sessionouverte"]  # 2.0.4 (lot 2 bis) : sessions ouvertes, propres à une installation
 
 
 def _sha256(path):
@@ -282,5 +283,10 @@ def restore_backup(path, *, restore_db=True, restore_files=True, stdout=None, ma
                        "la sauvegarde sont conservés).")
     BackupJob.objects.filter(path=str(path)).update(restored_at=timezone.now())
     if restore_db:
+        # 2.0.4 (lot 2 bis) : les sessions ouvertes d'une autre installation (ou d'un autre moment) n'ont pas de sens
+        # ici ; les lignes des sessions encore valables se recréent à leur prochaine demande.
+        from apps.accounts.models import SessionOuverte
+
+        SessionOuverte.objects.all().delete()
         log.extend(bilan_cles_restauration(marquer=marquer_cles)[0])
     return log

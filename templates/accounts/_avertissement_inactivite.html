@@ -1,0 +1,13 @@
+{# 2.0.4 (lot 2 bis, D12) : avertissement avant la déconnexion sans activité (postes du réseau local seulement). #}
+<div id="avertissement-inactivite"{% if oob %} hx-swap-oob="true"{% endif %}>{% if restant_minutes %}
+<div class="toast jed-toast jed-toast-warning" role="alert" aria-atomic="true" data-jed-toast data-autohide="false">
+  <div class="toast-header">
+    <i class="bi bi-hourglass-split me-2" aria-hidden="true"></i>
+    <strong class="me-auto">Session</strong>
+  </div>
+  <div class="toast-body">
+    <div class="fw-semibold">Vous serez déconnecté dans {{ restant_minutes }} minute{{ restant_minutes|pluralize }} sans activité.</div>
+    <div class="mt-2"><button type="button" class="btn btn-sm btn-primary" hx-post="{% url 'accounts:stay_connected' %}"
+      hx-target="#avertissement-inactivite" hx-swap="outerHTML">Rester connecté</button></div>
+  </div>
+</div>{% endif %}</div>

@@ -1,0 +1,18 @@
+{# 2.0.4 (lot 2 bis) : liste des sessions ouvertes d'un compte (page « Mes sessions ouvertes » et fiche du compte). #}
+<ul class="list-group mb-3">
+  {% for s in sessions %}
+  <li class="list-group-item d-flex justify-content-between align-items-start gap-3">
+    <div>
+      <div class="fw-semibold"><i class="bi {% if s.reseau %}bi-wifi{% else %}bi-pc-display{% endif %} me-1" aria-hidden="true"></i>{{ s.navigateur }}
+        — {% if s.reseau %}depuis le réseau local{% if s.adresse %} ({{ s.adresse }}){% endif %}{% else %}sur l'ordinateur de J-ed{% endif %}
+        {% if s.session_key == cle_en_cours %}<span class="badge text-bg-success ms-1">cette session</span>{% endif %}</div>
+      <div class="small text-muted">Connexion le {{ s.connexion|date:"d/m/Y à H:i" }} · dernière activité il y a {{ s.derniere_activite|timesince }}</div>
+    </div>
+    {% if s.session_key != cle_en_cours %}
+    <form method="post">{% csrf_token %}<button class="btn btn-sm btn-outline-danger" name="{{ nom_bouton|default:'fermer' }}" value="{{ s.pk }}">Fermer</button></form>
+    {% endif %}
+  </li>
+  {% empty %}
+  <li class="list-group-item text-muted">Aucune session ouverte.</li>
+  {% endfor %}
+</ul>

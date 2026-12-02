@@ -2115,6 +2115,8 @@ function Start-ModeReseauJed {
         $lignes.Add("Le certificat n'a pas pu être copié : relancez « Montrer J-ed sur le réseau local ».")
     }
     $lignes.Add('Chaque personne se connecte avec son propre compte J-ed.')
+    # 2.0.4 (lot 2 bis) : rappel de la page des sessions (une seule session par compte par défaut).
+    $lignes.Add('Chacun voit où son compte est connecté dans J-ed : menu à son nom, « Mes sessions ouvertes ».')
     # La règle du pare-feu est déjà traitée juste au-dessus (créée, ou message de refus) : pas de second avis.
     $res.Avis = @(Get-AvisReseauJed -Cartes $cartes -Port $Port -PareFeu ([pscustomobject]@{ Gere = $false; Presente = $false; Nom = '' }))
     foreach ($a in $res.Avis) { $lignes.Add("Attention : $a") }

@@ -29,6 +29,18 @@ class AppSettings(models.Model):
         default="Document de travail — vérifier les notices auprès des catalogues d'origine",
     )
     setup_completed = models.BooleanField(default=False)
+    # 2.0.4 (lot 2 bis, décisions D10 à D12) : sessions. Valeurs par défaut écrites aussi dans la base (db_default) :
+    # une version plus ancienne, après un retour automatique, peut encore créer la ligne des paramètres.
+    sessions_multiples = models.BooleanField(
+        "Plusieurs sessions à la fois par compte", default=False, db_default=False,
+        help_text="Désactivé (conseillé) : une nouvelle connexion d'un compte ferme sa session précédente, y compris "
+                  "dans un autre navigateur du même ordinateur.")
+    inactivite_reseau_minutes = models.PositiveSmallIntegerField(
+        "Déconnexion sans activité (postes du réseau local)", default=30, db_default=30,
+        choices=[(0, "Jamais"), (15, "15 minutes"), (30, "30 minutes"), (60, "1 heure"), (120, "2 heures"),
+                 (240, "4 heures")],
+        help_text="Seulement pour les autres ordinateurs du réseau local ; jamais sur l'ordinateur où J-ed est "
+                  "installé. Un avertissement apparaît 5 minutes avant.")
     # 2.0.0 (décision D4) : la simulation d'Argos n'est plus un repli automatique. Elle n'existe que si
     # l'administrateur l'active explicitement, pour une démonstration sans le service ni ses paquets.
     argos_demo_mode = models.BooleanField(

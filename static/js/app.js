@@ -141,6 +141,12 @@
     var elt = e.detail && e.detail.elt;
     if (document.hidden && elt && elt.closest && elt.closest("[data-pause-hidden]")) { e.preventDefault(); }
   });
+  // 2.0.4 (lot 2 bis) : les actualisations automatiques (éléments qui portent eux-mêmes data-pause-hidden) ne
+  // comptent pas comme de l'activité pour la déconnexion sans activité ; un clic ou une saisie, si.
+  document.addEventListener("htmx:configRequest", function (e) {
+    var elt = e.detail && e.detail.elt;
+    if (elt && elt.hasAttribute && elt.hasAttribute("data-pause-hidden")) { e.detail.headers["X-Jed-Auto"] = "1"; }
+  });
   document.addEventListener("visibilitychange", function () {
     if (!document.hidden) { document.body.dispatchEvent(new CustomEvent("jed:visible")); }
   });

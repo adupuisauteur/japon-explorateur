@@ -52,6 +52,7 @@
         <ul class="dropdown-menu dropdown-menu-end">
           <li><span class="dropdown-item-text small text-muted">{{ user.get_role_display }}</span></li>
           <li><a class="dropdown-item" href="{% url 'accounts:profile' %}"><i class="bi bi-sliders"></i> Mon compte</a></li>
+          <li><a class="dropdown-item" href="{% url 'accounts:my_sessions' %}"><i class="bi bi-laptop"></i> Mes sessions ouvertes</a></li>
           {% if user.can_edit %}<li><a class="dropdown-item" href="{% url 'ai:preferences' %}"><i class="bi bi-stars"></i> Préférences IA</a></li>{% endif %}
           <li><a class="dropdown-item" href="{% url 'exports:list' %}"><i class="bi bi-box-arrow-up"></i> Mes exports</a></li>
           {% if user.can_edit %}<li><a class="dropdown-item" href="{% url 'translation:job_list' %}"><i class="bi bi-hourglass-split"></i> Tâches</a></li>{% endif %}
@@ -91,7 +92,7 @@
 {% if user.is_authenticated %}
 {# 2.0.0, lot 5 : fenêtres de notification ; actualisation suspendue quand l'onglet est masqué (app.js). #}
 <div id="notif-popups" class="toast-container position-fixed bottom-0 end-0 p-3" aria-live="polite"
-     hx-get="{% url 'notifications:popups' %}" hx-trigger="load, every 30s, jed:visible from:body" hx-swap="beforeend" data-pause-hidden></div>
+     hx-get="{% url 'notifications:popups' %}" hx-trigger="load, every 30s, jed:visible from:body" hx-swap="beforeend" data-pause-hidden><div id="avertissement-inactivite"></div></div>
 {% endif %}
 <footer class="app-footer">
   <div class="container-xl d-flex flex-wrap justify-content-between gap-2 small">

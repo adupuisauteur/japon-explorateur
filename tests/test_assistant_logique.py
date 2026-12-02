@@ -1200,6 +1200,7 @@ class ReseauTests(AssistantTestCase):
         self.assertIn(f"règle « J-ed – réseau local (port {self.PORT}) » créée (réseaux privés seulement)", r["Message"])
         self.assertIn(f"https://192.168.1.20:{self.PORT}", r["Message"])
         self.assertIn("son propre compte J-ed", r["Message"])
+        self.assertIn("« Mes sessions ouvertes »", r["Message"], "rappel de la page des sessions (lot 2 bis)")
         lisez = Path(r["LisezMoi"])
         self.assertEqual(lisez.parent, self.bureau, "à côté du certificat")
         self.assertEqual(lisez.name, "J-ed-reseau-LISEZ-MOI-jed-essai.html")

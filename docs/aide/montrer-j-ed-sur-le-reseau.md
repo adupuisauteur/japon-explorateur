@@ -13,7 +13,9 @@ réseau local.
 - **Plusieurs ordinateurs** peuvent ouvrir J-ed en même temps.
 - **Une personne, un compte** : chaque personne se connecte avec son propre compte J-ed (créé par l'administrateur,
   voir [Comptes et rôles](aide:comptes-et-roles)). Ne partagez pas un compte : ses clés d'API, sa bibliothèque et
-  son historique sont personnels.
+  son historique sont personnels, et un compte n'est connecté qu'à un seul endroit à la fois (voir
+  [Mes sessions ouvertes](aide:sessions-ouvertes)). Depuis un autre ordinateur, la session se ferme après
+  30 minutes sans activité.
 - **Un seul port réseau** pour l'ordinateur : une seule installation peut être montrée à la fois. Si une autre l'est
   déjà, l'assistant propose de la remettre d'abord en mode local.
 

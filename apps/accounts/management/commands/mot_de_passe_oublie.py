@@ -49,6 +49,11 @@ class Command(BaseCommand):
             raise CommandError("Mot de passe refusé : " + " ".join(erreur.messages))
         user.set_password(mot)
         user.save(update_fields=["password"])
+        # 2.0.4 (lot 2 bis) : les sessions ouvertes avec l'ancien mot de passe sont fermées.
+        from apps.accounts.models import SessionOuverte
+        from apps.accounts.sessions import fermer_toutes
+
+        fermer_toutes(user, SessionOuverte.RAISON_ADMIN)
         log_action(None, "accounts.password_reset_local", user,
                    "Mot de passe changé depuis l'assistant J-ed (poste de l'installation)")
         self.stdout.write(f"Mot de passe changé pour « {user.username} ».")

@@ -1285,7 +1285,8 @@ function Show-ResultatReseauJed($Installation, $Resultat) {
     $adresses.Size = New-Object System.Drawing.Size(650, 84)
     $adresses.Text = (@($Resultat.Adresses) -join "`r`n")
     $texteCert = ("Avant la première fois, importez le certificat sur chaque autre ordinateur : il est sur le Bureau, avec son " +
-        "mode d'emploi (LISEZ-MOI). Copiez-les sur une clé USB, par exemple. Chaque personne se connecte avec son propre compte J-ed.")
+        "mode d'emploi (LISEZ-MOI). Copiez-les sur une clé USB, par exemple. Chaque personne se connecte avec son propre compte J-ed " +
+        "et voit ses connexions dans « Mes sessions ouvertes ».")
     if (-not $Resultat.Certificat) { $texteCert = "Le certificat n'a pas pu être copié sur le Bureau : relancez « Montrer J-ed sur le réseau local »." }
     $l2 = New-EtiquetteJed $texteCert 16 188 650 68
     $avis = New-EtiquetteJed (@($Resultat.Avis) -join "`n`n") 16 262 650 230

@@ -4,7 +4,12 @@
 <div class="page-head"><div><h1>{{ title }}</h1></div></div>
 <div class="card-soft" style="max-width:640px">
   <form method="post">{% csrf_token %}{% include "partials/form.html" %}
+    {% if reglage %}<h2 class="h6 mt-4">Sessions</h2>{% include "partials/form.html" with form=reglage %}{% endif %}
     <button class="btn btn-primary">Enregistrer</button> <a class="btn btn-link" href="{% url 'accounts:users' %}">Annuler</a></form>
+  {% if target %}
+  <h2 class="h6 mt-4">Sessions ouvertes de ce compte</h2>
+  {% include "accounts/_sessions_table.html" with nom_bouton="fermer_session" %}
+  {% endif %}
   {% if target and target != user %}<hr><a class="text-danger small" href="{% url 'accounts:user_anonymize' target.pk %}"><i class="bi bi-person-x"></i> Supprimer les données personnelles de ce compte</a>{% endif %}
 </div>
 {% endblock %}
