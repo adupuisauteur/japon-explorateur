@@ -427,6 +427,11 @@ if ($IpReseau) {
     if ($o.Ok -and $CertReseau) {
         $ReseauOuvert = $true
         Test-ReseauHttps $IpReseau 8443 $CertReseau 'à l''ouverture'
+        if ($adr.Nom) {
+            # Par le nom de l'ordinateur (le navigateur envoie alors ce nom : SNI) ; nom résolu ici par --resolve.
+            $parNom = "$(& curl --noproxy '*' -sS -m 20 --cacert $CertReseau --resolve "$($adr.Nom):8443:$IpReseau" -o /dev/null -w '%{http_code}' "https://$($adr.Nom):8443/sante/" 2>&1)"
+            Verifier ($parNom -eq '200') "par le nom de l'ordinateur : https://$($adr.Nom):8443 répond, certificat reconnu (HTTP $parNom)"
+        }
         $entetes = (& curl --noproxy '*' -sS -m 20 --cacert $CertReseau -D - -o /dev/null "https://${IpReseau}:8443/comptes/connexion/" 2>&1) -join "`n"
         Verifier ($entetes -match '(?im)^set-cookie:\s*csrftoken=[^\r\n]*;\s*Secure') 'depuis le réseau : cookie protégé (Secure)'
         Verifier ($entetes -notmatch '(?im)^strict-transport-security') 'depuis le réseau : pas de HSTS'

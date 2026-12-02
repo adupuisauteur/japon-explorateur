@@ -1089,6 +1089,7 @@ class ReseauTests(AssistantTestCase):
         self.assertIn(f"JED_RESEAU_ADRESSES=https://pc-salon.local:{self.PORT}, https://pc-salon:{self.PORT}, "
                       f"https://192.168.1.20:{self.PORT}, https://localhost:{self.PORT}\n", env)
         self.assertRegex(env, r"(?m)^JED_RESEAU_JETON=[A-Za-z0-9]{32}$")
+        self.assertIn("JED_RESEAU_SNI=192.168.1.20\n", env, "certificat présenté quand on tape l'adresse IP")
         self.assertRegex(env, r"(?m)^SETUP_TOKEN=[A-Za-z0-9]{24}$")
         self.assertIn("COMPOSE_PROFILES=argos,reseau\n", env)
         self.assertIn("HTTP_PROXY=http://proxy.exemple.fr:3128\n", env, "le reste du .env est gardé")
@@ -1118,6 +1119,7 @@ class ReseauTests(AssistantTestCase):
         self.assertTrue(r["Ok"], r)
         env = self.env()
         self.assertIn(f"https://192.168.1.42:{self.PORT}", env)
+        self.assertIn("JED_RESEAU_SNI=192.168.1.42\n", env)
         self.assertNotIn("192.168.1.20", env)
         self.assertEqual(env.count("JED_RESEAU_ADRESSES="), 1)
         self.assertIn(f"JED_RESEAU_JETON={jeton}\n", env)

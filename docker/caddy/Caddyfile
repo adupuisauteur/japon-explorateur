@@ -15,6 +15,10 @@
 	auto_https disable_redirects
 	local_certs
 	skip_install_trust
+	# Un navigateur qui ouvre une adresse IP (https://192.168.1.20:8443) n'indique aucun nom (SNI) ; et, derrière
+	# Docker, Caddy ne voit pas l'adresse sur laquelle il est appelé. Ce réglage lui dit quel certificat présenter :
+	# celui de l'adresse IP choisie (JED_RESEAU_SNI). Constat des Essais Docker du 02/12 (« tlsv1 alert internal error »).
+	default_sni {$JED_RESEAU_SNI:localhost}
 }
 
 {$JED_RESEAU_ADRESSES:https://localhost:8443} {

@@ -143,7 +143,7 @@ class CaddyTests(SimpleTestCase):
         for attendu in ("admin off", "auto_https disable_redirects", "local_certs", "skip_install_trust", "tls internal",
                         "@hors_reseau_prive not remote_ip private_ranges", "abort @hors_reseau_prive",
                         "reverse_proxy web:8000", "header_up X-Jed-Reseau {$JED_RESEAU_JETON:absent}",
-                        "{$JED_RESEAU_ADRESSES:https://localhost:8443} {"):
+                        "{$JED_RESEAU_ADRESSES:https://localhost:8443} {", "default_sni {$JED_RESEAU_SNI:localhost}"):
             self.assertIn(attendu, texte)
         self.assertNotRegex(texte, r"(?m)^\s*(http://|:80\b)")
 
@@ -156,6 +156,7 @@ class CaddyTests(SimpleTestCase):
         self.assertIn('- "${JED_RESEAU_PORT:-8443}:${JED_RESEAU_PORT:-8443}"', bloc)
         self.assertIn("./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro", bloc)
         self.assertIn("caddy-data:/data", bloc)
+        self.assertIn("JED_RESEAU_SNI: ${JED_RESEAU_SNI:-localhost}", bloc)
         self.assertNotIn("env_file", bloc, "Caddy ne reçoit aucun secret de J-ed")
         self.assertRegex(texte, r"(?m)^  caddy-data:$")
         web = texte.split("\n  web:\n", 1)[1].split("\n  worker:", 1)[0]

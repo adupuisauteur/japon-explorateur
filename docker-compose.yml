@@ -199,9 +199,9 @@ services:
 
   # 2.0.4 (lot 2) : relais HTTPS du mode « réseau local », pour montrer J-ed depuis un autre ordinateur du réseau.
   # Absent par défaut (profil « reseau ») : l'assistant ou le menu l'ouvrent et le ferment (Opérations de
-  # maintenance), en écrivant JED_RESEAU, JED_RESEAU_ADRESSES, JED_RESEAU_JETON et le profil dans .env. Seul ce
+  # maintenance), en écrivant JED_RESEAU, JED_RESEAU_ADRESSES, JED_RESEAU_JETON, JED_RESEAU_SNI et le profil dans .env. Seul ce
   # service écoute sur le réseau ; « web » reste sur 127.0.0.1. Certificats faits par Caddy lui-même (autorité
-  # locale, volume caddy-data, gardé quand le mode est refermé). Il ne reçoit que ses trois réglages, aucun secret
+  # locale, volume caddy-data, gardé quand le mode est refermé). Il ne reçoit que ses quatre réglages, aucun secret
   # de J-ed. Configuration : docker/caddy/Caddyfile.
   caddy:
     profiles: ["reseau"]
@@ -215,6 +215,7 @@ services:
       JED_RESEAU_ADRESSES: ${JED_RESEAU_ADRESSES:-https://localhost:8443}
       JED_RESEAU_JETON: ${JED_RESEAU_JETON:-}
       JED_RESEAU_PORT: ${JED_RESEAU_PORT:-8443}
+      JED_RESEAU_SNI: ${JED_RESEAU_SNI:-localhost}
     volumes:
       - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

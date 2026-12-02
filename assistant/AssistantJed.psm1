@@ -1588,7 +1588,7 @@ function Set-MotDePasseJed {
 # JED_RESEAU, JED_RESEAU_ADRESSES, JED_RESEAU_JETON, JED_RESEAU_PORT et le profil ; au retour au mode local, seules
 # ces lignes sont retirées (un autre réglage changé entre-temps n'est jamais perdu).
 
-$script:ClesReseauJed = @('JED_RESEAU', 'JED_RESEAU_ADRESSES', 'JED_RESEAU_JETON', 'JED_RESEAU_PORT')
+$script:ClesReseauJed = @('JED_RESEAU', 'JED_RESEAU_ADRESSES', 'JED_RESEAU_JETON', 'JED_RESEAU_PORT', 'JED_RESEAU_SNI')
 
 function New-JetonJed([int]$Longueur = 32) {
     <# Jeton aléatoire (lettres et chiffres), tiré par le générateur cryptographique. #>
@@ -1765,6 +1765,9 @@ function Open-ModeReseauJed {
         JED_RESEAU_PORT     = "$Port"
         JED_RESEAU_ADRESSES = ($adresses -join ', ')
         JED_RESEAU_JETON    = $jeton
+        # Essais Docker du 02/12 : certificat présenté quand on tape l'adresse IP (aucun nom envoyé par le navigateur).
+        # Une seule adresse IP peut l'être ; par le nom de l'ordinateur, toutes les adresses marchent.
+        JED_RESEAU_SNI      = $(if (@($Ips | Where-Object { $_ }).Count -gt 0) { "$(@($Ips | Where-Object { $_ })[0])" } else { 'localhost' })
         COMPOSE_PROFILES    = (Get-ProfilsJed "$($e['COMPOSE_PROFILES'])" -Ajouter 'reseau')
     }
     if (-not "$($e['SETUP_TOKEN'])") { $valeurs['SETUP_TOKEN'] = New-JetonJed 24 }
