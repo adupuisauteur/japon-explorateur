@@ -1,6 +1,22 @@
 # Historique des versions
 
-## 2.0.3 — version candidate rc1 (26 novembre 2026)
+## 2.0.3 — 2 décembre 2026
+
+**J-ed sous Linux (Ubuntu).** Un menu dans le Terminal (`j-ed.sh`), jumeau de la fenêtre de Windows, installe J-ed,
+le met à jour sans risque (retour automatique à l'ancienne version), le vérifie, le sauvegarde et le restaure (aussi
+dans une nouvelle installation), retrouve un mot de passe oublié, réinitialise une installation d'essai, crée les
+raccourcis du menu Applications et du Bureau et prépare un compte rendu sans aucun secret. Il reprend le proxy des
+réglages d'Ubuntu. Le guide « Avant de commencer (Linux) » (HTML et PDF) mène d'un Ubuntu neuf à J-ed installé. Les
+**mêmes scripts** servent sous Windows et sous Linux. Aucun changement des données. Recette des versions candidates
+du 30 novembre au 2 décembre 2026 sur une machine virtuelle Ubuntu 26.04 derrière un proxy et sur une machine
+virtuelle Windows : mises à jour réussies, refusées et ratées (retour automatique), restaurations, et **sauvegardes
+passées dans les deux sens** entre Windows et Linux ; puis une installation complète sur un Ubuntu neuf, en suivant
+seulement le guide, en moins d'une heure (mises à jour d'Ubuntu et téléchargements compris).
+
+- 1071 tests ; Essais GitHub avec le vrai Docker (Ubuntu 26.04 et 24.04, derrière un proxy, depuis la 2.0.2 par le
+  menu) et sous le vrai Windows PowerShell 5.1.
+
+### Version candidate rc1 (26 novembre 2026)
 
 **J-ed sous Linux (Ubuntu 26.04 LTS).** Les **mêmes scripts** `.ps1` servent sous Windows (Windows PowerShell 5.1) et
 sous Linux (PowerShell 7) : une seule logique (décision D1 du 26 novembre 2026). Sous Linux, l'assistant est un
@@ -41,7 +57,7 @@ même module (`assistant/AssistantJed.psm1`). Aucun changement des données ; Wi
 - **Essais Windows sur GitHub** (outil de recette) : les scripts sous Windows PowerShell 5.1, sans J-ed en marche.
 - README : macOS indiqué comme non essayé.
 
-### Recette sur la machine virtuelle Ubuntu (30 novembre 2026)
+### Recette (30 novembre et 1er décembre 2026)
 
 - **Traduction hors ligne Argos derrière un proxy** : Docker la jugeait « en mauvaise santé ». Sous Ubuntu, les
   réglages du proxy donnent au Terminal une liste d'exceptions (`localhost,127.0.0.0/8,::1`) que le contrôle de

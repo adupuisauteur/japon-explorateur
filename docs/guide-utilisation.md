@@ -68,7 +68,7 @@ Les nouveautés de la dernière version.
 Voici ce qui change dans la dernière version. Les versions précédentes sont décrites dans
 l'**Historique des versions** (Administration).
 
-### Version 2.0.3 (version candidate, 26 novembre 2026)
+### Version 2.0.3 (2 décembre 2026)
 
 J-ed **sous Linux** (Ubuntu), avec les mêmes garde-fous que sous Windows. Aucun changement de vos données.
 
@@ -83,9 +83,12 @@ J-ed **sous Linux** (Ubuntu), avec les mêmes garde-fous que sous Windows. Aucun
 - **Plus robuste** : les journaux de Docker ne peuvent plus remplir le disque (taille limitée) ; sous Linux, le
   fichier de réglages `.env`, qui contient les secrets de l'installation, est réservé à votre compte ; quand Docker
   n'est pas installé ou ne répond pas, les scripts le disent clairement, sans message d'erreur en anglais.
-- **Après les premiers essais sous Ubuntu** : la traduction hors ligne (Argos) fonctionne aussi derrière un proxy ;
-  les raccourcis sont aussi posés sur le Bureau ; l'assistant signale tout de suite un mot de passe trop court ; un
-  numéro tapé au lieu de la touche Entrée n'est plus perdu.
+- **Sauvegardes d'un système à l'autre** : une sauvegarde faite sous Windows se restaure sous Linux, et inversement
+  (essayé dans les deux sens).
+- **Plus simple au quotidien** : la traduction hors ligne (Argos) fonctionne aussi derrière un proxy ; les raccourcis
+  sont aussi posés sur le Bureau, et celui de l'assistant a sa propre icône ; l'assistant signale tout de suite un
+  mot de passe trop court ; une mise à jour range la nouvelle version dans un dossier au nom de l'installation (sous
+  Windows aussi) ; l'assistant prévient avant d'agir sur un ancien dossier gardé après une mise à jour.
 
 ## Les notifications
 
@@ -1581,7 +1584,7 @@ Les mots de J-ed, en une phrase chacun.
 
 Évolutions et améliorations de J-ed, version par version.
 
-### Version 2.0.3 (version candidate, 26 novembre 2026)
+### Version 2.0.3 (2 décembre 2026)
 
 J-ed **sous Linux** (Ubuntu), avec les mêmes garde-fous que sous Windows. Aucun changement de vos données.
 
@@ -1596,9 +1599,12 @@ J-ed **sous Linux** (Ubuntu), avec les mêmes garde-fous que sous Windows. Aucun
 - **Plus robuste** : les journaux de Docker ne peuvent plus remplir le disque (taille limitée) ; sous Linux, le
   fichier de réglages `.env`, qui contient les secrets de l'installation, est réservé à votre compte ; quand Docker
   n'est pas installé ou ne répond pas, les scripts le disent clairement, sans message d'erreur en anglais.
-- **Après les premiers essais sous Ubuntu** : la traduction hors ligne (Argos) fonctionne aussi derrière un proxy ;
-  les raccourcis sont aussi posés sur le Bureau ; l'assistant signale tout de suite un mot de passe trop court ; un
-  numéro tapé au lieu de la touche Entrée n'est plus perdu.
+- **Sauvegardes d'un système à l'autre** : une sauvegarde faite sous Windows se restaure sous Linux, et inversement
+  (essayé dans les deux sens).
+- **Plus simple au quotidien** : la traduction hors ligne (Argos) fonctionne aussi derrière un proxy ; les raccourcis
+  sont aussi posés sur le Bureau, et celui de l'assistant a sa propre icône ; l'assistant signale tout de suite un
+  mot de passe trop court ; une mise à jour range la nouvelle version dans un dossier au nom de l'installation (sous
+  Windows aussi) ; l'assistant prévient avant d'agir sur un ancien dossier gardé après une mise à jour.
 
 ### Version 2.0.2 (24 novembre 2026)
 
