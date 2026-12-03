@@ -363,6 +363,8 @@ $valeurs = [ordered]@{
     AI_KEYS_ENCRYPTION_KEY = (Cle-Fernet)
     POSTGRES_PASSWORD = (Aleatoire 32 $alnum)
     COMPOSE_PROFILES = $(if ($SansArgos) { '' } else { 'argos' })
+    # 2.0.4 (lot 3) : système de l'ordinateur, pour le nom et le manifeste des sauvegardes.
+    JED_SYSTEME = $(if ($SousLinux) { 'linux' } else { 'windows' })
 }
 if ($DossierSauvegardes) { $valeurs['DOSSIER_SAUVEGARDES'] = $DossierSauvegardes }
 if ($Proxy) {

@@ -98,6 +98,7 @@ class InstallerRunTests(SimpleTestCase):
         self.assertEqual((v["COMPOSE_PROJECT_NAME"], v["WEB_PORT"]), ("jed-2", str(self.port)))
         self.assertEqual(v["DOSSIER_SAUVEGARDES"], str(self.tmp / "sauvegardes"))
         self.assertEqual(v["COMPOSE_PROFILES"], "argos")
+        self.assertEqual(v["JED_SYSTEME"], "linux", "2.0.4 (lot 3) : système, pour le nom des sauvegardes")
         self.assertEqual(v["HTTPS_PROXY"], "http://proxy.exemple:3128")
         self.assertIn("ollama", v["NO_PROXY"])
         self.assertEqual(len(v["DJANGO_SECRET_KEY"]), 64)

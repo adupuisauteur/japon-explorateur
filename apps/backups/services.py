@@ -74,6 +74,21 @@ def _archive_files(target_dir):
     return out
 
 
+def nom_sauvegarde(stamp, kind):
+    """2.0.4 (lot 3, décision du 01/12) : « sauvegarde-20261203-061000-full-2.0.4-windows.tar ».
+
+    La date reste au début (l'ordre alphabétique reste l'ordre des dates) et le nom commence toujours par
+    « sauvegarde- » : les scripts, y compris ceux des versions déjà publiées, cherchent « sauvegarde-*.tar ».
+    Le système manque tant que l'installation n'a pas été mise à jour (pas de ligne JED_SYSTEME dans le .env).
+    """
+    import re
+
+    morceaux = [f"sauvegarde-{stamp}-{kind}", re.sub(r"[^0-9A-Za-z.]", "", settings.APP_VERSION)]
+    if settings.JED_SYSTEME:
+        morceaux.append(settings.JED_SYSTEME)
+    return "-".join(m for m in morceaux if m) + ".tar"
+
+
 def create_backup(kind="full", user=None, scheduled=False):
     from apps.core.models import AppSettings
 
@@ -103,9 +118,12 @@ def create_backup(kind="full", user=None, scheduled=False):
                 # 2.0.4 : empreinte de la clé de chiffrement des clés d'API (16 caractères, SHA-256) ; elle ne
                 # permet pas de retrouver la clé.
                 "cle_chiffrement_empreinte": _empreinte_cle(),
+                # 2.0.4 (lot 3) : origine de la sauvegarde (vide si inconnue : installation pas encore mise à jour).
+                "systeme": settings.JED_SYSTEME,
+                "installation": settings.JED_INSTALLATION,
             }
             (tmp / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-            archive = settings.BACKUP_DIR / f"sauvegarde-{stamp}-{kind}.tar"
+            archive = settings.BACKUP_DIR / nom_sauvegarde(stamp, kind)
             with tarfile.open(archive, "w") as tar:
                 for p in parts + [tmp / "manifest.json"]:
                     tar.add(p, arcname=p.name)

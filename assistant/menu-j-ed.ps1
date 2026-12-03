@@ -496,6 +496,9 @@ function Restore-Sauvegarde {
         return
     }
     Write-Host ''
+    # 2.0.4 (lot 3) : origine lue dans la sauvegarde (version de J-ed, système, installation, date).
+    Write-Host "  $((Get-OrigineSauvegardeJed $fichier).Texte)" -ForegroundColor Cyan
+    Write-Host ''
     Write-Host 'Où restaurer cette sauvegarde ?'
     Write-Host '   1. Dans une nouvelle installation (conseillé : rien d''existant n''est touché)'
     if ($choisie) { Write-Host "   2. Dans « $($choisie.Nom) » : sa base actuelle sera REMPLACÉE (une sauvegarde de sécurité est faite avant)" }

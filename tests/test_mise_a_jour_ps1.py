@@ -185,6 +185,19 @@ class UpdateScriptRunTests(SimpleTestCase):
         env = (self.destination() / ".env").read_text(encoding="utf-8-sig")
         self.assertIn("\nCOMPOSE_PROFILES=argos\n", env)
         self.assertIn("ligne COMPOSE_PROFILES=argos ajoutée", result.stdout)
+        self.assertIn("\nJED_SYSTEME=linux\n", env, "2.0.4 (lot 3) : système ajouté au .env repris")
+        self.assertEqual(env.count("JED_SYSTEME="), 1)
+
+    def test_system_line_of_another_computer_is_corrected(self):
+        """2.0.4 (lot 3) : un .env venu d'un ordinateur Windows (migration) prend le système de celui-ci."""
+        # (fins de ligne LF : le faux docker ne lit pas les CRLF)
+        self.write_env(f"COMPOSE_PROJECT_NAME=jed-essai\nWEB_PORT=8000\nJED_SYSTEME=windows\n"
+                       f"POSTGRES_PASSWORD={SECRET_FICTIF}\n")
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        brut = (self.destination() / ".env").read_bytes().decode("utf-8-sig")
+        self.assertIn("\nJED_SYSTEME=linux\nPOSTGRES_PASSWORD=", brut, "seule la ligne change, fins de ligne gardées")
+        self.assertEqual(brut.count("JED_SYSTEME="), 1)
 
     def test_existing_profiles_line_is_respected(self):
         for line, message in (("COMPOSE_PROFILES=hors-ligne", ""), ("COMPOSE_PROFILES=", "Argos reste désactivé")):

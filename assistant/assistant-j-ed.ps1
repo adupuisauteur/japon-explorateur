@@ -913,8 +913,10 @@ function Show-RestaurationJed {
     if ($d.ShowDialog() -ne 'OK') { return }
     $fichier = $d.FileName
 
-    $f = New-FenetreJed 'Restaurer une sauvegarde' 680 380
+    $f = New-FenetreJed 'Restaurer une sauvegarde' 680 430
     $f.Controls.Add((New-EtiquetteJed "Sauvegarde : $fichier" 16 14 640 44))
+    # 2.0.4 (lot 3) : origine lue dans la sauvegarde (version de J-ed, système, installation, date).
+    $f.Controls.Add((New-EtiquetteJed (Get-OrigineSauvegardeJed $fichier).Texte 16 240 640 44))
     $rNouvelle = New-Object System.Windows.Forms.RadioButton
     $rNouvelle.Text = 'Dans une nouvelle installation (conseillé : rien d''existant n''est touché)'
     $rNouvelle.Location = New-Object System.Drawing.Point(16, 66); $rNouvelle.Size = New-Object System.Drawing.Size(640, 26)
@@ -932,9 +934,9 @@ function Show-RestaurationJed {
     $note = New-EtiquetteJed ("Bon à savoir : si la sauvegarde vient d'une autre installation de cet ordinateur, l'assistant propose de reprendre " +
         "sa clé de chiffrement : les clés d'API restent alors utilisables. Sinon, chaque utilisateur concerné est prévenu " +
         "dans J-ed qu'il doit ressaisir les siennes. Une sauvegarde d'une version plus ancienne est mise à niveau au redémarrage.") 16 146 640 90
-    $bOk = New-BoutonJed 'Continuer' 316 280 160
+    $bOk = New-BoutonJed 'Continuer' 316 330 160
     $bOk.DialogResult = 'OK'
-    $bNon = New-BoutonJed 'Annuler' 496 280 160
+    $bNon = New-BoutonJed 'Annuler' 496 330 160
     $bNon.DialogResult = 'Cancel'
     $f.CancelButton = $bNon
     $f.Controls.AddRange(@($rNouvelle, $rExistante, $note, $bOk, $bNon))

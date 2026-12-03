@@ -2230,6 +2230,73 @@ function Get-MessageClesRestaurationJed($Bilan, [string]$Reprise) {
 
 # --- Restaurer une sauvegarde ----------------------------------------------------------------------------
 
+function Read-ManifesteSauvegardeJed([string]$Fichier) {
+    <# 2.0.4 (lot 3) : manifeste (manifest.json) d'une sauvegarde .tar, lu sans rien décompresser ni démarrer
+       (lecture des en-têtes du format tar, en sautant les gros éléments). $null si illisible. #>
+    if (-not (Test-Path -LiteralPath $Fichier -PathType Leaf)) { return $null }
+    $fs = $null
+    try {
+        $fs = [System.IO.File]::OpenRead($Fichier)
+        $entete = New-Object byte[] 512
+        for ($n = 0; $n -lt 64; $n++) {
+            if ($fs.Read($entete, 0, 512) -ne 512) { return $null }
+            $nom = [System.Text.Encoding]::ASCII.GetString($entete, 0, 100).Trim([char]0)
+            if (-not $nom) { return $null }
+            [long]$taille = 0
+            if (($entete[124] -band 0x80) -ne 0) {
+                for ($i = 125; $i -lt 136; $i++) { $taille = ($taille * 256) + $entete[$i] }
+            } else {
+                $t = [System.Text.Encoding]::ASCII.GetString($entete, 124, 12).Trim([char]0, ' ')
+                if ($t) { $taille = [Convert]::ToInt64($t, 8) }
+            }
+            # Type d'élément : seul un fichier ordinaire compte (pas un en-tête « pax » ou GNU, qui peut porter le
+            # même nom, par exemple « PaxHeaders.0/manifest.json » avec le tar de Linux).
+            $type = [char]$entete[156]
+            if (($type -eq '0' -or $type -eq [char]0) -and ($nom -eq 'manifest.json' -or $nom.EndsWith('/manifest.json'))) {
+                if ($taille -le 0 -or $taille -gt 1MB) { return $null }
+                $donnees = New-Object byte[] $taille
+                $lu = 0
+                while ($lu -lt $taille) {
+                    $k = $fs.Read($donnees, $lu, [int]($taille - $lu))
+                    if ($k -le 0) { return $null }
+                    $lu += $k
+                }
+                return ([System.Text.Encoding]::UTF8.GetString($donnees) | ConvertFrom-Json)
+            }
+            [void]$fs.Seek([long]([Math]::Ceiling($taille / 512.0) * 512), [System.IO.SeekOrigin]::Current)
+        }
+    } catch { return $null } finally { if ($fs) { $fs.Dispose() } }
+    return $null
+}
+
+function Get-OrigineSauvegardeJed([string]$Fichier) {
+    <# 2.0.4 (lot 3, décision du 01/12) : d'où vient une sauvegarde, lu dans son manifeste (aussi pour les anciennes
+       sauvegardes, dont le nom ne le dit pas). Version, Systeme (windows, linux ou ''), Installation, Date, Texte
+       (« faite par J-ed 2.0.2 sous Windows le 03/12/2026 à 06:10 (installation « jed »)… »). #>
+    $m = Read-ManifesteSauvegardeJed $Fichier
+    $r = [pscustomobject]@{ Lu = $false; Version = ''; Systeme = ''; Installation = ''; Date = ''; Texte = '' }
+    if ($null -eq $m) {
+        $r.Texte = 'Origine inconnue : le contenu de ce fichier n''a pas pu être lu (est-ce bien une sauvegarde de J-ed ?).'
+        return $r
+    }
+    $r.Lu = $true
+    $r.Version = "$($m.application_version)"
+    $r.Systeme = "$($m.systeme)".ToLower()
+    $r.Installation = "$($m.installation)"
+    try { $r.Date = ([DateTimeOffset]::Parse("$($m.created_at)", [Globalization.CultureInfo]::InvariantCulture)).ToLocalTime().ToString('dd/MM/yyyy à HH:mm') } catch { }
+    $texte = 'Faite par J-ed'
+    if ($r.Version) { $texte += " $($r.Version)" }
+    switch ($r.Systeme) {
+        'windows' { $texte += ' sous Windows' }
+        'linux' { $texte += ' sous Linux' }
+        default { $texte += ' (système non indiqué : sauvegarde d''avant la 2.0.4, ou installation pas encore mise à jour)' }
+    }
+    if ($r.Date) { $texte += ", le $($r.Date)" }
+    if ($r.Installation) { $texte += ", installation « $($r.Installation) »" }
+    $r.Texte = $texte + '.'
+    return $r
+}
+
 function Invoke-RestaurationJed {
     <# Restaure une sauvegarde (.tar) dans une installation démarrée : copie dans le conteneur, puis
        « restore_backup --yes » (l'utilisateur a tapé RESTAURER dans l'assistant) ; J-ed fait toujours sa

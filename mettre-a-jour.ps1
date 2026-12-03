@@ -619,6 +619,21 @@ if ($PSBoundParameters.ContainsKey('DossierSauvegardes') -and -not (Lire-Env $En
     if ($SousLinux) { $ouVisible = 'visible sur l''ordinateur' }   # 2.0.3
     Add-Content -LiteralPath $EnvNouveau -Value "`r`n# Ajouté par mettre-a-jour.ps1 : copie des sauvegardes $ouVisible`r`nDOSSIER_SAUVEGARDES=$DossierSauvegardes" -Encoding UTF8
 }
+# 2.0.4 (lot 3) : système de l'ordinateur (nom et manifeste des sauvegardes). Écrit ou corrigé à chaque mise à jour :
+# un .env venu d'un autre ordinateur (migration) prend ainsi le bon système.
+$SystemeIci = 'windows'
+if ($SousLinux) { $SystemeIci = 'linux' }
+if ((Lire-Env $EnvNouveau 'JED_SYSTEME') -ne $SystemeIci) {
+    $TexteEnv = [System.IO.File]::ReadAllText($EnvNouveau)
+    if ($TexteEnv -match '(?m)^\s*JED_SYSTEME\s*=') {
+        # Ligne présente avec un autre système : seule cette ligne change (fins de ligne gardées).
+        $TexteEnv = [regex]::Replace($TexteEnv, '(?m)^\s*JED_SYSTEME\s*=[^\r\n]*', "JED_SYSTEME=$SystemeIci")
+        [System.IO.File]::WriteAllText($EnvNouveau, $TexteEnv, (New-Object System.Text.UTF8Encoding($false)))
+    } else {
+        Add-Content -LiteralPath $EnvNouveau -Value "`r`n# Ajouté par mettre-a-jour.ps1 : système de l'ordinateur (nom des sauvegardes)`r`nJED_SYSTEME=$SystemeIci" -Encoding UTF8
+    }
+    Proteger-Fichier $EnvNouveau
+}
 # 2.0.0 (lot 7) : Argos fait partie de l'installation standard. La ligne COMPOSE_PROFILES le démarre avec J-ed ;
 # elle n'est ajoutée que si elle manque. Laissée vide (« COMPOSE_PROFILES= »), elle désactive Argos : respecté.
 $LigneProfils = @(Get-Content -LiteralPath $EnvNouveau -Encoding UTF8 | Where-Object { $_ -match '^\s*COMPOSE_PROFILES\s*=' })

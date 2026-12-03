@@ -189,6 +189,47 @@ def prevenir_titulaires(cles):
     return envoyes
 
 
+def comptes_avec_cles():
+    """2.0.4 (lot 3) : {compte : [services]} des comptes actifs qui ont au moins une clé d'API enregistrée."""
+    from django.contrib.auth import get_user_model
+
+    ia, moteurs = _libelles()
+    par_compte = {}
+    for table, _pk, user_id, code, _jeton, status in _lignes():
+        if status == "revoked":
+            continue
+        par_compte.setdefault(user_id, set()).add((table, (ia if table == "ia" else moteurs).get(code, code)))
+    comptes = get_user_model().objects.filter(pk__in=list(par_compte), is_active=True)
+    return {u: sorted(par_compte[u.pk], key=lambda c: c[1]) for u in comptes}
+
+
+def prevenir_migration(date_prevue=""):
+    """2.0.4 (lot 3, décision c du 02/12) : avant un changement d'ordinateur, chaque titulaire de clés d'API est
+    prévenu (notification « Clés d'API ») de garder une copie de ses clés. Renvoie le nombre de comptes prévenus.
+    Aucune clé n'est lue ni montrée."""
+    from django.urls import reverse
+
+    from apps.notifications.services import notify
+
+    quand = f" (le {date_prevue})" if date_prevue else ""
+    envoyes = 0
+    for user, cles in comptes_avec_cles().items():
+        services = [service for _table, service in cles]
+        if len(services) == 1:
+            titre = f"J-ed va changer d'ordinateur{quand} : gardez une copie de votre clé {services[0]}"
+        else:
+            titre = f"J-ed va changer d'ordinateur{quand} : gardez une copie de vos clés d'API"
+        corps = (f"L'administrateur prépare le passage de J-ed sur un autre ordinateur{quand}. Vos clés d'API "
+                 f"({', '.join(services)}) devraient suivre ; par précaution, vérifiez que vous en avez une copie "
+                 "en lieu sûr (gestionnaire de mots de passe, site du service). J-ed ne réaffiche jamais une clé : "
+                 "si elle était à ressaisir sur le nouvel ordinateur, vous la reprendriez là.")
+        lien = reverse("ai:providers") if any(t == "ia" for t, _s in cles) else reverse("translation:engines")
+        if notify(user, "api_keys", titre, body=corps, link=lien, severity="info",
+                  group_key="cles-api-migration") is not None:
+            envoyes += 1
+    return envoyes
+
+
 def essayer_cles(candidates):
     """Pour chaque clé de chiffrement proposée : nombre de clés d'API enregistrées qu'elle sait relire.
 

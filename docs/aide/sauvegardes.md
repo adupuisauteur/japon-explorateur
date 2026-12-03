@@ -14,6 +14,11 @@ exports et un manifeste d'empreintes.
 - **Copie hors de Docker** : avec `DOSSIER_SAUVEGARDES=C:\chemin\vers\sauvegardes` dans `.env`, chaque sauvegarde est
   copiée dans ce dossier de Windows. Le script de mise à jour le règle pour vous.
 - J-ed ne supprime **jamais** ces copies : faites le ménage vous-même si la place manque.
+- **Nom des fichiers** (2.0.4) : date, type, version de J-ed et système, par exemple
+  `sauvegarde-20261203-061000-full-2.0.4-windows.tar`. Le système apparaît après la mise à jour en 2.0.4. Les
+  anciennes sauvegardes gardent leur nom ; l'assistant lit leur origine dans leur contenu.
+- **Changer d'ordinateur** : le cadre « Prévenir avant un changement d'ordinateur » demande aux titulaires de clés d'API d'en garder une
+  copie. Toute la démarche est dans [Passer J-ed sur un autre ordinateur](aide:changer-d-ordinateur).
 
 ## Restaurer
 

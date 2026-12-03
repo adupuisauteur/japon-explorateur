@@ -417,6 +417,12 @@ Verifier ([bool]$s.Ok) "sauvegarde faite : $($s.Message)"
 $Tar = Get-ChildItem -LiteralPath $SauvA -Filter 'sauvegarde-*.tar' -File -ErrorAction SilentlyContinue |
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
 Verifier ($null -ne $Tar) 'sauvegarde copiée dans le dossier des sauvegardes'
+# 2.0.4 (lot 3) : nom avec la version et le système ; origine lue dans le manifeste, comme l'assistant.
+if ($Tar) {
+    Verifier ($Tar.Name -match '^sauvegarde-\d{8}-\d{6}-full-[0-9][0-9.]*(rc\d+)?-linux\.tar$') "nom de la sauvegarde avec version et système : $($Tar.Name)"
+    $Origine = Get-OrigineSauvegardeJed $Tar.FullName
+    Verifier ($Origine.Lu -and $Origine.Systeme -eq 'linux' -and $Origine.Installation -eq 'jed-essai-ci') "origine lue dans la sauvegarde : $($Origine.Texte)"
+}
 
 # --- E4b Mode « réseau local » (2.0.4, lot 2) ---------------------------------------------------------------
 # Ouvert avant les mises à jour : E5 à E7 vérifient aussi qu'il survit au retour automatique et à la mise à jour.

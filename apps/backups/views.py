@@ -16,8 +16,11 @@ from .services import create_backup, restore_backup, verify_backup
 
 @admin_required
 def backup_list(request):
+    from apps.ai.cles import comptes_avec_cles
+
     return render(request, "backups/list.html", {
         "jobs": BackupJob.objects.all()[:50], "settings_obj": AppSettings.get(),
+        "comptes_cles": len(comptes_avec_cles()),
         "backup_dir": settings.BACKUP_DIR, "external": settings.BACKUP_EXTERNAL_DIR,
         "external_host": settings.BACKUP_EXTERNAL_HOST_DIR,
     })
@@ -72,4 +75,17 @@ def backup_restore(request, pk):
         return redirect("backups:list")
     messages.success(request, " ".join(log) + f" Une sauvegarde de sécurité a été créée avant restauration : {safety.path}. "
                                               "Reconnectez-vous si nécessaire.")
+    return redirect("backups:list")
+
+
+@admin_required
+@require_POST
+def backup_warn_users(request):
+    """2.0.4 (lot 3) : prévenir les titulaires de clés d'API avant un changement d'ordinateur."""
+    from apps.ai.cles import prevenir_migration
+
+    date_prevue = request.POST.get("date_prevue", "").strip()[:40]
+    n = prevenir_migration(date_prevue)
+    log_action(request, "backup.warn_users", None, f"{n} compte(s) prévenu(s) avant un changement d'ordinateur")
+    messages.success(request, f"{n} compte(s) prévenu(s)." if n else "Aucun compte n'a de clé d'API : personne à prévenir.")
     return redirect("backups:list")

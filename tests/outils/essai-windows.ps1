@@ -268,4 +268,20 @@ try {
     }
 } catch { Verifier $false "W8, « Vérifier » : $($_.Exception.Message)" }
 
+# --- W9 Origine d'une sauvegarde (2.0.4, lot 3) ------------------------------------------------------------
+# Lecture du manifeste par Windows PowerShell 5.1, dans une archive faite par le tar de Windows (bsdtar).
+Etape 'W9 Origine d''une sauvegarde lue par l''assistant (manifeste dans le .tar)'
+try {
+    $dossierTar = [System.IO.Path]::Combine($Dossier, 'sauvegarde-essai')
+    New-Item -ItemType Directory -Force -Path $dossierTar | Out-Null
+    [System.IO.File]::WriteAllBytes([System.IO.Path]::Combine($dossierTar, 'database.dump'), (New-Object byte[] 1048593))
+    [System.IO.File]::WriteAllText([System.IO.Path]::Combine($dossierTar, 'manifest.json'),
+        '{"application_version": "2.0.4", "systeme": "windows", "installation": "jed-essai-win", "created_at": "2026-12-03T05:10:00+00:00"}')
+    $tarEssai = [System.IO.Path]::Combine($Dossier, 'sauvegarde-20261203-061000-full-2.0.4-windows.tar')
+    & tar.exe -cf $tarEssai -C $dossierTar database.dump manifest.json
+    Verifier ($LASTEXITCODE -eq 0) 'archive .tar faite par le tar de Windows'
+    $o = Get-OrigineSauvegardeJed $tarEssai
+    Verifier ($o.Lu -and $o.Version -eq '2.0.4' -and $o.Systeme -eq 'windows' -and $o.Installation -eq 'jed-essai-win') "origine lue : $($o.Texte)"
+} catch { Verifier $false "W9 : $($_.Exception.Message)" }
+
 Terminer

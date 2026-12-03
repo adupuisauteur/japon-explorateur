@@ -20,6 +20,13 @@ environ.Env.read_env(BASE_DIR / ".env", overwrite=False)
 
 # Numéro de version unique : fichier VERSION à la racine (application, rapports, archive livrée).
 APP_VERSION = (BASE_DIR / "VERSION").read_text(encoding="utf-8").strip()
+# 2.0.4 (lot 3) : système de l'ordinateur (« windows » ou « linux »), écrit dans le .env par l'installation et la mise
+# à jour (le conteneur tourne toujours sous Linux et ne peut pas le savoir), et nom de l'installation. Ils figurent
+# dans le nom et le manifeste des sauvegardes. Vide pour une installation pas encore mise à jour.
+JED_SYSTEME = env("JED_SYSTEME", default="").strip().lower()
+if JED_SYSTEME not in ("windows", "linux"):
+    JED_SYSTEME = ""
+JED_INSTALLATION = env("COMPOSE_PROJECT_CHECK", default="").strip()
 # 2.0.0 : nom affiché de l'application. Les noms techniques (projet Docker, images, volumes, dépôt) ne changent pas.
 APP_NAME = "J-ed"
 # 2.0.1 (lot 0) : licence et code source. J-ed est sous GNU AGPL v3.0 ou toute version ultérieure. L'article 13 de
