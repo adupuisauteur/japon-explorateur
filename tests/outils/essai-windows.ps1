@@ -238,11 +238,12 @@ try {
     $avis = @(Get-AvisReseauJed -Cartes @($profils.Keys) -Port $PortEssai)
     Verifier $true "types de réseau, adresses et avertissements lus sans exception ($($profils.Count) réseau(x), $($avis.Count) avertissement(s))"
     # Certificat : un certificat racine de Windows, écrit en PEM comme celui de Caddy ; empreintes lues par .NET Framework.
-    $racine = Get-ChildItem Cert:\LocalMachine\Root | Select-Object -First 1
+    # 2.0.4 (Essais du 04/12) : pas « $racine », qui est le même nom que $Racine (dossier du dépôt) pour PowerShell.
+    $certRacine = Get-ChildItem Cert:\LocalMachine\Root | Select-Object -First 1
     $cert = [System.IO.Path]::Combine($Dossier, 'J-ed-certificat-reseau-jed-essai-win.crt')
-    [System.IO.File]::WriteAllText($cert, "-----BEGIN CERTIFICATE-----`n" + [Convert]::ToBase64String($racine.RawData, 'InsertLineBreaks') + "`n-----END CERTIFICATE-----`n")
+    [System.IO.File]::WriteAllText($cert, "-----BEGIN CERTIFICATE-----`n" + [Convert]::ToBase64String($certRacine.RawData, 'InsertLineBreaks') + "`n-----END CERTIFICATE-----`n")
     $e = Get-EmpreintesCertificatJed $cert
-    Verifier ($null -ne $e -and $e.Sha1 -eq $racine.Thumbprint) "empreinte SHA-1 du certificat lue comme Windows l'affiche ($($e.Sha1))"
+    Verifier ($null -ne $e -and $e.Sha1 -eq $certRacine.Thumbprint) "empreinte SHA-1 du certificat lue comme Windows l'affiche ($($e.Sha1))"
     $lisez = New-LisezMoiReseauJed -Certificat $cert -Adresses @("https://pc-essai.local:$PortEssai") -NomInstallation 'jed-essai-win' -Port $PortEssai
     $html = [System.IO.File]::ReadAllText($lisez)
     Verifier ($html.Contains($e.Sha256) -and $html.Contains('Autorités de certification racines de confiance')) "mode d'emploi écrit en UTF-8 : $lisez"
@@ -295,9 +296,7 @@ try {
     $u = Unprotect-TexteMotDePasseJed $j 'mot-de-passe-essai-windows'
     Verifier ($u.Ok -and $u.Texte.Contains('AI_KEYS_ENCRYPTION_KEY=fictive=')) 'chiffré puis relu avec le bon mot de passe'
     Verifier ((Unprotect-TexteMotDePasseJed $j 'mauvais').Message -eq 'Mot de passe incorrect.') 'mauvais mot de passe reconnu'
-    # 2.0.4 (Essais du 04/12) : Combine à 5 morceaux échoue sous Windows PowerShell 5.1 (« Illegal characters in
-    # path ») ; en deux fois, comme partout ailleurs.
-    $fixture = [System.IO.File]::ReadAllText([System.IO.Path]::Combine([System.IO.Path]::Combine($Racine, 'tests', 'fixtures'), 'migration', 'cles-secretes.jed'))
+    $fixture = [System.IO.File]::ReadAllText([System.IO.Path]::Combine($Racine, 'tests', 'fixtures', 'migration', 'cles-secretes.jed'))
     $v = Unprotect-TexteMotDePasseJed $fixture 'mot-de-passe-fictif-des-tests'
     Verifier ($v.Ok -and $v.Texte.Contains('AI_KEYS_ENCRYPTION_KEY=hifh3TxoJnRl9jVI7BqIrVRJ7e1DNU-dF_kCws0JKLw=')) 'fichier chiffré sous Linux relu sous Windows'
 } catch { Verifier $false "W10 : $($_.Exception.Message)" }
