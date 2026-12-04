@@ -1,5 +1,56 @@
 # Historique des versions
 
+## 2.0.4 — version candidate rc1 (4 décembre 2026)
+
+**Réseau local, sessions, migration.** J-ed peut être montré aux autres ordinateurs du réseau local (HTTPS par un
+relais Caddy), suit les sessions ouvertes (une seule par compte par défaut), et passe d'un ordinateur à l'autre par
+« Exporter / Importer l'installation ». Décisions D1 à D12 de la note de version (27 novembre et 2 décembre 2026).
+**Données** : migrations seulement additives (`accounts 0002`, `core 0007` ; trois migrations de listes de choix sans
+instruction SQL), avec les valeurs par défaut aussi dans la base, pour que le retour automatique à la 2.0.3 reste
+possible (essai aller-retour fait).
+
+- Lot 1 — **clés d'API « à ressaisir »** (D5) : état `a_ressaisir` des clés des IA et des moteurs de traduction,
+  posé au démarrage (`manage.py verifier_cles_api`, après `migrate`, sans jamais bloquer le démarrage) quand une clé
+  n'est pas lisible avec `AI_KEYS_ENCRYPTION_KEY` ; jamais effacée ; notification « Clés d'API » à chaque titulaire ;
+  « Vérifier » et l'état de l'installation les comptent (à surveiller). Après une restauration, l'assistant et le
+  menu essaient la clé de chiffrement des autres installations de l'ordinateur (`essayer_cle_chiffrement`, par
+  l'entrée standard) et proposent de la reprendre (seule la ligne du `.env` est écrite, copie gardée, puis `up -d`).
+  Empreinte de la clé dans le manifeste des sauvegardes. Correction : la page « Moteurs » présentait DeepL et Google
+  comme des moteurs locaux (`do_not_call_in_templates`).
+- Lot 2 — **mode « réseau local »** (D1 à D4) : service `caddy` (profil `reseau`, image `caddy:2.11-alpine`, port
+  `JED_RESEAU_PORT`, 8443 par défaut ; `tls internal`, autorité gardée dans le volume `caddy-data` ; réseaux privés
+  seulement ; jeton `JED_RESEAU_JETON` ajouté à chaque demande relayée) ; filtre `ReseauLocalMiddleware` (demande
+  venue du réseau = HTTPS, cookies `Secure`, jamais de redirection ni de HSTS : `http://localhost` reste utilisable
+  sur l'ordinateur) ; `Start-ModeReseauJed`, `Open-`/`Close-ModeReseauJed` (retour automatique au mode local en cas
+  d'échec) ; règle d'entrée du pare-feu de Windows (réseaux privés seulement, accord de Windows demandé) ; certificat
+  et mode d'emploi HTML (empreintes SHA-1 et SHA-256) sur le Bureau ; une seule installation ouverte à la fois ;
+  fenêtre (7e bouton de maintenance, rappel orange) et menu (entrée 7, ligne jaune) ; « Vérifier » : relais, adresse
+  IP changée, pare-feu, réseau « public ». Aide « Montrer J-ed depuis un autre PC ».
+- Lot 2 bis — **sessions** (D9 à D12) : tables `SessionOuverte` et `ReglageSession`, réglages `sessions_multiples`
+  (faux) et `inactivite_reseau_minutes` (30) ; une seule session par compte par défaut, **y compris sur le même
+  ordinateur** (un deuxième navigateur ferme la session du premier) ; plusieurs sessions possibles pour tous ou pour
+  un compte ; déconnexion sans activité **seulement pour les sessions venues du réseau**, avertissement 5 minutes
+  avant et « Rester connecté » (les actualisations automatiques, en-tête `X-Jed-Auto`, ne comptent pas) ; page
+  « Mes sessions ouvertes », sessions dans la fiche d'un compte ; fermeture des sessions au changement de mot de
+  passe, à la désactivation, à l'anonymisation et par « Mot de passe oublié » ; sessions hors de la sauvegarde de
+  secours, vidées après une restauration.
+- Lot 3 — **passer J-ed sur un autre ordinateur** (D6, D7) : nom des sauvegardes
+  `sauvegarde-<date>-<type>-<version>-<système>.tar` (`JED_SYSTEME` écrit par l'installation et la mise à jour) ;
+  manifeste avec système et installation ; origine d'une sauvegarde lue dans le `.tar` par l'assistant
+  (`Read-ManifesteSauvegardeJed`) ; « Prévenir les utilisateurs qui ont des clés d'API » (Administration →
+  Sauvegardes, commande `prevenir_migration`) ; **« Exporter l'installation »** (dossier `J-ed-migration-<nom>-<date>` :
+  sauvegarde vérifiée, `cles-secretes.jed` chiffré par mot de passe — PBKDF2-SHA256, AES-256-CBC, HMAC-SHA256 —,
+  paquets Argos et modèles d'IA locale au choix, `migration.json` avec tailles et SHA-256, `LISEZ-MOI.html`) et
+  **« Importer l'installation »** (contrôle de chaque fichier, nouvelle installation, clés reprises, restauration,
+  paquets, vérification de la migration ; refus d'une sauvegarde d'une version plus récente) ; fenêtre et menu
+  (entrées 8 et 9). Aide « Passer J-ed sur un autre ordinateur ».
+- Lot 4 : `VERSION` et images 2.0.4 ; historique (« Quoi de neuf ») ; README ; mode d'emploi du réseau et aide :
+  exceptions du proxy sur l'autre ordinateur (réseau d'entreprise) ; Essais Docker : scénarios « depuis la 2.0.3
+  publiée, mise à jour par le menu » ; deux défauts de l'outil d'essai Windows corrigés (W8, W10).
+- Essais GitHub avec le vrai Docker : E4b (relais Caddy en HTTPS), E7c (retour au mode local), E8 et E8b (clés « à
+  ressaisir » puis reprises), E8c (export puis import, clés d'API toujours utilisables) ; Essais Windows W8 (vraie
+  règle du pare-feu), W9 (origine d'une sauvegarde), W10 (clés chiffrées sous Windows PowerShell 5.1).
+
 ## 2.0.3 — 2 décembre 2026
 
 **J-ed sous Linux (Ubuntu).** Un menu dans le Terminal (`j-ed.sh`), jumeau de la fenêtre de Windows, installe J-ed,

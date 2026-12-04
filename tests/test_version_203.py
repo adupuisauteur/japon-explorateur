@@ -13,16 +13,11 @@ def read(name):
 
 
 class Version203Tests(SimpleTestCase):
-    def test_version_is_203(self):
-        self.assertEqual(read("VERSION").strip(), "2.0.3")
-        self.assertEqual(settings.APP_VERSION, "2.0.3")
-        compose = read("docker-compose.yml")
-        self.assertIn("image: japon-explorateur:2.0.3", compose)
-        self.assertIn("image: japon-explorateur-argos:2.0.3", compose)
+    # 2.0.4 : le numéro de version courant est vérifié par tests/test_version_204.py ; ici, la 2.0.3 reste décrite.
 
-    def test_changelog_and_history_describe_203_first(self):
+    def test_changelog_and_history_describe_203(self):
         changelog = read("CHANGELOG.md")
-        self.assertLess(changelog.index("## 2.0.3"), changelog.index("## 2.0.2"), "la 2.0.3 en tête")
+        self.assertLess(changelog.index("## 2.0.3"), changelog.index("## 2.0.2"))
         history = read("docs/aide/historique-des-versions.md")
         self.assertLess(history.index("## Version 2.0.3"), history.index("## Version 2.0.2"))
         for text in (changelog, history):
@@ -31,7 +26,7 @@ class Version203Tests(SimpleTestCase):
 
     def test_readme_mentions_linux(self):
         readme = read("README.md")
-        self.assertIn("**Version 2.0.3", readme)
+        self.assertIn("**2.0.3** du 2 décembre 2026", readme)
         self.assertIn("AVANT-DE-COMMENCER-LINUX.html", readme)
         self.assertIn("bash j-ed.sh", readme)
 

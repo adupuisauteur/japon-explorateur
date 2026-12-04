@@ -1,6 +1,6 @@
 # J-ed — Guide d'utilisation et de réglages
 
-J-ed 2.0.3. Ce guide reprend l'aide intégrée (menu à votre nom → Aide).
+J-ed 2.0.4. Ce guide reprend l'aide intégrée (menu à votre nom → Aide).
 
 # Premiers pas
 
@@ -68,27 +68,38 @@ Les nouveautés de la dernière version.
 Voici ce qui change dans la dernière version. Les versions précédentes sont décrites dans
 l'**Historique des versions** (Administration).
 
-### Version 2.0.3 (2 décembre 2026)
+### Version 2.0.4 (version candidate, 4 décembre 2026)
 
-J-ed **sous Linux** (Ubuntu), avec les mêmes garde-fous que sous Windows. Aucun changement de vos données.
+Montrer J-ed aux autres ordinateurs de la maison ou du bureau, le passer sur un autre ordinateur, et savoir où votre
+compte est connecté. Vos données sont gardées : la mise à jour ajoute seulement les réglages des sessions.
 
-- **L'assistant J-ed sous Linux** : un menu dans le Terminal (`j-ed.sh`), jumeau de la fenêtre de Windows (mêmes
-  fonctions, même ordre) : installer, mettre à jour (mise à jour sûre, retour automatique), vérifier, sauvegarder,
-  restaurer, mot de passe oublié, raccourcis du menu Applications et du Bureau, « Ça ne marche pas » (aide « L'assistant J-ed »).
-- **Les mêmes scripts sous Windows et sous Linux** (PowerShell 7 sous Linux) : une seule logique à entretenir.
-- **Proxy sous Ubuntu** : l'assistant reprend celui des réglages d'Ubuntu et le donne à Docker pendant la
-  construction.
-- **Avant de commencer (Linux)** : un guide pas à pas (fichier `AVANT-DE-COMMENCER-LINUX.html` de l'archive) pour
-  installer Docker Engine, PowerShell puis J-ed sous Ubuntu, même sans rien connaître à Linux.
-- **Plus robuste** : les journaux de Docker ne peuvent plus remplir le disque (taille limitée) ; sous Linux, le
-  fichier de réglages `.env`, qui contient les secrets de l'installation, est réservé à votre compte ; quand Docker
-  n'est pas installé ou ne répond pas, les scripts le disent clairement, sans message d'erreur en anglais.
-- **Sauvegardes d'un système à l'autre** : une sauvegarde faite sous Windows se restaure sous Linux, et inversement
-  (essayé dans les deux sens).
-- **Plus simple au quotidien** : la traduction hors ligne (Argos) fonctionne aussi derrière un proxy ; les raccourcis
-  sont aussi posés sur le Bureau, et celui de l'assistant a sa propre icône ; l'assistant signale tout de suite un
-  mot de passe trop court ; une mise à jour range la nouvelle version dans un dossier au nom de l'installation (sous
-  Windows aussi) ; l'assistant prévient avant d'agir sur un ancien dossier gardé après une mise à jour.
+- **Montrer J-ed sur le réseau local** (assistant J-ed, Opérations de maintenance) : les autres ordinateurs du réseau
+  ouvrent J-ed par une adresse comme `https://nom-du-pc.local:8443`, en connexion chiffrée, chaque personne avec son
+  propre compte. L'assistant règle le pare-feu de Windows (avec votre accord) et pose sur le Bureau le certificat et
+  un mode d'emploi pour les autres ordinateurs ; « Revenir au mode local » referme. Une seule installation ouverte au
+  réseau à la fois (aide « Montrer J-ed depuis un autre PC »).
+- **Mes sessions ouvertes** (menu à votre nom) : où votre compte est connecté ; fermer une session, ou toutes les
+  autres. **Par défaut, une seule session par compte** : se connecter ailleurs ferme la session précédente, qui le
+  dit à sa prochaine page.
+- **Attention, même sur un seul ordinateur** : ouvrir J-ed avec le même compte dans un **deuxième navigateur** (par
+  exemple Firefox après Edge) ferme la session du premier. Si vous travaillez ainsi, l'administrateur peut autoriser
+  plusieurs sessions (Paramètres, pour tous, ou dans la fiche d'un compte).
+- **Depuis un autre ordinateur du réseau**, une session se ferme après 30 minutes sans activité (réglable dans les
+  Paramètres), avec un avertissement 5 minutes avant et un bouton « Rester connecté ». Jamais sur l'ordinateur où
+  J-ed est installé.
+- **Passer J-ed sur un autre ordinateur** : « Exporter l'installation » prépare un dossier (clé USB, disque externe)
+  avec une sauvegarde vérifiée, les deux clés secrètes protégées par un mot de passe et, si vous le voulez, la
+  traduction hors ligne et les modèles d'IA locale. Sur l'autre ordinateur, « Importer une installation » contrôle
+  chaque fichier et recrée J-ed à l'identique, clés d'API comprises. De Windows vers Linux aussi, et l'inverse (aide
+  « Passer J-ed sur un autre ordinateur »).
+- **Prévenir avant un changement d'ordinateur** (Administration → Sauvegardes) : chaque compte qui a des clés d'API
+  reçoit une notification l'invitant à en garder une copie.
+- **Clés d'API « à ressaisir »** : une clé qui ne peut pas être lue après une restauration (par exemple sur un autre
+  ordinateur) n'est jamais effacée ; elle porte l'étiquette « À ressaisir » et son titulaire est prévenu. Sur le même
+  ordinateur, l'assistant propose de reprendre la clé de chiffrement de l'installation d'origine : rien à ressaisir.
+- **Nom des sauvegardes** : il dit la version de J-ed et le système (par exemple
+  `sauvegarde-20261204-101500-full-2.0.4-windows.tar`) ; avant une restauration, l'assistant affiche d'où vient la
+  sauvegarde.
 
 ## Les notifications
 
@@ -1594,6 +1605,21 @@ informatique d'autoriser le port 8443.
 
 Sous Ubuntu, si le pare-feu ufw est actif, autorisez le port : `sudo ufw allow 8443/tcp`.
 
+### Si l'autre ordinateur passe par un proxy
+
+Sur un réseau d'entreprise ou d'école, le navigateur passe souvent par un **proxy**, qui ne sait pas joindre les
+ordinateurs de votre réseau : l'autre ordinateur affiche alors une page d'erreur du proxy, ou attend sans fin, alors
+que « Vérifier » ne signale rien. Sur **l'autre ordinateur**, ajoutez l'adresse de J-ed aux exceptions du proxy, par
+exemple `192.168.1.20;*.local` (l'adresse en chiffres, puis les noms en `.local`) :
+
+- **Windows** : Paramètres → Réseau et Internet → Proxy → « Configuration manuelle du proxy » (bouton Configurer ou
+  Modifier, selon la version de Windows) ; zone des adresses pour lesquelles le proxy n'est pas utilisé (entrées
+  séparées par des points-virgules) ; Enregistrer.
+- **Ubuntu** : Paramètres → Réseau → Proxy réseau → « Hôtes à ignorer » (entrées séparées par des virgules).
+- **Firefox réglé à part** : Paramètres → Général → Paramètres réseau → « Paramètres… » → « Pas de proxy pour ».
+
+Fermez puis rouvrez le navigateur. Le mode d'emploi posé sur le Bureau le rappelle (« Si ça ne marche pas »).
+
 ## Passer J-ed sur un autre ordinateur
 
 Déménager J-ed (données, comptes, clés d'API) sur un nouvel ordinateur, Windows ou Linux, sans rien perdre.
@@ -1890,6 +1916,39 @@ Les mots de J-ed, en une phrase chacun.
 ## Historique des versions
 
 Évolutions et améliorations de J-ed, version par version.
+
+### Version 2.0.4 (version candidate, 4 décembre 2026)
+
+Montrer J-ed aux autres ordinateurs de la maison ou du bureau, le passer sur un autre ordinateur, et savoir où votre
+compte est connecté. Vos données sont gardées : la mise à jour ajoute seulement les réglages des sessions.
+
+- **Montrer J-ed sur le réseau local** (assistant J-ed, Opérations de maintenance) : les autres ordinateurs du réseau
+  ouvrent J-ed par une adresse comme `https://nom-du-pc.local:8443`, en connexion chiffrée, chaque personne avec son
+  propre compte. L'assistant règle le pare-feu de Windows (avec votre accord) et pose sur le Bureau le certificat et
+  un mode d'emploi pour les autres ordinateurs ; « Revenir au mode local » referme. Une seule installation ouverte au
+  réseau à la fois (aide « Montrer J-ed depuis un autre PC »).
+- **Mes sessions ouvertes** (menu à votre nom) : où votre compte est connecté ; fermer une session, ou toutes les
+  autres. **Par défaut, une seule session par compte** : se connecter ailleurs ferme la session précédente, qui le
+  dit à sa prochaine page.
+- **Attention, même sur un seul ordinateur** : ouvrir J-ed avec le même compte dans un **deuxième navigateur** (par
+  exemple Firefox après Edge) ferme la session du premier. Si vous travaillez ainsi, l'administrateur peut autoriser
+  plusieurs sessions (Paramètres, pour tous, ou dans la fiche d'un compte).
+- **Depuis un autre ordinateur du réseau**, une session se ferme après 30 minutes sans activité (réglable dans les
+  Paramètres), avec un avertissement 5 minutes avant et un bouton « Rester connecté ». Jamais sur l'ordinateur où
+  J-ed est installé.
+- **Passer J-ed sur un autre ordinateur** : « Exporter l'installation » prépare un dossier (clé USB, disque externe)
+  avec une sauvegarde vérifiée, les deux clés secrètes protégées par un mot de passe et, si vous le voulez, la
+  traduction hors ligne et les modèles d'IA locale. Sur l'autre ordinateur, « Importer une installation » contrôle
+  chaque fichier et recrée J-ed à l'identique, clés d'API comprises. De Windows vers Linux aussi, et l'inverse (aide
+  « Passer J-ed sur un autre ordinateur »).
+- **Prévenir avant un changement d'ordinateur** (Administration → Sauvegardes) : chaque compte qui a des clés d'API
+  reçoit une notification l'invitant à en garder une copie.
+- **Clés d'API « à ressaisir »** : une clé qui ne peut pas être lue après une restauration (par exemple sur un autre
+  ordinateur) n'est jamais effacée ; elle porte l'étiquette « À ressaisir » et son titulaire est prévenu. Sur le même
+  ordinateur, l'assistant propose de reprendre la clé de chiffrement de l'installation d'origine : rien à ressaisir.
+- **Nom des sauvegardes** : il dit la version de J-ed et le système (par exemple
+  `sauvegarde-20261204-101500-full-2.0.4-windows.tar`) ; avant une restauration, l'assistant affiche d'où vient la
+  sauvegarde.
 
 ### Version 2.0.3 (2 décembre 2026)
 

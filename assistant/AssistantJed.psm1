@@ -2067,6 +2067,18 @@ J-ed, lancez « Vérifier » dans l'assistant : il signale un réseau de type «
 redémarré.</li>
 <li><b>L'adresse en chiffres ne marche plus</b> (box redémarrée) : sur l'ordinateur J-ed, assistant, Opérations de
 maintenance, « Revenir au mode local », puis « Mettre à jour les adresses ».</li>
+<li><b>Une page d'erreur d'un proxy, ou une attente sans fin</b>, alors que tout le reste est en ordre : le navigateur
+de cet ordinateur passe par un proxy (réseau d'entreprise, d'école…), qui ne sait pas joindre les ordinateurs de votre
+réseau. Ajoutez l'adresse de J-ed aux exceptions du proxy, par exemple <code>192.168.1.20;*.local</code> (l'adresse en
+chiffres, puis les noms en .local) :
+<ul>
+<li>Windows : Paramètres, Réseau et Internet, Proxy, « Configuration manuelle du proxy » (bouton Configurer ou
+Modifier, selon la version de Windows) ; zone des adresses pour lesquelles le proxy n'est pas utilisé (entrées
+séparées par des points-virgules) ; puis Enregistrer ;</li>
+<li>Ubuntu : Paramètres, Réseau, Proxy réseau, « Hôtes à ignorer » (entrées séparées par des virgules) ;</li>
+<li>Firefox réglé à part : Paramètres, Général, Paramètres réseau, « Paramètres… », zone « Pas de proxy pour ».</li>
+</ul>
+Fermez puis rouvrez le navigateur.</li>
 </ul>
 <p class="note">Aide complète : dans J-ed, page d'aide « Montrer J-ed depuis un autre PC ».</p>
 </body></html>

@@ -19,11 +19,12 @@
       E10 réinitialisation de cette installation d'essai : base vide ;
       E11 menu texte (j-ed.sh) : les installations sont listées, en marche.
 
-    Scénario « depuis-2.0.2 » (-Scenario depuis-2.0.2), comme sur la machine de l'utilisateur :
-      D1  la 2.0.2 publiée est téléchargée depuis sa page de version GitHub (empreinte contrôlée) ;
+    Scénarios « depuis-2.0.2 » et « depuis-2.0.3 » (-Scenario depuis-2.0.3), comme sur la machine de l'utilisateur :
+      D1  la version publiée est téléchargée depuis sa page de version GitHub (empreinte contrôlée) ;
       D2  elle est installée par SON installer-j-ed.ps1, avec un compte et le jeu d'essai fictifs ;
-      D3  elle est mise à jour en 2.0.3 PAR LE MENU (j-ed.sh), réponses données comme au clavier ;
-      D4  nouvelle version en service, mêmes notices, .env réservé au compte, journaux limités, « Vérifier ».
+      D3  elle est mise à jour dans la version du dépôt PAR LE MENU (j-ed.sh), réponses données comme au clavier ;
+      D4  nouvelle version en service, mêmes notices, .env réservé au compte, journaux limités, système de
+          l'ordinateur écrit dans le .env (2.0.4), « Vérifier ».
 
     Avec -Proxy (scénario « proxy ») : les installations reçoivent ce proxy (comme le menu le fait), et rien
     d'autre ne le connaît (le terminal n'a pas de proxy, comme dans la recette). L'accès direct à Internet doit
@@ -36,7 +37,7 @@
     Dossier de travail (installations, sauvegardes, archives, journaux).
 
 .PARAMETER Scenario
-    complet (par défaut : E1 à E11) ou depuis-2.0.2 (D1 à D4).
+    complet (par défaut : E1 à E11), depuis-2.0.2 ou depuis-2.0.3 (D1 à D4).
 
 .PARAMETER Proxy
     Adresse du proxy d'essai (http://adresse:port) ; vide : aucun proxy.
@@ -52,7 +53,7 @@
 param(
     [string]$Dossier,
     [int]$Port = 8061,
-    [ValidateSet('complet', 'depuis-2.0.2')][string]$Scenario = 'complet',
+    [ValidateSet('complet', 'depuis-2.0.2', 'depuis-2.0.3')][string]$Scenario = 'complet',
     [string]$Proxy = '',
     [switch]$ProxyDansUbuntu,
     [switch]$MachineDEssai
@@ -294,9 +295,10 @@ if ($Proxy) {
     }
 }
 
-# --- Scénario « depuis-2.0.2 » : la version publiée, mise à jour par le menu -------------------------------------
-if ($Scenario -eq 'depuis-2.0.2') {
-    $Ancienne = '2.0.2'
+# --- Scénarios « depuis-2.0.2 » et « depuis-2.0.3 » : la version publiée, mise à jour par le menu ----------------
+# 2.0.4 (lot 4) : aussi depuis la 2.0.3 publiée, le chemin de mise à jour de l'utilisateur pour la 2.0.4.
+if ($Scenario -like 'depuis-*') {
+    $Ancienne = $Scenario.Substring('depuis-'.Length)
     Etape "D1 Télécharger la $Ancienne publiée (page de version GitHub)"
     $zip = [System.IO.Path]::Combine($Archives, "japon-explorateur-$Ancienne.zip")
     $adresse = "https://github.com/adupuisauteur/japon-explorateur/releases/download/$Ancienne/japon-explorateur-$Ancienne.zip"
@@ -320,7 +322,8 @@ if ($Scenario -eq 'depuis-2.0.2') {
     $script:Installations.Add($A)
     # La 2.0.2 ne donne pas le proxy à la commande docker (ajouté en 2.0.3, lot 0) : comme l'utilisateur sur sa
     # machine le 26/11, le proxy est « exporté » pour cette seule installation. La mise à jour (D3) se fait sans.
-    if ($Proxy) { foreach ($nom in @('HTTP_PROXY', 'HTTPS_PROXY')) { [Environment]::SetEnvironmentVariable($nom, $Proxy) } }
+    # La 2.0.3 le fait elle-même : rien n'est exporté pour elle.
+    if ($Proxy -and $Ancienne -eq '2.0.2') { foreach ($nom in @('HTTP_PROXY', 'HTTPS_PROXY')) { [Environment]::SetEnvironmentVariable($nom, $Proxy) } }
     $code = Lancer $installateur.FullName @('-Archive', $zip, '-Empreinte', "$zip.sha256", '-Destination', $A,
         '-Nom', 'jed-essai-ci', '-Port', "$Port", '-DossierSauvegardes', $SauvA, '-SansArgos' + (Get-ArgumentsProxy))
     foreach ($nom in @('HTTP_PROXY', 'HTTPS_PROXY')) { [Environment]::SetEnvironmentVariable($nom, $null) }
@@ -369,6 +372,9 @@ if ($Scenario -eq 'depuis-2.0.2') {
     Verifier (Test-Path -LiteralPath ([System.IO.Path]::Combine($A, '.env'))) 'l''ancien dossier est gardé'
     Test-Protections $B 'après la mise à jour par le menu'
     Test-ProxyEnv $B 'après la mise à jour par le menu'
+    # 2.0.4 (lot 3) : la mise à jour ajoute la ligne JED_SYSTEME (nom des sauvegardes), absente des versions publiées.
+    $lignesSysteme = @(Get-Content -LiteralPath ([System.IO.Path]::Combine($B, '.env')) | Where-Object { $_ -match '^JED_SYSTEME=' })
+    Verifier ($lignesSysteme.Count -eq 1 -and $lignesSysteme[0] -eq 'JED_SYSTEME=linux') "système de l'ordinateur écrit dans le .env ($($lignesSysteme -join ', '))"
     $code = Lancer ([System.IO.Path]::Combine($B, 'verifier-j-ed.ps1')) @('-Dossier', $B)
     Verifier ($code -eq 0) "« Vérifier » sans problème (code $code, attendu 0)"
     $menu = "0`n" | & bash ([System.IO.Path]::Combine($B, 'j-ed.sh')) 2>&1 | ForEach-Object { "$_" }

@@ -1,12 +1,12 @@
-# J-ed 2.0.3 — « Essais Docker » : J-ed installé, mis à jour, sauvegardé et restauré avec le VRAI Docker, sous Linux.
+# J-ed 2.0.4 — « Essais Docker » : J-ed installé, mis à jour, sauvegardé et restauré avec le VRAI Docker, sous Linux.
 #
 # Une machine Ubuntu de GitHub (Docker Engine, Docker Compose et PowerShell 7 déjà installés, compte ordinaire,
 # gratuite pour un dépôt public) suit tests/outils/essai-docker.ps1 : installation, jeu d'essai, vérification,
 # sauvegarde, mises à jour « construction impossible » (code 3), « démarrage impossible » (code 4) et réussie
 # (code 0), restauration dans une nouvelle installation, vérification après migration, réinitialisation de l'essai,
 # menu texte. Données fictives uniquement ; aucun secret ; tout est effacé avec la machine à la fin.
-# Autres scénarios : « depuis la 2.0.2 » (la version publiée, mise à jour par le menu j-ed.sh, comme chez
-# l'utilisateur) et « derrière un proxy » (accès direct au web coupé, seul un proxy d'essai sort :
+# Autres scénarios : « depuis la 2.0.2 » et « depuis la 2.0.3 » (la version publiée, mise à jour par le menu
+# j-ed.sh, comme chez l'utilisateur) et « derrière un proxy » (accès direct au web coupé, seul un proxy d'essai sort :
 # tests/outils/reseau-proxy-essai.sh ; l'essai tourne alors sous un compte « essai » distinct de celui de GitHub).
 # Ne remplace pas les essais chez l'utilisateur : Windows, vrai proxy du réseau, affichage (Firefox, raccourcis).
 #
@@ -66,11 +66,18 @@ jobs:
             fichier: ubuntu-26.04-depuis-2.0.2-proxy
             scenario: depuis-2.0.2
             proxy: true
-          # Le cas de la machine de l'utilisateur : proxy réglé dans les réglages d'Ubuntu, que le menu doit trouver seul.
-          - nom: Ubuntu 26.04, depuis la 2.0.2 par le menu, proxy des réglages d'Ubuntu
+          # 2.0.4 : depuis la 2.0.3 publiée, la version en service chez l'utilisateur.
+          - nom: Ubuntu 26.04, depuis la 2.0.3 par le menu
             os: ubuntu-26.04
-            fichier: ubuntu-26.04-depuis-2.0.2-proxy-ubuntu
-            scenario: depuis-2.0.2
+            fichier: ubuntu-26.04-depuis-2.0.3
+            scenario: depuis-2.0.3
+            proxy: false
+          # Le cas de la machine de l'utilisateur : 2.0.3, proxy réglé dans les réglages d'Ubuntu, que le menu doit
+          # trouver seul.
+          - nom: Ubuntu 26.04, depuis la 2.0.3 par le menu, proxy des réglages d'Ubuntu
+            os: ubuntu-26.04
+            fichier: ubuntu-26.04-depuis-2.0.3-proxy-ubuntu
+            scenario: depuis-2.0.3
             proxy: true
             ubuntu: true
 

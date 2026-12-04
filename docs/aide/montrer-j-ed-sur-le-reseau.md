@@ -82,3 +82,18 @@ réseau : Privé**. L'assistant ne change jamais ce réglage lui-même. Sur un r
 informatique d'autoriser le port 8443.
 
 Sous Ubuntu, si le pare-feu ufw est actif, autorisez le port : `sudo ufw allow 8443/tcp`.
+
+## Si l'autre ordinateur passe par un proxy
+
+Sur un réseau d'entreprise ou d'école, le navigateur passe souvent par un **proxy**, qui ne sait pas joindre les
+ordinateurs de votre réseau : l'autre ordinateur affiche alors une page d'erreur du proxy, ou attend sans fin, alors
+que « Vérifier » ne signale rien. Sur **l'autre ordinateur**, ajoutez l'adresse de J-ed aux exceptions du proxy, par
+exemple `192.168.1.20;*.local` (l'adresse en chiffres, puis les noms en `.local`) :
+
+- **Windows** : Paramètres → Réseau et Internet → Proxy → « Configuration manuelle du proxy » (bouton Configurer ou
+  Modifier, selon la version de Windows) ; zone des adresses pour lesquelles le proxy n'est pas utilisé (entrées
+  séparées par des points-virgules) ; Enregistrer.
+- **Ubuntu** : Paramètres → Réseau → Proxy réseau → « Hôtes à ignorer » (entrées séparées par des virgules).
+- **Firefox réglé à part** : Paramètres → Général → Paramètres réseau → « Paramètres… » → « Pas de proxy pour ».
+
+Fermez puis rouvrez le navigateur. Le mode d'emploi posé sur le Bureau le rappelle (« Si ça ne marche pas »).
