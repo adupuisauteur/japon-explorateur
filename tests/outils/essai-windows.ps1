@@ -257,7 +257,9 @@ try {
     $r = Lancer-CommeAssistant (New-ArgumentsVerificationJed -Script ([System.IO.Path]::Combine($Install, 'verifier-j-ed.ps1')) -Dossier $Install) 'verifier-reseau'
     Verifier (Test-SansException $r.Lignes) '« Vérifier », mode réseau : aucune exception de PowerShell'
     $texte = $r.Lignes -join "`n"
-    if ($texte -match '== 2\. Docker' -and $texte -notmatch '\[Problème\] Docker :') {
+    # 2.0.4 (Essais du 04/12) : la ligne s'appelle « Docker Desktop » sous Windows ; sans ce mot, un Docker arrêté
+    # sur la machine de GitHub faisait échouer ces contrôles au lieu de les sauter.
+    if ($texte -match '== 2\. Docker' -and $texte -notmatch '\[Problème\] Docker( Desktop)? :') {
         Verifier ($texte -match 'Réseau local : ouvert dans \.env, mais le relais \(caddy\) est arrêté') '« Vérifier » : relais arrêté signalé'
         if (Test-AdministrateurJed) {
             Verifier ($texte -match "\[OK\] Pare-feu de Windows : règle « J-ed – réseau local \(port $PortEssai\) » présente") '« Vérifier » : règle du pare-feu reconnue'
@@ -293,7 +295,9 @@ try {
     $u = Unprotect-TexteMotDePasseJed $j 'mot-de-passe-essai-windows'
     Verifier ($u.Ok -and $u.Texte.Contains('AI_KEYS_ENCRYPTION_KEY=fictive=')) 'chiffré puis relu avec le bon mot de passe'
     Verifier ((Unprotect-TexteMotDePasseJed $j 'mauvais').Message -eq 'Mot de passe incorrect.') 'mauvais mot de passe reconnu'
-    $fixture = [System.IO.File]::ReadAllText([System.IO.Path]::Combine($Racine, 'tests', 'fixtures', 'migration', 'cles-secretes.jed'))
+    # 2.0.4 (Essais du 04/12) : Combine à 5 morceaux échoue sous Windows PowerShell 5.1 (« Illegal characters in
+    # path ») ; en deux fois, comme partout ailleurs.
+    $fixture = [System.IO.File]::ReadAllText([System.IO.Path]::Combine([System.IO.Path]::Combine($Racine, 'tests', 'fixtures'), 'migration', 'cles-secretes.jed'))
     $v = Unprotect-TexteMotDePasseJed $fixture 'mot-de-passe-fictif-des-tests'
     Verifier ($v.Ok -and $v.Texte.Contains('AI_KEYS_ENCRYPTION_KEY=hifh3TxoJnRl9jVI7BqIrVRJ7e1DNU-dF_kCws0JKLw=')) 'fichier chiffré sous Linux relu sous Windows'
 } catch { Verifier $false "W10 : $($_.Exception.Message)" }
