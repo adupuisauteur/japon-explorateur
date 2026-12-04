@@ -573,6 +573,50 @@ if ($code -eq 0 -and $Tar) {
     Verifier ((Get-NombreNotices $B) -eq $Notices) "l'autre installation n'est pas touchée ($Notices notices)"
 }
 
+# --- E8c Exporter puis importer l'installation (2.0.4, lot 3b) -----------------------------------------------
+Etape 'E8c Exporter « jed-essai-ci » (mot de passe) puis l''importer dans une nouvelle installation'
+$Export = [System.IO.Path]::Combine($Dossier, 'migration')
+New-Item -ItemType Directory -Force -Path $Export | Out-Null
+$EnvB = (Get-FileHash -LiteralPath ([System.IO.Path]::Combine($B, '.env')) -Algorithm SHA256).Hash
+$MotEssai = 'mot-de-passe-essai-ci-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+$ex = Export-InstallationJed -Installation (Get-InstallationJed $B) -Destination $Export -MotDePasse $MotEssai -AvecArgos:$AvecArgos `
+    -Prevenir -SurLigne { param($l) Write-Host "  $l" } -SurEtape { param($t) Write-Host "  == $t" }
+Verifier ([bool]$ex.Ok) "dossier de migration fait : $($ex.Dossier)"
+Verifier ($ex.Prevenus -eq 1) "le titulaire des clés d'API fictives est prévenu ($($ex.Prevenus))"
+Verifier ((Get-FileHash -LiteralPath ([System.IO.Path]::Combine($B, '.env')) -Algorithm SHA256).Hash -eq $EnvB) 'l''installation exportée n''est pas modifiée (.env identique)'
+if ($ex.Ok) {
+    $lec = Read-DossierMigrationJed $ex.Dossier
+    Verifier ([bool]$lec.Ok) "dossier contrôlé : $($lec.Texte)"
+    $brut = [System.IO.File]::ReadAllText($lec.Cles)
+    Verifier (-not $brut.Contains((Get-CleChiffrementJed $B))) 'clés secrètes illisibles sans le mot de passe'
+    Verifier (-not (Read-ClesMigrationJed $lec 'mauvais-mot-de-passe').Ok) 'mauvais mot de passe refusé'
+    $cles = Read-ClesMigrationJed $lec $MotEssai
+    Verifier ([bool]$cles.Ok) 'clés secrètes relues avec le bon mot de passe'
+    if ($AvecArgos) { Verifier ($lec.Paquets.ContainsKey('argos')) 'paquets Argos dans le dossier' }
+    $D = [System.IO.Path]::Combine($Dossier, "jed-essai-ci-import-$Version")
+    $SauvD = [System.IO.Path]::Combine($Dossier, 'sauvegardes-jed-essai-ci-import')
+    New-Item -ItemType Directory -Force -Path $SauvD | Out-Null
+    & chmod o+rwx $SauvD
+    $script:Installations.Add($D)
+    $argsD = @('-Archive', $Normale, '-Destination', $D, '-Nom', 'jed-essai-ci-import', '-Port', "$($Port + 2)", '-DossierSauvegardes', $SauvD)
+    if (-not $AvecArgos) { $argsD += '-SansArgos' }
+    $code = Lancer ([System.IO.Path]::Combine($Racine, 'installer-j-ed.ps1')) ($argsD + (Get-ArgumentsProxy))
+    Verifier ($code -eq 0) "nouvelle installation pour l'import (code $code, attendu 0)"
+    if ($code -eq 0 -and $cles.Ok) {
+        $im = Import-InstallationJed -Installation (Get-InstallationJed $D) -Lecture $lec -Cles $cles `
+            -ScriptMigration ([System.IO.Path]::Combine($Racine, 'verifier-migration.ps1')) -SurLigne { param($l) Write-Host "  $l" } -SurEtape { param($t) Write-Host "  == $t" }
+        Verifier ([bool]$im.Ok) "import fait : $($im.Message)"
+        Verifier ($im.Message -match 'Vérification de la migration : rien à signaler') 'vérification de la migration sans problème'
+        Verifier (Test-Sante $D) 'l''installation importée répond'
+        Verifier ((Get-NombreNotices $D) -eq $Notices) "mêmes notices après l'import ($Notices)"
+        $k = Get-EtatCles $D
+        Verifier ($k.total -eq 2 -and $k.illisibles -eq 0 -and $k.a_ressaisir -eq 0) 'les 2 clés d''API restent utilisables : rien à ressaisir'
+        Verifier ((Get-CleChiffrementJed $D) -eq (Get-CleChiffrementJed $B)) 'clé de chiffrement reprise'
+        Test-Protections $D 'après l''import'
+        Verifier ((Get-NombreNotices $B) -eq $Notices) "l'installation exportée n'est pas touchée ($Notices notices)"
+    }
+}
+
 # --- E11 Menu texte ----------------------------------------------------------------------------------------
 Etape 'E11 Menu texte (j-ed.sh) : liste des installations'
 $menu = "0`n" | & bash ([System.IO.Path]::Combine($B, 'j-ed.sh')) 2>&1 | ForEach-Object { "$_" }

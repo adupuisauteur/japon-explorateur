@@ -327,6 +327,8 @@ function Show-Maintenance {
         Write-Host '   3. Restaurer une sauvegarde    4. Mot de passe oublié'
         Write-Host '   5. Vérifier la migration       6. Réinitialiser l''essai'
         Write-Host '   7. Montrer J-ed sur le réseau local (ou Revenir au mode local)'
+        Write-Host '   8. Exporter l''installation (vers un autre ordinateur)'
+        Write-Host '   9. Importer une installation (dossier de migration)'
         Write-Host '   0. Retour'
         switch (Read-Choix) {
             '1' { New-Sauvegarde }
@@ -343,6 +345,8 @@ function Show-Maintenance {
             '5' { Start-VerificationMigration }
             '6' { Reset-Essai }
             '7' { Show-ReseauLocal }
+            '8' { Export-Installation }
+            '9' { Import-Installation }
             '0' { return }
             default { Write-Host 'Choix inconnu.' }
         }
@@ -438,6 +442,94 @@ function Open-ReseauLocal($Installation, [switch]$MiseAJour) {
         Show-Resultat 'erreur' 'J-ed n''est pas ouvert au réseau local' $x.Message
         Show-ErreurDocker $x.Message
     }
+    Wait-Entree
+}
+
+# --- Exporter / importer l'installation (2.0.4, lot 3b) ----------------------------------------------------
+
+function Export-Installation {
+    <# Comme la fenêtre : dossier de migration pour un autre ordinateur ; rien n'est modifié ici. #>
+    $i = Select-Installation 'à exporter vers un autre ordinateur'
+    if (-not $i) { return }
+    if ($i.Etat -ne 'en marche') {
+        Write-Host "« $($i.Nom) » est arrêtée : choisissez d'abord « 3. Démarrer »." -ForegroundColor Yellow
+        Wait-Entree
+        return
+    }
+    Write-Titre "Exporter « $($i.Nom) » pour un autre ordinateur"
+    Write-Host 'Un dossier de migration est créé : sauvegarde vérifiée, les deux clés secrètes, paquets en option, mode'
+    Write-Host 'd''emploi. Rien n''est modifié ni effacé dans cette installation.'
+    $dest = Read-Ligne 'Dossier où le créer (clé USB, disque externe…)' (Get-DossierBureauJed)
+    if (-not $dest -or -not (Test-Path -LiteralPath $dest -PathType Container)) {
+        Write-Host "Dossier introuvable : $dest" -ForegroundColor Yellow
+        Wait-Entree
+        return
+    }
+    $argos = $false
+    $ollama = $false
+    if (Test-ProfilActifJed $i 'argos') { $argos = Read-OuiNon 'Copier les paquets de traduction Argos (sinon, à retélécharger) ?' $true }
+    if (Test-ProfilActifJed $i 'ollama') { $ollama = Read-OuiNon 'Copier les modèles d''IA locale (plusieurs Go ; sinon, à retélécharger) ?' $false }
+    $prevenir = Read-OuiNon 'Prévenir d''abord les comptes qui ont des clés d''API ?' $true
+    Write-Host ''
+    Write-Host 'Mot de passe (conseillé) : il protège les deux clés secrètes du dossier. Il sera demandé à l''import ;'
+    Write-Host 'sans lui, l''import est impossible. Entrée seule : pas de mot de passe.'
+    $mdp = ''
+    while ($true) {
+        $m1 = Read-Secret 'Mot de passe'
+        if (-not $m1) {
+            if (Read-OuiNon 'Continuer sans mot de passe (gardez alors le dossier en lieu sûr) ?' $false) { break }
+            continue
+        }
+        $m2 = Read-Secret 'Le même, une seconde fois'
+        if ($m1 -ceq $m2) { $mdp = $m1; break }
+        Write-Host 'Les deux saisies sont différentes : recommencez.' -ForegroundColor Yellow
+    }
+    $m1 = $null; $m2 = $null
+    Write-Titre "Export de « $($i.Nom) » (quelques minutes)"
+    $x = Export-InstallationJed -Installation $i -Destination $dest -MotDePasse $mdp -AvecArgos:$argos -AvecOllama:$ollama `
+        -Prevenir:$prevenir -SurLigne { param($l) Write-Ligne $l } -SurEtape { param($t) Write-Host "== $t" -ForegroundColor Cyan }
+    $mdp = $null
+    if ($x.Ok) {
+        $niveau = 'ok'
+        if (@($x.Avis).Count -gt 0) { $niveau = 'attention' }
+        Show-Resultat $niveau 'Dossier de migration prêt' $x.Message
+    } else { Show-Resultat 'erreur' 'Export impossible' $x.Message }
+    Wait-Entree
+}
+
+function Import-Installation {
+    <# Comme la fenêtre : dossier de migration contrôlé, nouvelle installation, clés reprises, restauration,
+       paquets, vérification de la migration. Aucune installation existante n'est touchée. #>
+    Write-Titre 'Importer une installation (dossier de migration)'
+    $dossier = Read-Ligne 'Dossier de migration (J-ed-migration-…)'
+    if (-not $dossier) { return }
+    Write-Host 'Contrôle des fichiers (empreintes)…'
+    $l = Read-DossierMigrationJed $dossier
+    if (-not $l.Ok) { Show-Resultat 'erreur' 'Dossier refusé' $l.Probleme; Wait-Entree; return }
+    Write-Host "  $($l.Texte)" -ForegroundColor Cyan
+    $cles = $null
+    for ($essai = 1; $essai -le 3; $essai++) {
+        $mdp = ''
+        if ($l.MotDePasse) { $mdp = Read-Secret 'Mot de passe du dossier' }
+        $cles = Read-ClesMigrationJed $l $mdp
+        $mdp = $null
+        if ($cles.Ok -or -not $l.MotDePasse) { break }
+        Write-Host $cles.Message -ForegroundColor Yellow
+    }
+    if (-not $cles.Ok) { Show-Resultat 'erreur' 'Clés secrètes illisibles' $cles.Message; Wait-Entree; return }
+    Write-Host ''
+    Write-Host 'Une nouvelle installation va être créée (rien d''existant n''est touché), puis tout y sera repris.'
+    $script:InstallationCreee = $null
+    New-Installation -NomPropose $l.Installation -PourRestauration
+    $cible = $script:InstallationCreee
+    if (-not $cible) { $cles = $null; return }
+    Write-Titre "Import dans « $($cible.Nom) » (quelques minutes)"
+    $script = Get-ScriptInstallationJed $cible 'verifier-migration.ps1' $Racine
+    $x = Import-InstallationJed -Installation $cible -Lecture $l -Cles $cles -ScriptMigration $script `
+        -SurLigne { param($t) Write-Ligne $t } -SurEtape { param($t) Write-Host "== $t" -ForegroundColor Cyan }
+    $cles = $null
+    if ($x.Ok) { Show-Resultat $x.Niveau 'Installation importée' $x.Message }
+    else { Show-Resultat 'erreur' 'Import incomplet' $x.Message }
     Wait-Entree
 }
 

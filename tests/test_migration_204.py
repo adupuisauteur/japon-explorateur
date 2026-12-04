@@ -181,3 +181,207 @@ class OrigineSauvegardeTests(AppTestCase):
         self.assertFalse(o["Lu"])
         self.assertIn("Origine inconnue", o["Texte"])
         self.assertFalse(self.origine(self.tmp / "absent.tar")["Lu"])
+
+
+# --- 2.0.4, lot 3b : exporter / importer l'installation (module de l'assistant, faux docker) -----------------
+
+from . import test_assistant_logique as tal  # noqa: E402  (module importé, pas ses classes)
+
+FIXTURE_CLES = ROOT / "tests" / "fixtures" / "migration" / "cles-secretes.jed"
+MOT_FIXTURE = "mot-de-passe-fictif-des-tests"
+DJANGO_FIXTURE = "django-fictif-pour-les-tests-0123456789abcdefghijklmnopqrstuvwxyz"
+CHIFFREMENT_FIXTURE = "hifh3TxoJnRl9jVI7BqIrVRJ7e1DNU-dF_kCws0JKLw="
+
+
+class ClesChiffreesTests(AppTestCase):
+    def test_fixture_decrypts_with_standard_algorithms(self):
+        """Format ouvert : PBKDF2-HMAC-SHA256, HMAC-SHA256 (IV + données), AES-256-CBC, relu ici sans PowerShell."""
+        import base64
+        import hashlib
+        import hmac
+
+        from cryptography.hazmat.primitives import padding
+        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+        d = json.loads(FIXTURE_CLES.read_text(encoding="utf-8"))
+        self.assertEqual((d["format"], d["kdf"], d["iterations"]), ("jed-cles-1", "pbkdf2-sha256", 200000))
+        cles = hashlib.pbkdf2_hmac("sha256", MOT_FIXTURE.encode(), base64.b64decode(d["sel"]), d["iterations"], 64)
+        iv, donnees = base64.b64decode(d["iv"]), base64.b64decode(d["donnees"])
+        self.assertTrue(hmac.compare_digest(hmac.new(cles[32:], iv + donnees, "sha256").digest(), base64.b64decode(d["mac"])))
+        dechiffreur = Cipher(algorithms.AES(cles[:32]), modes.CBC(iv)).decryptor()
+        retrait = padding.PKCS7(128).unpadder()
+        texte = (retrait.update(dechiffreur.update(donnees) + dechiffreur.finalize()) + retrait.finalize()).decode()
+        self.assertIn(f"AI_KEYS_ENCRYPTION_KEY={CHIFFREMENT_FIXTURE}", texte)
+        self.assertNotIn(CHIFFREMENT_FIXTURE, FIXTURE_CLES.read_text(encoding="utf-8"))
+
+
+class ExportImportTests(tal.AssistantTestCase):
+    MOT = "mot-de-passe-fictif-export"
+
+    def setUp(self):
+        super().setUp()
+        self.a = self.make_install("jed-essai-2.0.4", "jed-essai", port=8001, version="2.0.4")
+        with open(self.a / ".env", "a", encoding="utf-8") as f:
+            f.write(f"DJANGO_SECRET_KEY={DJANGO_FIXTURE}\nAI_KEYS_ENCRYPTION_KEY={CHIFFREMENT_FIXTURE}\nCOMPOSE_PROFILES=argos\n")
+        self.dest = self.tmp / "cle-usb"
+        self.dest.mkdir()
+
+    def exporter(self, mot="", options="-AvecArgos -Prevenir", **fake):
+        return self.ps(f"Export-InstallationJed -Installation (Get-InstallationJed '{self.a}') -Destination '{self.dest}' "
+                       f"-MotDePasse '{mot}' {options}", actuel=self.tmp / "aucune", **fake)
+
+    def appels(self):
+        return self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
+
+    def test_export_with_password(self):
+        avant = (self.a / ".env").read_bytes()
+        r = self.exporter(self.MOT)
+        self.assertTrue(r["Ok"], r)
+        self.assertEqual(r["Prevenus"], 2)
+        dossier = Path(r["Dossier"])
+        self.assertRegex(dossier.name, r"^J-ed-migration-jed-essai-\d{8}-\d{4}$")
+        noms = sorted(p.name for p in dossier.iterdir())
+        self.assertEqual(noms, ["LISEZ-MOI.html", "argos-paquets.tar", "cles-secretes.jed", "migration.json",
+                                "sauvegarde-20261114-220000-full.tar"])
+        self.assertFalse(list(self.dest.glob("*.incomplet")))
+        cles = (dossier / "cles-secretes.jed").read_text(encoding="utf-8")
+        self.assertNotIn(CHIFFREMENT_FIXTURE, cles)
+        self.assertNotIn(DJANGO_FIXTURE, cles)
+        m = json.loads((dossier / "migration.json").read_text(encoding="utf-8"))
+        self.assertEqual((m["format"], m["installation"], m["version"], m["cles"]["mot_de_passe"], m["paquets"]),
+                         ("jed-migration-1", "jed-essai", "2.0.4", True, ["argos"]))
+        self.assertEqual(len(m["fichiers"]), 4, "tous les fichiers sauf migration.json")
+        for f in m["fichiers"]:
+            import hashlib
+            self.assertEqual(hashlib.sha256((dossier / f["nom"]).read_bytes()).hexdigest(), f["sha256"])
+        self.assertEqual((self.a / ".env").read_bytes(), avant, "rien n'est modifié dans l'installation exportée")
+        self.assertFalse((self.a / "migration-tmp").exists(), "dossier temporaire retiré")
+        run = [l for l in self.appels() if " run --rm " in l]
+        self.assertEqual(len(run), 1, self.appels())
+        self.assertIn("compose --profile argos run --rm --no-deps --user root --volume " + str(self.a / "migration-tmp") + ":/migration "
+                      "--entrypoint sh argos -c cd /argos && tar -cf /migration/argos-paquets.tar . && chown 1000:1000 "
+                      "/migration/argos-paquets.tar", run[0])
+        html = (dossier / "LISEZ-MOI.html").read_text(encoding="utf-8-sig")
+        self.assertIn("Sans lui, l'import est impossible", html)
+        self.assertNotIn(CHIFFREMENT_FIXTURE, html)
+
+    def test_export_without_password_or_unused_packages(self):
+        r = self.exporter("", "-AvecOllama")
+        self.assertTrue(r["Ok"], r)
+        dossier = Path(r["Dossier"])
+        self.assertIn(f"AI_KEYS_ENCRYPTION_KEY={CHIFFREMENT_FIXTURE}", (dossier / "cles-secretes.txt").read_text(encoding="utf-8"))
+        self.assertTrue(any("Sans mot de passe" in a for a in r["Avis"]))
+        self.assertTrue(any("non utilisés par cette installation" in a for a in r["Avis"]), "Ollama n'est pas utilisé")
+        self.assertFalse((dossier / "ollama-modeles.tar").exists())
+        self.assertEqual(r["Prevenus"], -1, "personne n'est prévenu sans le demander")
+        self.assertFalse(any("prevenir_migration" in l for l in self.appels()))
+
+    def test_failed_backup_leaves_an_incomplete_folder_and_says_so(self):
+        r = self.exporter(self.MOT, backup="echec-130")
+        self.assertFalse(r["Ok"])
+        self.assertTrue(r["Dossier"].endswith(".incomplet"))
+        self.assertIn("incomplet : il peut être supprimé", r["Message"])
+        l = self.ps(f"Read-DossierMigrationJed '{r['Dossier']}'")
+        self.assertIn("incomplet", l["Probleme"])
+
+    def test_reading_checks_every_file(self):
+        dossier = Path(self.exporter(self.MOT)["Dossier"])
+        l = self.ps(f"Read-DossierMigrationJed '{dossier}'")
+        self.assertTrue(l["Ok"], l)
+        self.assertIn("Contenu vérifié (4 fichiers, empreintes correctes). Origine : « jed-essai », J-ed 2.0.4 sous Linux", l["Texte"])
+        self.assertTrue(l["MotDePasse"])
+        (dossier / "argos-paquets.tar").write_bytes(b"modifie")
+        self.assertIn("Fichier abîmé ou modifié : argos-paquets.tar", self.ps(f"Read-DossierMigrationJed '{dossier}'")["Probleme"])
+        (dossier / "argos-paquets.tar").unlink()
+        self.assertIn("Fichier manquant : argos-paquets.tar", self.ps(f"Read-DossierMigrationJed '{dossier}'")["Probleme"])
+        self.assertIn("pas un dossier de migration", self.ps(f"Read-DossierMigrationJed '{self.tmp}'")["Probleme"])
+
+    def test_keys_need_the_right_password(self):
+        dossier = Path(self.exporter(self.MOT)["Dossier"])
+        lire = f"Read-ClesMigrationJed (Read-DossierMigrationJed '{dossier}')"
+        self.assertEqual(self.ps(f"{lire} 'mauvais'")["Message"], "Mot de passe incorrect.")
+        self.assertIn("il faut le taper", self.ps(f"{lire} ''")["Message"])
+        c = self.ps(f"{lire} '{self.MOT}'")
+        self.assertEqual((c["Ok"], c["Django"], c["Chiffrement"]), (True, DJANGO_FIXTURE, CHIFFREMENT_FIXTURE))
+
+    def test_fixture_from_another_machine_is_read(self):
+        c = self.ps(f"(Unprotect-TexteMotDePasseJed ([IO.File]::ReadAllText('{FIXTURE_CLES}')) '{MOT_FIXTURE}').Texte")
+        self.assertIn(f"AI_KEYS_ENCRYPTION_KEY={CHIFFREMENT_FIXTURE}", c)
+
+    def nouvelle(self, version="2.0.4"):
+        b = self.make_install("jed-import-2.0.4", "jed-import", port=8002, version=version)
+        with open(b / ".env", "a", encoding="utf-8") as f:
+            f.write("DJANGO_SECRET_KEY=django-neuve-fictive-0123456789abcdefghijklmnopqrstuvw\n"
+                    "AI_KEYS_ENCRYPTION_KEY=neuve-fictive-0123456789abcdefghijklmnopqrs=\nCOMPOSE_PROFILES=argos\n")
+        return b
+
+    def test_import_into_a_new_installation(self):
+        dossier = Path(self.exporter(self.MOT)["Dossier"])
+        b = self.nouvelle()
+        self.log.unlink()
+        r = self.ps(f"$l = Read-DossierMigrationJed '{dossier}'; $c = Read-ClesMigrationJed $l '{self.MOT}'; "
+                    f"Import-InstallationJed -Installation (Get-InstallationJed '{b}') -Lecture $l -Cles $c", actuel=self.tmp / "aucune")
+        self.assertTrue(r["Ok"], r)
+        self.assertEqual(r["Niveau"], "ok", r["Message"])
+        env = (b / ".env").read_text(encoding="utf-8")
+        self.assertIn(f"\nDJANGO_SECRET_KEY={DJANGO_FIXTURE}\n", env)
+        self.assertIn(f"\nAI_KEYS_ENCRYPTION_KEY={CHIFFREMENT_FIXTURE}\n", env)
+        self.assertIn("COMPOSE_PROJECT_NAME=jed-import", env, "le reste du .env est gardé")
+        self.assertEqual(len(list(b.glob(".env.avant-import-*"))), 1)
+        self.assertNotIn(CHIFFREMENT_FIXTURE, r["Message"])
+        appels = [l.split(" | ", 1)[-1] for l in self.appels()]
+        ordre = [next(i for i, a in enumerate(appels) if a.startswith(p)) for p in (
+            "compose up -d", "compose cp ", "compose exec -T web python manage.py restore_backup",
+            "compose --profile argos run --rm", "compose restart argos")]
+        self.assertEqual(ordre, sorted(ordre), appels)
+        self.assertTrue(any("tar -xf /migration/argos-paquets.tar -C /argos && chown -R 1000:1000 /argos" in a for a in appels))
+        self.assertTrue((self.tmp / "importe-argos-paquets.tar").exists())
+        self.assertIn("« jed-essai » est importée dans « jed-import »", r["Message"])
+        self.assertIn("Paquets de traduction Argos : copiés.", r["Message"])
+
+    def test_import_refuses_a_backup_from_a_newer_version(self):
+        dossier = Path(self.exporter(self.MOT)["Dossier"])
+        b = self.nouvelle(version="2.0.3")
+        avant = (b / ".env").read_bytes()
+        r = self.ps(f"$l = Read-DossierMigrationJed '{dossier}'; $c = Read-ClesMigrationJed $l '{self.MOT}'; "
+                    f"Import-InstallationJed -Installation (Get-InstallationJed '{b}') -Lecture $l -Cles $c", actuel=self.tmp / "aucune")
+        self.assertFalse(r["Ok"])
+        self.assertIn("plus récent que cette installation (2.0.3)", r["Message"])
+        self.assertEqual((b / ".env").read_bytes(), avant, "rien n'est touché")
+
+
+from . import test_linux_203 as l203  # noqa: E402  (module importé, pas ses classes)
+
+
+class MenuExportTests(l203.LinuxTestCase):
+    """Menu Linux : Opérations de maintenance → 8 (exporter) ; le dossier de migration est relu par l'import."""
+
+    liste = l203.MenuTests.liste
+    ajouter = l203.MenuTests.ajouter
+
+    def setUp(self):
+        super().setUp()
+        self.install = self.make_install("jed-essai-2.0.4", "jed-essai", port=8001, version="2.0.4")
+        with open(self.install / ".env", "a", encoding="utf-8") as f:
+            f.write(f"DJANGO_SECRET_KEY={DJANGO_FIXTURE}\nAI_KEYS_ENCRYPTION_KEY={CHIFFREMENT_FIXTURE}\nCOMPOSE_PROFILES=argos\n")
+        self.ajouter(self.install)
+        self.dest = self.tmp / "cle-usb"
+        self.dest.mkdir()
+        self.en_marche = json.dumps([{"Name": "jed-essai", "Status": "running(8)",
+                                      "ConfigFiles": str(self.install / "docker-compose.yml")}])
+
+    def test_export_from_the_menu_with_a_password(self):
+        r = l203.MenuTests.menu(self, "10", "8", str(self.dest), "o", "o", "secret-du-menu-fictif", "autre-saisie",
+                                "secret-du-menu-fictif", "secret-du-menu-fictif", "", "0", "0",
+                                fake_compose_ls=self.en_marche, FAKE_ACTUEL=str(self.tmp / "aucune"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("8. Exporter l'installation (vers un autre ordinateur)", self.sortie)
+        self.assertIn("Les deux saisies sont différentes : recommencez.", self.sortie)
+        self.assertIn("OK — Dossier de migration prêt", self.sortie)
+        self.assertIn("2 compte(s) prévenu(s)", self.sortie)
+        self.assertNotIn("secret-du-menu-fictif", self.sortie, "le mot de passe n'est jamais réaffiché")
+        self.assertNotIn(CHIFFREMENT_FIXTURE, self.sortie)
+        dossiers = list(self.dest.glob("J-ed-migration-jed-essai-*"))
+        self.assertEqual(len(dossiers), 1)
+        self.assertTrue((dossiers[0] / "cles-secretes.jed").exists())
+        self.assertTrue((dossiers[0] / "argos-paquets.tar").exists())

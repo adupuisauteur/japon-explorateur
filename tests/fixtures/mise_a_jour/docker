@@ -71,6 +71,22 @@ case "$*" in
     done
     exit 0 ;;
   "compose restart") exit 0 ;;
+  # 2.0.4 (lot 3b) : exporter / importer l'installation.
+  "compose restart "*) exit 0 ;;
+  "compose exec -T web python manage.py prevenir_migration"*)
+    echo "2 compte(s) prévenu(s)."; echo "JED-PREVENUS n=2"; exit "${FAKE_PREVENIR:-0}" ;;
+  "compose --profile "*" run --rm --no-deps --user root --volume "*)
+    # Conteneur temporaire qui copie un volume vers une archive (tar -cf) ou l'inverse (tar -xf).
+    hote=$(printf '%s' "$*" | sed -n 's/.* --volume \(.*\):\/migration .*/\1/p')
+    case "$*" in
+      *"tar -cf /migration/"*)
+        f=$(printf '%s' "$*" | sed -n 's/.*tar -cf \/migration\/\([^ ]*\).*/\1/p')
+        [ "${FAKE_RUN:-0}" = 0 ] && printf 'paquets-fictifs' > "$hote/$f" ;;
+      *"tar -xf /migration/"*)
+        f=$(printf '%s' "$*" | sed -n 's/.*tar -xf \/migration\/\([^ ]*\).*/\1/p')
+        [ -f "$hote/$f" ] && cp "$hote/$f" "${FAKE_DOCKER_LOG%/*}/importe-$f" ;;
+    esac
+    exit "${FAKE_RUN:-0}" ;;
   "volume ls -q")
     for v in ${FAKE_VOLUMES:-}; do echo "$v"; done; exit 0 ;;
   "volume ls --format {{.Name}}")

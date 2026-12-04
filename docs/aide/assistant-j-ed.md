@@ -91,6 +91,8 @@ jeu d'essai** (notices fictives ; voir [Essayer J-ed](aide:essayer-j-ed)).
 - **Montrer J-ed sur le réseau local** (ou **Revenir au mode local**, quand c'est déjà fait) : les autres
   ordinateurs de la maison ou du bureau ouvrent J-ed en HTTPS, chacun avec son propre compte. Voir
   [Montrer J-ed depuis un autre PC](aide:montrer-j-ed-sur-le-reseau).
+- **Exporter l'installation** et **Importer une installation** : passer J-ed sur un autre ordinateur (dossier de
+  migration, mot de passe conseillé). Voir [Passer J-ed sur un autre ordinateur](aide:changer-d-ordinateur).
 
 ## Derrière un proxy
 

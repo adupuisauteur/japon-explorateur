@@ -284,4 +284,18 @@ try {
     Verifier ($o.Lu -and $o.Version -eq '2.0.4' -and $o.Systeme -eq 'windows' -and $o.Installation -eq 'jed-essai-win') "origine lue : $($o.Texte)"
 } catch { Verifier $false "W9 : $($_.Exception.Message)" }
 
+# --- W10 Clés secrètes d'un dossier de migration (2.0.4, lot 3b) -------------------------------------------
+# Windows PowerShell 5.1 (.NET Framework) : chiffrement par mot de passe (PBKDF2-SHA256, AES, HMAC), et lecture d'un
+# fichier chiffré sous Linux (tests/fixtures/migration, clés fictives).
+Etape 'W10 Clés secrètes d''un dossier de migration : chiffrées par mot de passe, relues sous Windows PowerShell 5.1'
+try {
+    $j = Protect-TexteMotDePasseJed "DJANGO_SECRET_KEY=fictive`nAI_KEYS_ENCRYPTION_KEY=fictive=`n" 'mot-de-passe-essai-windows'
+    $u = Unprotect-TexteMotDePasseJed $j 'mot-de-passe-essai-windows'
+    Verifier ($u.Ok -and $u.Texte.Contains('AI_KEYS_ENCRYPTION_KEY=fictive=')) 'chiffré puis relu avec le bon mot de passe'
+    Verifier ((Unprotect-TexteMotDePasseJed $j 'mauvais').Message -eq 'Mot de passe incorrect.') 'mauvais mot de passe reconnu'
+    $fixture = [System.IO.File]::ReadAllText([System.IO.Path]::Combine($Racine, 'tests', 'fixtures', 'migration', 'cles-secretes.jed'))
+    $v = Unprotect-TexteMotDePasseJed $fixture 'mot-de-passe-fictif-des-tests'
+    Verifier ($v.Ok -and $v.Texte.Contains('AI_KEYS_ENCRYPTION_KEY=hifh3TxoJnRl9jVI7BqIrVRJ7e1DNU-dF_kCws0JKLw=')) 'fichier chiffré sous Linux relu sous Windows'
+} catch { Verifier $false "W10 : $($_.Exception.Message)" }
+
 Terminer

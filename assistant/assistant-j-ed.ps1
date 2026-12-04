@@ -1108,7 +1108,7 @@ function Start-SauvegardeJed {
 }
 
 function Show-MaintenanceJed {
-    $f = New-FenetreJed 'Opérations de maintenance' 620 420
+    $f = New-FenetreJed 'Opérations de maintenance' 620 470
     $f.Controls.Add((New-EtiquetteJed 'Pour l''installation choisie dans la liste :' 16 14 570 24))
     $bSauver = New-BoutonJed 'Créer une sauvegarde' 16 46 270 36
     $bDossier = New-BoutonJed 'Dossier des sauvegardes' 296 46 290 36
@@ -1119,12 +1119,17 @@ function Show-MaintenanceJed {
     # 2.0.4 (lot 2b) : 7e bouton, dont le libellé suit l'installation choisie (ouverte au réseau ou non).
     $bReseau = New-BoutonJed (Get-TexteBoutonReseauJed) 16 184 570 36
     $bReseau.Add_Click({ Show-ReseauLocalJed; $bReseau.Text = Get-TexteBoutonReseauJed })
-    $note = New-EtiquetteJed 'Restaurer : choisissez d''abord, dans la liste, l''installation dont vient la sauvegarde (son dossier des sauvegardes s''ouvre). Réinitialiser l''essai : seulement une installation d''essai.' 16 232 570 60
+    # 2.0.4 (lot 3b) : passer J-ed sur un autre ordinateur.
+    $bExporter = New-BoutonJed 'Exporter l''installation' 16 230 270 36
+    $bImporter = New-BoutonJed 'Importer une installation' 296 230 290 36
+    $bExporter.Add_Click({ Show-ExportJed })
+    $bImporter.Add_Click({ Show-ImportJed })
+    $note = New-EtiquetteJed 'Restaurer : choisissez d''abord, dans la liste, l''installation dont vient la sauvegarde (son dossier des sauvegardes s''ouvre). Réinitialiser l''essai : seulement une installation d''essai. Exporter / Importer : passer J-ed sur un autre ordinateur.' 16 278 570 76
     $bRestaurer.Add_Click({ Show-RestaurationJed })
     $bMotDePasse.Add_Click({ Show-MotDePasseJed })
     $bMigration.Add_Click({ Start-VerificationMigrationJed })
     $bEssai.Add_Click({ Start-ReinitialisationJed })
-    $bFermer = New-BoutonJed 'Fermer' 416 320 170
+    $bFermer = New-BoutonJed 'Fermer' 416 370 170
     $bFermer.Add_Click({ $f.Close() })
     $bSauver.Add_Click({ Start-SauvegardeJed })
     $bDossier.Add_Click({
@@ -1136,7 +1141,7 @@ function Show-MaintenanceJed {
         }
         Open-DossierJed $i.DossierSauvegardes
     })
-    $f.Controls.AddRange(@($bSauver, $bDossier, $bRestaurer, $bMotDePasse, $bMigration, $bEssai, $bReseau, $note, $bFermer))
+    $f.Controls.AddRange(@($bSauver, $bDossier, $bRestaurer, $bMotDePasse, $bMigration, $bEssai, $bReseau, $bExporter, $bImporter, $note, $bFermer))
     [void]$f.ShowDialog()
 }
 
@@ -1353,6 +1358,132 @@ function Start-RetourLocalJed($Installation) {
         if ($c.Ok) { return New-ResultatJed 'ok' 'Mode local' $c.Message $null $null }
         return Add-ExplicationJed (New-ResultatJed 'erreur' 'Retour au mode local incomplet' $c.Message $null $null) @($c.Message)
     })
+}
+
+# --- Exporter / importer l'installation (2.0.4, lot 3b) ----------------------------------------------------
+
+function Show-ExportJed {
+    $i = Get-ChoixJed
+    if (-not $i) { return }
+    if ($i.Etat -ne 'en marche') { Show-InfoJed "« $($i.Nom) » est arrêtée : démarrez-la d'abord."; return }
+    $f = New-FenetreJed "Exporter « $($i.Nom) » pour un autre ordinateur" 680 560
+    $intro = New-EtiquetteJed ("Un dossier de migration est créé : sauvegarde vérifiée, les deux clés secrètes, paquets en option, " +
+        "mode d'emploi. Rien n'est modifié ni effacé dans « $($i.Nom) ».") 16 14 640 48
+    $lDest = New-EtiquetteJed 'Dossier où le créer (clé USB, disque externe…) :' 16 68 640 24
+    $tDest = New-ZoneTexteJed 16 94 520
+    $tDest.Text = Get-DossierBureauJed
+    $bChoisir = New-BoutonJed 'Choisir…' 546 92 110 30
+    $bChoisir.Add_Click({
+        $d = New-Object System.Windows.Forms.FolderBrowserDialog
+        $d.Description = 'Dossier où créer le dossier de migration'
+        if ($d.ShowDialog() -eq 'OK') { $tDest.Text = $d.SelectedPath }
+    })
+    $cArgos = New-Object System.Windows.Forms.CheckBox
+    $cArgos.Text = 'Paquets de traduction Argos (sinon, à retélécharger)'
+    $cArgos.Location = New-Object System.Drawing.Point(16, 136); $cArgos.Size = New-Object System.Drawing.Size(640, 26)
+    $cArgos.Enabled = Test-ProfilActifJed $i 'argos'
+    $cArgos.Checked = $cArgos.Enabled
+    $cOllama = New-Object System.Windows.Forms.CheckBox
+    $cOllama.Text = 'Modèles d''IA locale (plusieurs Go ; sinon, à retélécharger)'
+    $cOllama.Location = New-Object System.Drawing.Point(16, 164); $cOllama.Size = New-Object System.Drawing.Size(640, 26)
+    $cOllama.Enabled = Test-ProfilActifJed $i 'ollama'
+    $cPrevenir = New-Object System.Windows.Forms.CheckBox
+    $cPrevenir.Text = 'Prévenir d''abord les comptes qui ont des clés d''API'
+    $cPrevenir.Location = New-Object System.Drawing.Point(16, 192); $cPrevenir.Size = New-Object System.Drawing.Size(640, 26)
+    $cPrevenir.Checked = $true
+    $lMdp = New-EtiquetteJed 'Mot de passe (conseillé) : il protège les deux clés secrètes ; il sera demandé à l''import.' 16 230 640 24
+    $t1 = New-ZoneTexteJed 16 256 300
+    $t1.UseSystemPasswordChar = $true
+    $lMdp2 = New-EtiquetteJed 'Le même, une seconde fois :' 16 292 640 24
+    $t2 = New-ZoneTexteJed 16 318 300
+    $t2.UseSystemPasswordChar = $true
+    $avis = New-EtiquetteJed '' 16 356 640 80
+    $avis.Padding = New-Object System.Windows.Forms.Padding(6)
+    $avis.ForeColor = $script:Couleurs['attention']
+    $avis.BackColor = $script:Fonds['attention']
+    $majAvis = {
+        if (-not $t1.Text) { $avis.Text = 'Sans mot de passe, les clés secrètes sont lisibles dans le dossier : gardez-le en lieu sûr et effacez-le une fois la migration vérifiée.' }
+        elseif ($t1.Text -cne $t2.Text) { $avis.Text = 'Les deux saisies du mot de passe sont différentes.' }
+        else { $avis.Text = 'Notez ce mot de passe : sans lui, l''import est impossible. Il n''est écrit nulle part.' }
+    }
+    $t1.Add_TextChanged({ & $majAvis })
+    $t2.Add_TextChanged({ & $majAvis })
+    & $majAvis
+    $bOk = New-BoutonJed 'Exporter' 316 460 160
+    $bOk.DialogResult = 'OK'
+    $bNon = New-BoutonJed 'Annuler' 496 460 160
+    $bNon.DialogResult = 'Cancel'
+    $f.CancelButton = $bNon
+    $f.Controls.AddRange(@($intro, $lDest, $tDest, $bChoisir, $cArgos, $cOllama, $cPrevenir, $lMdp, $t1, $lMdp2, $t2, $avis, $bOk, $bNon))
+    if ($f.ShowDialog() -ne 'OK') { $t1.Text = ''; $t2.Text = ''; return }
+    if ($t1.Text -cne $t2.Text) { $t1.Text = ''; $t2.Text = ''; Show-ErreurJed 'Les deux saisies du mot de passe sont différentes : rien n''a été fait.'; return }
+    if (-not $t1.Text -and -not (Confirm-ChoixJed 'Exporter sans mot de passe ? Les clés secrètes seront lisibles dans le dossier : gardez-le en lieu sûr.' 'Sans mot de passe')) { return }
+    $mdp = $t1.Text
+    $t1.Text = ''; $t2.Text = ''
+    $dest = $tDest.Text.Trim()
+    $argos = $cArgos.Checked; $ollama = $cOllama.Checked; $prevenir = $cPrevenir.Checked
+    $suiviExport = @{ Dossier = '' }
+    [void](Start-OperationJed "Exporter « $($i.Nom) »" {
+        param($surLigne, $surAttente, $surEtape)
+        $x = Export-InstallationJed -Installation $i -Destination $dest -MotDePasse $mdp -AvecArgos:$argos -AvecOllama:$ollama `
+            -Prevenir:$prevenir -SurAttente $surAttente -SurLigne $surLigne -SurEtape $surEtape
+        $mdp = $null
+        $suiviExport.Dossier = $x.Dossier
+        foreach ($l in ($x.Message -split "`n")) { & $surLigne $l }
+        if (-not $x.Ok) { return Add-ExplicationJed (New-ResultatJed 'erreur' 'Export impossible' $x.Message $null $null) @($x.Message) }
+        $niveau = 'ok'
+        if (@($x.Avis).Count -gt 0) { $niveau = 'attention' }
+        return New-ResultatJed $niveau 'Dossier de migration prêt' ("Copiez-le sur le nouvel ordinateur, puis « Importer une installation ». " +
+            "Le détail est dans le journal.") $null (Join-CheminJed $x.Dossier 'LISEZ-MOI.html')
+    })
+    $mdp = $null
+}
+
+function Show-ImportJed {
+    $d = New-Object System.Windows.Forms.FolderBrowserDialog
+    $d.Description = 'Dossier de migration de J-ed (J-ed-migration-…)'
+    if ($d.ShowDialog() -ne 'OK') { return }
+    $script:Fenetre.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
+    $l = Read-DossierMigrationJed $d.SelectedPath
+    $script:Fenetre.Cursor = [System.Windows.Forms.Cursors]::Default
+    if (-not $l.Ok) { Show-ErreurJed $l.Probleme; return }
+    $f = New-FenetreJed 'Importer une installation' 640 360
+    $f.Controls.Add((New-EtiquetteJed "Dossier : $($d.SelectedPath)" 16 14 600 44))
+    $f.Controls.Add((New-EtiquetteJed $l.Texte 16 62 600 66))
+    $texte = 'Une nouvelle installation va être créée (rien d''existant n''est touché) ; ses clés secrètes, la sauvegarde et les paquets y seront repris, puis la migration sera vérifiée.'
+    $f.Controls.Add((New-EtiquetteJed $texte 16 132 600 66))
+    $t = $null
+    if ($l.MotDePasse) {
+        $f.Controls.Add((New-EtiquetteJed 'Mot de passe du dossier :' 16 206 600 24))
+        $t = New-ZoneTexteJed 16 232 300
+        $t.UseSystemPasswordChar = $true
+        $f.Controls.Add($t)
+    }
+    $bOk = New-BoutonJed 'Continuer' 276 276 160
+    $bOk.DialogResult = 'OK'
+    $bNon = New-BoutonJed 'Annuler' 456 276 160
+    $bNon.DialogResult = 'Cancel'
+    $f.CancelButton = $bNon
+    $f.Controls.AddRange(@($bOk, $bNon))
+    if ($f.ShowDialog() -ne 'OK') { if ($t) { $t.Text = '' }; return }
+    $mdp = ''
+    if ($t) { $mdp = $t.Text; $t.Text = '' }
+    $cles = Read-ClesMigrationJed $l $mdp
+    $mdp = $null
+    if (-not $cles.Ok) { Show-ErreurJed "$($cles.Message)`n`nRien n'a été fait."; return }
+    $cible = Show-NouvelleInstallationJed -NomPropose $l.Installation -PourRestauration
+    if (-not $cible) { $cles = $null; return }
+    $script = Get-ScriptInstallationJed $cible 'verifier-migration.ps1' $Racine
+    [void](Start-OperationJed "Importer dans « $($cible.Nom) »" {
+        param($surLigne, $surAttente, $surEtape)
+        $x = Import-InstallationJed -Installation $cible -Lecture $l -Cles $cles -ScriptMigration $script -SurAttente $surAttente `
+            -SurLigne $surLigne -SurEtape $surEtape
+        foreach ($ligne in ($x.Message -split "`n")) { & $surLigne $ligne }
+        if (-not $x.Ok) { return Add-ExplicationJed (New-ResultatJed 'erreur' 'Import incomplet' $x.Message $null $null) @($x.Message) }
+        return New-ResultatJed $x.Niveau 'Installation importée' 'Connectez-vous avec votre compte habituel. Le détail est dans le journal.' $null $null
+    })
+    $cles = $null
+    Update-ListeJed
 }
 
 # --- Fenêtre principale ----------------------------------------------------------------------------------

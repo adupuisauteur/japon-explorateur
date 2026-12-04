@@ -2375,6 +2375,419 @@ function Convert-LigneRestaurationJed([string]$Ligne) {
     return $Ligne
 }
 
+# --- Exporter / importer l'installation (2.0.4, lot 3b) ----------------------------------------------------
+# Décisions D6 et D7 (27/11), précisions du 03/12 : un dossier de migration (sauvegarde vérifiée, deux clés secrètes,
+# paquets en option, liste des fichiers avec empreintes, mode d'emploi) ; le mot de passe, proposé et jamais
+# obligatoire, protège SEULEMENT les deux clés secrètes ; l'import crée toujours une NOUVELLE installation.
+# Rien n'est jamais modifié ni effacé sur l'ancien ordinateur.
+
+$script:FormatMigrationJed = 'jed-migration-1'
+$script:FormatClesJed = 'jed-cles-1'
+$script:IterationsClesJed = 200000
+
+function Protect-TexteMotDePasseJed {
+    <# Chiffre un petit texte avec un mot de passe : PBKDF2-SHA256 (200 000 tours, sel aléatoire), AES-256-CBC, puis
+       HMAC-SHA256 sur l'IV et le texte chiffré (un mauvais mot de passe est reconnu). Renvoie un texte JSON. #>
+    param([string]$Texte, [string]$MotDePasse, [int]$Iterations = $script:IterationsClesJed)
+    if (-not $MotDePasse) { throw 'Mot de passe vide.' }
+    $sel = New-Object byte[] 16
+    $iv = New-Object byte[] 16
+    $alea = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $alea.GetBytes($sel); $alea.GetBytes($iv) } finally { $alea.Dispose() }
+    $cles = Get-ClesMotDePasseJed $MotDePasse $sel $Iterations
+    $aes = [System.Security.Cryptography.Aes]::Create()
+    try {
+        $aes.Mode = [System.Security.Cryptography.CipherMode]::CBC
+        $aes.Padding = [System.Security.Cryptography.PaddingMode]::PKCS7
+        $aes.Key = $cles.Chiffrement
+        $aes.IV = $iv
+        $clair = [System.Text.Encoding]::UTF8.GetBytes($Texte)
+        $chiffre = $aes.CreateEncryptor().TransformFinalBlock($clair, 0, $clair.Length)
+    } finally { $aes.Dispose() }
+    $mac = Get-MacJed $cles.Controle $iv $chiffre
+    return ([ordered]@{ format = $script:FormatClesJed; kdf = 'pbkdf2-sha256'; iterations = $Iterations
+        sel = [Convert]::ToBase64String($sel); iv = [Convert]::ToBase64String($iv)
+        donnees = [Convert]::ToBase64String($chiffre); mac = [Convert]::ToBase64String($mac) } | ConvertTo-Json -Compress)
+}
+
+function Get-ClesMotDePasseJed([string]$MotDePasse, [byte[]]$Sel, [int]$Iterations) {
+    # Windows PowerShell 5.1 : PBKDF2 avec SHA-256 demande .NET Framework 4.7.2 (Windows 10 de 2018 et plus récent).
+    $kdf = New-Object System.Security.Cryptography.Rfc2898DeriveBytes($MotDePasse, $Sel, $Iterations,
+        [System.Security.Cryptography.HashAlgorithmName]::SHA256)
+    try { $o = $kdf.GetBytes(64) } finally { $kdf.Dispose() }
+    return [pscustomobject]@{ Chiffrement = [byte[]]$o[0..31]; Controle = [byte[]]$o[32..63] }
+}
+
+function Get-MacJed([byte[]]$Cle, [byte[]]$Iv, [byte[]]$Donnees) {
+    $h = New-Object System.Security.Cryptography.HMACSHA256(, $Cle)
+    try {
+        $tout = New-Object byte[] ($Iv.Length + $Donnees.Length)
+        [Array]::Copy($Iv, 0, $tout, 0, $Iv.Length)
+        [Array]::Copy($Donnees, 0, $tout, $Iv.Length, $Donnees.Length)
+        return $h.ComputeHash($tout)
+    } finally { $h.Dispose() }
+}
+
+function Unprotect-TexteMotDePasseJed {
+    <# Inverse de Protect-TexteMotDePasseJed. Renvoie Ok, Texte, Message (« mot de passe incorrect », format…). #>
+    param([string]$Json, [string]$MotDePasse)
+    $res = [pscustomobject]@{ Ok = $false; Texte = ''; Message = '' }
+    try { $d = $Json | ConvertFrom-Json } catch { $res.Message = 'Fichier des clés illisible.'; return $res }
+    if ("$($d.format)" -ne $script:FormatClesJed -or "$($d.kdf)" -ne 'pbkdf2-sha256') {
+        $res.Message = "Fichier des clés d'un format inconnu ($($d.format))."
+        return $res
+    }
+    try {
+        $sel = [Convert]::FromBase64String("$($d.sel)"); $iv = [Convert]::FromBase64String("$($d.iv)")
+        $chiffre = [Convert]::FromBase64String("$($d.donnees)"); $mac = [Convert]::FromBase64String("$($d.mac)")
+        $cles = Get-ClesMotDePasseJed $MotDePasse $sel ([int]$d.iterations)
+        $attendu = Get-MacJed $cles.Controle $iv $chiffre
+        $diff = $attendu.Length -bxor $mac.Length
+        for ($i = 0; $i -lt [Math]::Min($attendu.Length, $mac.Length); $i++) { $diff = $diff -bor ($attendu[$i] -bxor $mac[$i]) }
+        if ($diff -ne 0) { $res.Message = 'Mot de passe incorrect.'; return $res }
+        $aes = [System.Security.Cryptography.Aes]::Create()
+        try {
+            $aes.Mode = [System.Security.Cryptography.CipherMode]::CBC
+            $aes.Padding = [System.Security.Cryptography.PaddingMode]::PKCS7
+            $aes.Key = $cles.Chiffrement
+            $aes.IV = $iv
+            $clair = $aes.CreateDecryptor().TransformFinalBlock($chiffre, 0, $chiffre.Length)
+        } finally { $aes.Dispose() }
+        $res.Texte = [System.Text.Encoding]::UTF8.GetString($clair)
+        $res.Ok = $true
+    } catch { $res.Message = "Fichier des clés abîmé : $($_.Exception.Message)" }
+    return $res
+}
+
+function Get-DossierLibreJed([string]$Parent, [string]$Nom) {
+    $chemin = Join-CheminJed $Parent $Nom
+    $n = 2
+    while ((Test-Path -LiteralPath $chemin) -or (Test-Path -LiteralPath "$chemin.incomplet")) {
+        $chemin = Join-CheminJed $Parent "$Nom-$n"
+        $n++
+    }
+    return $chemin
+}
+
+function Get-InfosFichierJed([string]$Chemin) {
+    $f = Get-Item -LiteralPath $Chemin
+    return [ordered]@{ nom = $f.Name; taille = $f.Length
+        sha256 = (Get-FileHash -LiteralPath $Chemin -Algorithm SHA256).Hash.ToLowerInvariant() }
+}
+
+function Get-PaquetsMigrationJed {
+    <# Volumes facultatifs du dossier de migration : service, chemin dans le conteneur, fichier, propriétaire. #>
+    return @(
+        [pscustomobject]@{ Cle = 'argos'; Service = 'argos'; Profil = 'argos'; Chemin = '/argos'; Fichier = 'argos-paquets.tar'
+            Proprietaire = '1000:1000'; Libelle = 'Paquets de traduction Argos' },
+        [pscustomobject]@{ Cle = 'ollama'; Service = 'ollama'; Profil = 'ollama'; Chemin = '/root/.ollama'; Fichier = 'ollama-modeles.tar'
+            Proprietaire = ''; Libelle = "Modèles d'IA locale" }
+    )
+}
+
+function Test-ProfilActifJed($Installation, [string]$Profil) {
+    $f = Join-CheminJed $Installation.Dossier '.env'
+    if (-not (Test-Path -LiteralPath $f)) { return $false }
+    return (@("$((Read-EnvJed $f)['COMPOSE_PROFILES'])" -split ',' | ForEach-Object { $_.Trim() }) -contains $Profil)
+}
+
+function Invoke-VolumeMigrationJed {
+    <# Copie un volume de données vers une archive .tar (Sens 'export'), ou l'inverse ('import'), par un conteneur
+       temporaire du service (« compose run --rm », en root, sans démarrer les autres services). L'archive passe par
+       le dossier « migration-tmp » de l'installation (chemin absolu, sur le disque où Docker sait aller). #>
+    param($Installation, $Paquet, [ValidateSet('export', 'import')][string]$Sens, [string]$Archive,
+          [scriptblock]$SurAttente, [scriptblock]$SurLigne)
+    $tmp = Join-CheminJed $Installation.Dossier 'migration-tmp'
+    New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+    $local = Join-CheminJed $tmp $Paquet.Fichier
+    if ($Sens -eq 'export') {
+        $cmd = "cd $($Paquet.Chemin) && tar -cf /migration/$($Paquet.Fichier) ."
+        $uid = Get-UidJed
+        if ($null -ne $uid) { $cmd += " && chown ${uid}:${uid} /migration/$($Paquet.Fichier)" }
+    } else {
+        Copy-Item -LiteralPath $Archive -Destination $local -Force
+        $cmd = "mkdir -p $($Paquet.Chemin) && tar -xf /migration/$($Paquet.Fichier) -C $($Paquet.Chemin)"
+        if ($Paquet.Proprietaire) { $cmd += " && chown -R $($Paquet.Proprietaire) $($Paquet.Chemin)" }
+    }
+    $r = Invoke-DockerJed $Installation.Dossier @('compose', '--profile', $Paquet.Profil, 'run', '--rm', '--no-deps', '--user', 'root',
+        '--volume', "${tmp}:/migration", '--entrypoint', 'sh', $Paquet.Service, '-c', $cmd) -SurAttente $SurAttente -SurLigne $SurLigne
+    $ok = ($r.Code -eq 0)
+    if ($ok -and $Sens -eq 'export') {
+        if (Test-Path -LiteralPath $local) { Move-Item -LiteralPath $local -Destination $Archive -Force } else { $ok = $false }
+    }
+    if (Test-Path -LiteralPath $local) { Remove-Item -LiteralPath $local -Force -ErrorAction SilentlyContinue }
+    if (@(Get-ChildItem -LiteralPath $tmp -Force -ErrorAction SilentlyContinue).Count -eq 0) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+    return [pscustomobject]@{ Ok = $ok; Texte = $r.Texte }
+}
+
+function Export-InstallationJed {
+    <# 2.0.4 (lot 3b) : « Exporter l'installation » pour un autre ordinateur. Crée le dossier
+       « J-ed-migration-<nom>-<date> » dans $Destination : sauvegarde neuve et vérifiée, les deux clés secrètes
+       (chiffrées par $MotDePasse s'il est donné), paquets en option, migration.json (liste des fichiers avec leurs
+       empreintes), LISEZ-MOI.html. Le dossier porte « .incomplet » tant que tout n'est pas fini. Rien n'est modifié
+       dans l'installation. Renvoie Ok, Dossier, Message, Avis, Prevenus. #>
+    param($Installation, [string]$Destination, [string]$MotDePasse = '', [switch]$AvecArgos, [switch]$AvecOllama,
+          [switch]$Prevenir, [string]$DatePrevue = '', [scriptblock]$SurAttente, [scriptblock]$SurLigne, [scriptblock]$SurEtape)
+    $res = [pscustomobject]@{ Ok = $false; Dossier = ''; Message = ''; Avis = @(); Prevenus = -1 }
+    $env = Read-EnvJed (Join-CheminJed $Installation.Dossier '.env')
+    $django = "$($env['DJANGO_SECRET_KEY'])"
+    $chiffrement = "$($env['AI_KEYS_ENCRYPTION_KEY'])"
+    if (-not $django -or -not $chiffrement) { $res.Message = "Le fichier .env de « $($Installation.Nom) » n'a pas ses deux clés secrètes : export impossible."; return $res }
+    if (-not $Destination -or -not (Test-Path -LiteralPath $Destination -PathType Container)) { $res.Message = "Dossier de destination introuvable : $Destination"; return $res }
+    $final = Get-DossierLibreJed $Destination "J-ed-migration-$($Installation.Nom)-$(Get-Date -Format 'yyyyMMdd-HHmm')"
+    $dossier = "$final.incomplet"
+    New-Item -ItemType Directory -Force -Path $dossier | Out-Null
+    $avis = New-Object System.Collections.Generic.List[string]
+    if ($Prevenir) {
+        if ($SurEtape) { & $SurEtape 'Prévenir les comptes qui ont des clés d''API…' }
+        $a = @('compose', 'exec', '-T', 'web', 'python', 'manage.py', 'prevenir_migration')
+        if ($DatePrevue) { $a += @('--date', $DatePrevue) }
+        $p = Invoke-DockerJed $Installation.Dossier $a -SurAttente $SurAttente
+        if ($p.Code -eq 0 -and $p.Texte -match 'JED-PREVENUS n=(\d+)') { $res.Prevenus = [int]$Matches[1] }
+        else { $avis.Add("Les comptes n'ont pas pu être prévenus (Administration → Sauvegardes, pour le faire depuis J-ed).") }
+    }
+    if ($SurEtape) { & $SurEtape 'Sauvegarde vérifiée (une à quelques minutes)…' }
+    $s = Invoke-SauvegardeJed $Installation -SurAttente $SurAttente -SurLigne $SurLigne
+    if (-not $s.Fichier) { $res.Message = "$($s.Message)`nLe dossier $dossier est incomplet : il peut être supprimé."; $res.Dossier = $dossier; return $res }
+    $nomSauvegarde = Split-Path -Leaf $s.Fichier
+    $cible = Join-CheminJed $dossier $nomSauvegarde
+    if ($s.Copie -and (Test-Path -LiteralPath $s.Copie)) {
+        Copy-Item -LiteralPath $s.Copie -Destination $cible
+    } else {
+        # Copie depuis le conteneur vers un nom relatif (docker compose cp lit « C:\… » comme un nom de service).
+        $relatif = "migration-$nomSauvegarde"
+        $cp = Invoke-DockerJed $Installation.Dossier @('compose', 'cp', "web:$($s.Fichier)", $relatif) -SurAttente $SurAttente
+        $source = Join-CheminJed $Installation.Dossier $relatif
+        if ($cp.Code -ne 0 -or -not (Test-Path -LiteralPath $source)) {
+            $res.Message = "La sauvegarde n'a pas pu être copiée hors de Docker.`n$($cp.Texte)`nLe dossier $dossier est incomplet : il peut être supprimé."
+            $res.Dossier = $dossier
+            return $res
+        }
+        Move-Item -LiteralPath $source -Destination $cible
+    }
+    if ($SurEtape) { & $SurEtape 'Clés secrètes…' }
+    $lignesCles = "DJANGO_SECRET_KEY=$django`nAI_KEYS_ENCRYPTION_KEY=$chiffrement`n"
+    if ($MotDePasse) {
+        $fichierCles = Join-CheminJed $dossier 'cles-secretes.jed'
+        [System.IO.File]::WriteAllText($fichierCles, (Protect-TexteMotDePasseJed $lignesCles $MotDePasse), (New-Object System.Text.UTF8Encoding($false)))
+    } else {
+        $fichierCles = Join-CheminJed $dossier 'cles-secretes.txt'
+        $entete = "# Clés secrètes de l'installation J-ed « $($Installation.Nom) ». À NE PAS DIFFUSER : avec elles, on relit les`n" +
+            "# clés d'API des utilisateurs. Gardez ce dossier en lieu sûr, et effacez-le une fois la migration vérifiée.`n"
+        [System.IO.File]::WriteAllText($fichierCles, $entete + $lignesCles, (New-Object System.Text.UTF8Encoding($false)))
+        $avis.Add('Sans mot de passe : les clés secrètes sont lisibles dans le dossier. Gardez-le en lieu sûr (clé USB rangée) et effacez-le une fois la migration vérifiée.')
+    }
+    Protect-FichierSecretJed $fichierCles
+    $paquets = @()
+    foreach ($p in (Get-PaquetsMigrationJed)) {
+        $voulu = ($p.Cle -eq 'argos' -and $AvecArgos) -or ($p.Cle -eq 'ollama' -and $AvecOllama)
+        if (-not $voulu) { continue }
+        if (-not (Test-ProfilActifJed $Installation $p.Profil)) { $avis.Add("$($p.Libelle) : non utilisés par cette installation, rien à copier."); continue }
+        if ($SurEtape) { & $SurEtape "$($p.Libelle) (cela peut être long)…" }
+        $v = Invoke-VolumeMigrationJed $Installation $p 'export' (Join-CheminJed $dossier $p.Fichier) -SurAttente $SurAttente -SurLigne $SurLigne
+        if ($v.Ok) { $paquets += $p.Cle } else { $avis.Add("$($p.Libelle) : copie impossible ; ils seront à retélécharger sur le nouvel ordinateur.") }
+    }
+    if ($SurEtape) { & $SurEtape 'Liste des fichiers et empreintes…' }
+    $origine = Get-OrigineSauvegardeJed $cible
+    New-LisezMoiMigrationJed $dossier $Installation ([bool]$MotDePasse) $paquets
+    $fichiers = @()
+    foreach ($f in @(Get-ChildItem -LiteralPath $dossier -File | Sort-Object Name)) { $fichiers += (Get-InfosFichierJed $f.FullName) }
+    $manifeste = [ordered]@{
+        format = $script:FormatMigrationJed; cree_le = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+        installation = $Installation.Nom; version = $Installation.Version
+        systeme = $(if ($script:SousLinux) { 'linux' } else { 'windows' })
+        sauvegarde = $nomSauvegarde; origine_sauvegarde = $origine.Texte
+        cles = [ordered]@{ fichier = (Split-Path -Leaf $fichierCles); mot_de_passe = [bool]$MotDePasse }
+        paquets = @($paquets); fichiers = @($fichiers)
+    }
+    [System.IO.File]::WriteAllText((Join-CheminJed $dossier 'migration.json'), ($manifeste | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding($false)))
+    Rename-Item -LiteralPath $dossier -NewName (Split-Path -Leaf $final)
+    $res.Dossier = $final
+    $taille = ($fichiers | ForEach-Object { [long]$_.taille } | Measure-Object -Sum).Sum
+    $lignes = New-Object System.Collections.Generic.List[string]
+    $lignes.Add("Dossier de migration prêt ($([Math]::Round($taille / 1MB, 1)) Mo) : $final")
+    $lignes.Add("Sauvegarde : $nomSauvegarde")
+    if ($MotDePasse) { $lignes.Add('Clés secrètes : chiffrées par votre mot de passe (sans lui, l''import est impossible).') }
+    else { $lignes.Add('Clés secrètes : en clair dans le dossier (aucun mot de passe).') }
+    foreach ($p in (Get-PaquetsMigrationJed)) { if ($paquets -contains $p.Cle) { $lignes.Add("$($p.Libelle) : copiés.") } }
+    if ($res.Prevenus -ge 0) { $lignes.Add("$($res.Prevenus) compte(s) prévenu(s) de garder une copie de leurs clés d'API.") }
+    $lignes.Add("Copiez ce dossier sur le nouvel ordinateur, puis : assistant J-ed → Opérations de maintenance → « Importer une installation ». « $($Installation.Nom) » n'a pas été modifiée.")
+    $res.Avis = @($avis)
+    foreach ($a in $avis) { $lignes.Add("Attention : $a") }
+    $res.Message = $lignes -join "`n"
+    $res.Ok = $true
+    return $res
+}
+
+function New-LisezMoiMigrationJed([string]$Dossier, $Installation, [bool]$AvecMotDePasse, [string[]]$Paquets) {
+    $nom = [System.Net.WebUtility]::HtmlEncode($Installation.Nom)
+    $mdp = 'Les deux clés secrètes ne sont <b>pas</b> protégées par un mot de passe : gardez ce dossier en lieu sûr et effacez-le une fois la migration vérifiée.'
+    if ($AvecMotDePasse) { $mdp = 'Les deux clés secrètes sont chiffrées par un mot de passe : il sera demandé à l''import. <b>Sans lui, l''import est impossible.</b>' }
+    $html = @"
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Dossier de migration J-ed ($nom)</title>
+<style>body{font-family:Segoe UI,Ubuntu,Arial,sans-serif;max-width:50em;margin:2em auto;padding:0 1em;line-height:1.5;color:#222}
+h1{font-size:1.4em}h2{font-size:1.1em;margin-top:1.5em;border-bottom:1px solid #ccc}code{background:#f2f2f2;padding:0 .2em}
+.note{background:#fdf0d7;border-left:4px solid #be6e00;padding:.5em 1em}</style></head><body>
+<h1>Dossier de migration de J-ed « $nom »</h1>
+<p>Ce dossier sert à passer J-ed « $nom » sur un autre ordinateur (Windows ou Linux), avec ses notices, sa bibliothèque,
+ses comptes et les clés d'API de ses utilisateurs.</p>
+<p class="note">$mdp Ce dossier contient aussi toutes les données de J-ed : ne le confiez à personne.</p>
+<h2>Sur le nouvel ordinateur</h2>
+<ol>
+<li>Installez Docker et l'assistant J-ed en suivant le guide « Avant de commencer » (Windows ou Linux), avec la même
+version de J-ed que l'ancien ordinateur ou une plus récente.</li>
+<li>Copiez ce dossier entier sur le nouvel ordinateur, sans rien y changer.</li>
+<li>Dans l'assistant J-ed : Opérations de maintenance, « Importer une installation » (menu Linux : 10, puis 9), et
+choisissez ce dossier. L'assistant vérifie chaque fichier, crée une nouvelle installation, y reprend les clés,
+restaure la sauvegarde et vérifie la migration.</li>
+<li>Connectez-vous avec votre compte habituel.</li>
+</ol>
+<h2>Contenu</h2>
+<ul>
+<li><code>sauvegarde-….tar</code> : la sauvegarde de J-ed, faite et vérifiée au moment de l'export ;</li>
+<li><code>cles-secretes.…</code> : les deux clés secrètes de l'installation ;</li>
+"@
+    if ($Paquets -contains 'argos') { $html += "<li><code>argos-paquets.tar</code> : les paquets de traduction Argos ;</li>`n" }
+    if ($Paquets -contains 'ollama') { $html += "<li><code>ollama-modeles.tar</code> : les modèles d'IA locale ;</li>`n" }
+    $html += @"
+<li><code>migration.json</code> : la liste des fichiers et leurs empreintes (l'import refuse un fichier abîmé).</li>
+</ul>
+<p>L'ancien ordinateur n'a pas été modifié : gardez-le tel quel jusqu'à ce que tout soit vérifié sur le nouveau.
+Aide complète : dans J-ed, page « Passer J-ed sur un autre ordinateur ».</p>
+</body></html>
+"@
+    [System.IO.File]::WriteAllText((Join-CheminJed $Dossier 'LISEZ-MOI.html'), $html, (New-Object System.Text.UTF8Encoding($true)))
+}
+
+function Read-DossierMigrationJed([string]$Dossier) {
+    <# 2.0.4 (lot 3b) : lit et contrôle un dossier de migration (chaque fichier, sa taille et son empreinte).
+       Renvoie Ok, Probleme, Texte (origine), Version, Installation, Sauvegarde, Cles, MotDePasse, Paquets
+       (@{argos=chemin…}), Fichiers. #>
+    $res = [pscustomobject]@{ Ok = $false; Probleme = ''; Texte = ''; Version = ''; Installation = ''; Systeme = ''
+        Sauvegarde = ''; Cles = ''; MotDePasse = $false; Paquets = @{}; Fichiers = 0 }
+    $m = Join-CheminJed $Dossier 'migration.json'
+    if (-not $Dossier -or -not (Test-Path -LiteralPath $m)) {
+        $res.Probleme = 'Ce dossier n''est pas un dossier de migration de J-ed (fichier migration.json absent).'
+        if ($Dossier -match '\.incomplet$') { $res.Probleme = 'Ce dossier de migration est incomplet (l''export ne s''est pas terminé) : refaites l''export.' }
+        return $res
+    }
+    try { $d = [System.IO.File]::ReadAllText($m) | ConvertFrom-Json } catch { $res.Probleme = 'migration.json est illisible.'; return $res }
+    if ("$($d.format)" -ne $script:FormatMigrationJed) { $res.Probleme = "Format de dossier inconnu ($($d.format)) : une version plus récente de J-ed l'a peut-être fait."; return $res }
+    foreach ($f in @($d.fichiers)) {
+        $chemin = Join-CheminJed $Dossier "$($f.nom)"
+        if ("$($f.nom)" -match '[\\/]' -or -not (Test-Path -LiteralPath $chemin -PathType Leaf)) { $res.Probleme = "Fichier manquant : $($f.nom)"; return $res }
+        if ((Get-Item -LiteralPath $chemin).Length -ne [long]$f.taille -or
+            (Get-FileHash -LiteralPath $chemin -Algorithm SHA256).Hash.ToLowerInvariant() -ne "$($f.sha256)") {
+            $res.Probleme = "Fichier abîmé ou modifié : $($f.nom) (empreinte différente). Recopiez le dossier depuis l'ancien ordinateur."
+            return $res
+        }
+        $res.Fichiers++
+    }
+    $res.Version = "$($d.version)"; $res.Installation = "$($d.installation)"; $res.Systeme = "$($d.systeme)"
+    $res.Sauvegarde = Join-CheminJed $Dossier "$($d.sauvegarde)"
+    $res.Cles = Join-CheminJed $Dossier "$($d.cles.fichier)"
+    $res.MotDePasse = [bool]$d.cles.mot_de_passe
+    foreach ($p in (Get-PaquetsMigrationJed)) {
+        if (@($d.paquets) -contains $p.Cle) { $res.Paquets[$p.Cle] = (Join-CheminJed $Dossier $p.Fichier) }
+    }
+    $sys = 'Windows'
+    if ($res.Systeme -eq 'linux') { $sys = 'Linux' }
+    $quand = ''
+    try { $quand = ', le ' + ([DateTimeOffset]::Parse("$($d.cree_le)", [Globalization.CultureInfo]::InvariantCulture)).ToLocalTime().ToString('dd/MM/yyyy à HH:mm') } catch { }
+    $res.Texte = "Contenu vérifié ($($res.Fichiers) fichiers, empreintes correctes). Origine : « $($res.Installation) », J-ed $($res.Version) sous $sys$quand."
+    $res.Ok = $true
+    return $res
+}
+
+function Read-ClesMigrationJed {
+    <# Les deux clés secrètes d'un dossier de migration (mot de passe si elles sont chiffrées). Renvoie Ok, Django,
+       Chiffrement, Message. Jamais affichées ni journalisées. #>
+    param($Lecture, [string]$MotDePasse = '')
+    $res = [pscustomobject]@{ Ok = $false; Django = ''; Chiffrement = ''; Message = '' }
+    $texte = [System.IO.File]::ReadAllText($Lecture.Cles)
+    if ($Lecture.MotDePasse) {
+        if (-not $MotDePasse) { $res.Message = 'Ce dossier est protégé par un mot de passe : il faut le taper.'; return $res }
+        $u = Unprotect-TexteMotDePasseJed $texte $MotDePasse
+        if (-not $u.Ok) { $res.Message = $u.Message; return $res }
+        $texte = $u.Texte
+    }
+    foreach ($l in ($texte -split "`r?`n")) {
+        if ($l -match '^\s*DJANGO_SECRET_KEY=(.+)$') { $res.Django = $Matches[1].Trim() }
+        if ($l -match '^\s*AI_KEYS_ENCRYPTION_KEY=(.+)$') { $res.Chiffrement = $Matches[1].Trim() }
+    }
+    if (-not $res.Django -or $res.Chiffrement -notmatch '^[A-Za-z0-9_-]{43}=$') { $res.Message = 'Le fichier des clés secrètes est incomplet.'; return $res }
+    $res.Ok = $true
+    return $res
+}
+
+function Wait-SanteWebJed {
+    <# Attend que J-ed réponde (page de santé, depuis le conteneur « web ») ; au plus $Secondes. #>
+    param([string]$Dossier, [int]$Secondes = 180, [scriptblock]$SurAttente)
+    $fin = (Get-Date).AddSeconds($Secondes)
+    do {
+        $r = Invoke-DockerJed $Dossier @('compose', 'exec', '-T', 'web', 'curl', '-fsS', 'http://localhost:8000/sante/')
+        if ($r.Code -eq 0) { return $true }
+        for ($i = 0; $i -lt 30; $i++) { if ($SurAttente) { & $SurAttente }; Start-Sleep -Milliseconds 100 }
+    } while ((Get-Date) -lt $fin)
+    return $false
+}
+
+function Import-InstallationJed {
+    <# 2.0.4 (lot 3b) : « Importer une installation », dans une installation NOUVELLE et démarrée ($Installation,
+       faite juste avant pour cela) : 1. les deux clés secrètes dans son .env (copie gardée), J-ed recréé ;
+       2. restauration de la sauvegarde ; 3. paquets ; 4. vérification de la migration ($ScriptMigration).
+       Renvoie Ok, Niveau, Message. #>
+    param($Installation, $Lecture, $Cles, [string]$ScriptMigration = '', [scriptblock]$SurAttente, [scriptblock]$SurLigne,
+          [scriptblock]$SurEtape)
+    $res = [pscustomobject]@{ Ok = $false; Niveau = 'erreur'; Message = '' }
+    $d = $Installation.Dossier
+    if ($Lecture.Version -and $Installation.Version -and (Compare-VersionJed $Lecture.Version $Installation.Version) -gt 0) {
+        $res.Message = ("La sauvegarde vient de J-ed $($Lecture.Version), plus récent que cette installation ($($Installation.Version)) : " +
+            "rien n'a été restauré. Mettez d'abord « $($Installation.Nom) » à jour (même version ou plus récente), puis recommencez l'import.")
+        return $res
+    }
+    if ($SurEtape) { & $SurEtape 'Reprise des deux clés secrètes…' }
+    $copie = Set-LignesEnvJed (Join-CheminJed $d '.env') ([ordered]@{ DJANGO_SECRET_KEY = $Cles.Django; AI_KEYS_ENCRYPTION_KEY = $Cles.Chiffrement }) `
+        -Suffixe 'avant-import' -Commentaire "Clés secrètes reprises de « $($Lecture.Installation) » (import, assistant J-ed)."
+    $up = Invoke-DockerJed $d @('compose', 'up', '-d') -SurAttente $SurAttente -SurLigne $SurLigne
+    if ($up.Code -ne 0) { $res.Message = "J-ed n'a pas redémarré avec les clés reprises.`n$($up.Texte)`nCopie de l'ancien .env : $copie"; return $res }
+    if ($SurEtape) { & $SurEtape 'Attente de J-ed…' }
+    if (-not (Wait-SanteWebJed $d -SurAttente $SurAttente)) { $res.Message = "J-ed ne répond pas après la reprise des clés.`nCopie de l'ancien .env : $copie"; return $res }
+    if ($SurEtape) { & $SurEtape 'Restauration de la sauvegarde (une à quelques minutes)…' }
+    $r = Invoke-RestaurationJed $Installation $Lecture.Sauvegarde -SurAttente $SurAttente -SurLigne $SurLigne
+    if (-not $r.Ok) { $res.Message = $r.Message; return $res }
+    $lignes = New-Object System.Collections.Generic.List[string]
+    $lignes.Add("« $($Lecture.Installation) » est importée dans « $($Installation.Nom) » : clés secrètes reprises, sauvegarde restaurée.")
+    foreach ($l in ($r.Message -split "`n" | Select-Object -Skip 1)) { if ($l) { $lignes.Add($l) } }
+    $avis = New-Object System.Collections.Generic.List[string]
+    foreach ($p in (Get-PaquetsMigrationJed)) {
+        if (-not $Lecture.Paquets.ContainsKey($p.Cle)) { continue }
+        if (-not (Test-ProfilActifJed $Installation $p.Profil)) { $avis.Add("$($p.Libelle) : non utilisés par « $($Installation.Nom) », non copiés."); continue }
+        if ($SurEtape) { & $SurEtape "$($p.Libelle) (cela peut être long)…" }
+        $v = Invoke-VolumeMigrationJed $Installation $p 'import' $Lecture.Paquets[$p.Cle] -SurAttente $SurAttente -SurLigne $SurLigne
+        if ($v.Ok) {
+            [void](Invoke-DockerJed $d @('compose', 'restart', $p.Service) -SurAttente $SurAttente)
+            $lignes.Add("$($p.Libelle) : copiés.")
+        } else { $avis.Add("$($p.Libelle) : copie impossible ; retéléchargez-les (Traduction → Moteurs → Moteurs locaux).") }
+    }
+    [void](Wait-SanteWebJed $d -SurAttente $SurAttente)
+    if ($ScriptMigration -and (Test-Path -LiteralPath $ScriptMigration)) {
+        if ($SurEtape) { & $SurEtape 'Vérification de la migration…' }
+        $vm = Invoke-ScriptJed -Arguments (New-ArgumentsMigrationJed $ScriptMigration $d) -SurLigne $SurLigne -SurAttente $SurAttente -Dossier $d
+        if ($vm.Code -eq 0) { $lignes.Add('Vérification de la migration : rien à signaler.') }
+        else { $avis.Add("La vérification de la migration signale un point (code $($vm.Code)) : lisez son rapport dans le journal.") }
+    }
+    $lignes.Add("Copie de l'ancien fichier .env : $copie")
+    $lignes.Add('Connectez-vous avec votre compte habituel. Gardez l''ancien ordinateur tel quel jusqu''à ce que tout soit vérifié.')
+    foreach ($a in $avis) { $lignes.Add("Attention : $a") }
+    $res.Ok = $true
+    $res.Niveau = 'ok'
+    if ($avis.Count -gt 0) { $res.Niveau = 'attention' }
+    $res.Message = $lignes -join "`n"
+    return $res
+}
+
 # --- Vérifier la migration, réinitialiser l'essai --------------------------------------------------------
 
 function New-ArgumentsMigrationJed([string]$Script, [string]$Dossier) {

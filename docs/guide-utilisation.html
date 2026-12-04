@@ -1145,6 +1145,8 @@ jeu d'essai</strong> (notices fictives ; voir <a href="#essayer-j-ed">Essayer J-
 <li><strong>Montrer J-ed sur le réseau local</strong> (ou <strong>Revenir au mode local</strong>, quand c'est déjà fait) : les autres
   ordinateurs de la maison ou du bureau ouvrent J-ed en HTTPS, chacun avec son propre compte. Voir
   <a href="#montrer-j-ed-sur-le-reseau">Montrer J-ed depuis un autre PC</a>.</li>
+<li><strong>Exporter l'installation</strong> et <strong>Importer une installation</strong> : passer J-ed sur un autre ordinateur (dossier de
+  migration, mot de passe conseillé). Voir <a href="#changer-d-ordinateur">Passer J-ed sur un autre ordinateur</a>.</li>
 </ul>
 <h3 id="assistant-j-ed--derriere-un-proxy">Derrière un proxy</h3>
 <p>Sur un réseau qui passe par un proxy, il faut <strong>deux réglages</strong>, qui ont chacun leur rôle :</p>
@@ -1540,6 +1542,29 @@ réglages, les fichiers importés et les exports.</p>
   recopie ;
 - les <strong>paquets de traduction Argos</strong> et les <strong>modèles d'IA locale</strong> : ils se retéléchargent sur le nouvel ordinateur
   (Traduction → Moteurs → Moteurs locaux).</p>
+<h3 id="changer-d-ordinateur--le-plus-simple-exporter-puis-importer">Le plus simple : « Exporter » puis « Importer »</h3>
+<ol>
+<li>Sur l'ancien ordinateur, dans l'assistant J-ed : choisissez l'installation, puis <strong>Opérations de maintenance →
+   Exporter l'installation</strong> (menu Linux : 10, puis 8). Choisissez où créer le dossier de migration (clé USB, disque
+   externe), les paquets à emporter, et <strong>un mot de passe</strong> (conseillé). Les comptes qui ont des clés d'API peuvent
+   être prévenus au passage. Rien n'est modifié ni effacé sur l'ancien ordinateur.</li>
+<li>Copiez le dossier <code>J-ed-migration-…</code> entier sur le nouvel ordinateur.</li>
+<li>Sur le nouvel ordinateur, après avoir installé Docker et l'assistant (guide « Avant de commencer ») :
+   <strong>Opérations de maintenance → Importer une installation</strong> (menu Linux : 10, puis 9), choisissez le dossier, tapez
+   le mot de passe. L'assistant contrôle chaque fichier, crée une <strong>nouvelle installation</strong>, y reprend les deux clés
+   secrètes, restaure la sauvegarde, recopie les paquets, puis vérifie la migration.</li>
+<li>Connectez-vous avec votre compte habituel : personne n'a de clé d'API à ressaisir.</li>
+</ol>
+<p>Le dossier de migration contient une sauvegarde neuve et vérifiée, les deux clés secrètes du <code>.env</code> (chiffrées par le
+mot de passe s'il y en a un), les paquets choisis, la liste des fichiers avec leurs empreintes (<code>migration.json</code> :
+l'import refuse un fichier abîmé ou modifié) et un mode d'emploi (<code>LISEZ-MOI.html</code>). <strong>Sans le mot de passe,
+l'import est impossible</strong> : notez-le. Sans mot de passe, les clés secrètes sont lisibles dans le dossier : gardez-le
+en lieu sûr, et effacez-le une fois la migration vérifiée. La sauvegarde elle-même n'est pas chiffrée, comme toutes
+les sauvegardes de J-ed.</p>
+<p>L'import refuse une sauvegarde faite par une version de J-ed plus récente que la nouvelle installation : installez la
+même version, ou une plus récente.</p>
+<h3 id="changer-d-ordinateur--pas-a-pas-sans-exporter-importer">Pas à pas, sans « Exporter / Importer »</h3>
+<p>Les mêmes étapes, à la main, avec les outils habituels.</p>
 <h3 id="changer-d-ordinateur--1-prevenir-les-utilisateurs">1. Prévenir les utilisateurs</h3>
 <p><strong>Administration → Sauvegardes → Prévenir avant un changement d'ordinateur</strong> (date facultative). Chaque compte qui a
 des clés d'API (IA, DeepL, Google) reçoit une notification : garder une copie de ses clés, au cas où il faudrait les
