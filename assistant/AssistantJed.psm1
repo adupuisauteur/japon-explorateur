@@ -2349,6 +2349,18 @@ function Read-ManifesteSauvegardeJed([string]$Fichier) {
     return $null
 }
 
+function Format-DateLocaleJed($Valeur) {
+    <# 2.0.4-rc3 (R11, recette du 07/12) : une date de manifeste en heure de l'ordinateur, « 07/12/2026 à 16:33 ».
+       PowerShell 7 (Linux) lit les dates des fichiers JSON comme des [datetime] : une date en « Z » devient une heure
+       UTC, dont la nature se perd si on la remet en texte ; d'où une origine affichée une heure trop tôt en hiver.
+       Windows PowerShell 5.1 garde du texte. Les deux cas sont traités ici. Renvoie '' si la date est illisible. #>
+    try {
+        if ($Valeur -is [datetime]) { $d = [DateTimeOffset]$Valeur }
+        else { $d = [DateTimeOffset]::Parse("$Valeur", [Globalization.CultureInfo]::InvariantCulture) }
+        return $d.ToLocalTime().ToString('dd/MM/yyyy à HH:mm')
+    } catch { return '' }
+}
+
 function Get-OrigineSauvegardeJed([string]$Fichier) {
     <# 2.0.4 (lot 3, décision du 01/12) : d'où vient une sauvegarde, lu dans son manifeste (aussi pour les anciennes
        sauvegardes, dont le nom ne le dit pas). Version, Systeme (windows, linux ou ''), Installation, Date, Texte
@@ -2363,7 +2375,7 @@ function Get-OrigineSauvegardeJed([string]$Fichier) {
     $r.Version = "$($m.application_version)"
     $r.Systeme = "$($m.systeme)".ToLower()
     $r.Installation = "$($m.installation)"
-    try { $r.Date = ([DateTimeOffset]::Parse("$($m.created_at)", [Globalization.CultureInfo]::InvariantCulture)).ToLocalTime().ToString('dd/MM/yyyy à HH:mm') } catch { }
+    $r.Date = Format-DateLocaleJed $m.created_at   # 2.0.4-rc3 (R11)
     $texte = 'Faite par J-ed'
     if ($r.Version) { $texte += " $($r.Version)" }
     switch ($r.Systeme) {
@@ -2794,7 +2806,8 @@ function Read-DossierMigrationJed([string]$Dossier) {
     $sys = 'Windows'
     if ($res.Systeme -eq 'linux') { $sys = 'Linux' }
     $quand = ''
-    try { $quand = ', le ' + ([DateTimeOffset]::Parse("$($d.cree_le)", [Globalization.CultureInfo]::InvariantCulture)).ToLocalTime().ToString('dd/MM/yyyy à HH:mm') } catch { }
+    $date = Format-DateLocaleJed $d.cree_le   # 2.0.4-rc3 (R11) : l'heure était UTC sous Linux
+    if ($date) { $quand = ", le $date" }
     $res.Texte = "Contenu vérifié ($($res.Fichiers) fichiers, empreintes correctes). Origine : « $($res.Installation) », J-ed $($res.Version) sous $sys$quand."
     $res.Ok = $true
     return $res

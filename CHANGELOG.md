@@ -19,6 +19,8 @@
 - « Exporter » et « Importer une installation » écrivent aussi leur journal (`export-<date>.log` dans le dossier de
   l'installation, `import-<date>.log` dans celui de la nouvelle) : le bouton « Ouvrir le journal » de la fenêtre
   fonctionne ; à l'écran, le même résumé des lignes de Docker que pour le réseau local (R10).
+- **Correction** : sous Linux, l'origine d'un dossier de migration (« …, le 07/12/2026 à 15:33 ») s'affichait en
+  heure UTC, une heure trop tôt en hiver : PowerShell 7 lit les dates des fichiers JSON comme des heures UTC (R11).
 
 **Version candidate rc2 (7 décembre 2026)**, d'après les premiers essais de la recette (Windows et Ubuntu) :
 - **Correction** : l'IA locale (Ollama), qui n'a pas de clé, était comptée comme une clé d'API. À la mise à jour en

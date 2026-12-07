@@ -361,6 +361,21 @@ class ExportImportTests(tal.AssistantTestCase):
         for secret in (self.MOT, CHIFFREMENT_FIXTURE, DJANGO_FIXTURE):
             self.assertNotIn(secret, texte)
 
+    def test_origin_time_is_local_under_powershell_7(self):
+        """2.0.4-rc3 (R11, recette du 07/12) : sous Linux, l'origine du dossier de migration s'affichait en heure UTC
+        (« 15:33 » pour un export fait à 16:33 à Paris) : PowerShell 7 lit la date du JSON comme une heure UTC."""
+        dossier = Path(self.exporter(self.MOT)["Dossier"])
+        m = json.loads((dossier / "migration.json").read_text(encoding="utf-8"))
+        m["cree_le"] = "2026-12-07T15:33:12Z"
+        (dossier / "migration.json").write_text(json.dumps(m, ensure_ascii=False, indent=2), encoding="utf-8")
+        r = self.ps("$env:TZ = 'Europe/Paris'; [TimeZoneInfo]::ClearCachedData(); "
+                    f"(Read-DossierMigrationJed '{dossier}').Texte", actuel=self.tmp / "aucune")
+        self.assertIn("le 07/12/2026 à 16:33", r)
+        r = self.ps("$env:TZ = 'Europe/Paris'; [TimeZoneInfo]::ClearCachedData(); "
+                    "$d = '{\"a\":\"2026-12-07T15:33:12Z\",\"b\":\"2026-12-07T15:32:19.5+00:00\"}' | ConvertFrom-Json; "
+                    "@((Format-DateLocaleJed $d.a), (Format-DateLocaleJed $d.b), (Format-DateLocaleJed 'illisible'))")
+        self.assertEqual(r, ["07/12/2026 à 16:33", "07/12/2026 à 16:32", ""])
+
     def test_export_says_when_accounts_were_already_warned(self):
         """2.0.4-rc3 (R9) : « 0 compte(s) prévenu(s) » quand la notification précédente n'était pas encore lue."""
         r = self.exporter(self.MOT, prevenir_texte="0 compte(s) prévenu(s). 1 déjà\nJED-PREVENUS n=0 deja=1")
