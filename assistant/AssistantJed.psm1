@@ -1354,6 +1354,44 @@ function Get-DossierTelechargementsJed {
     return Join-CheminJed (Join-CheminJed $profil 'Downloads') 'J-ed'
 }
 
+function Test-ArchivePourSauvegardeJed([string]$VersionArchive, [string]$VersionSauvegarde) {
+    <# 2.0.4-rc3 (R12, recette du 07/12) : une nouvelle installation faite pour restaurer (ou importer) une sauvegarde
+       doit être de la même version que celle qui a fait la sauvegarde, ou plus récente : la restauration refuse une
+       sauvegarde d'une version plus récente. Renvoie '' si l'archive convient (ou si une version est inconnue),
+       sinon l'explication, donnée AVANT de créer l'installation. #>
+    if (-not $VersionArchive -or -not $VersionSauvegarde) { return '' }
+    $c = Compare-VersionJed $VersionArchive $VersionSauvegarde
+    if ($null -eq $c -or $c -ge 0) { return '' }
+    return ("Cette archive est J-ed $VersionArchive, plus ancienne que la sauvegarde (faite par J-ed $VersionSauvegarde) : " +
+        "elle ne pourrait pas la restaurer. Prenez l'archive de la même version que l'ancien ordinateur, ou d'une version plus récente.")
+}
+
+function Find-ArchiveAssistantJed([string]$Racine) {
+    <# 2.0.4-rc3 (R12) : l'archive .zip, avec son .sha256 à côté, de la même version que cet assistant ($Racine : son
+       dossier, qui contient VERSION). Cherchée dans le dossier qui contient $Racine, le dossier au-dessus, et
+       Téléchargements (et son sous-dossier J-ed). Renvoie Archive, Empreinte, Version, ou $null. #>
+    $vf = Join-CheminJed $Racine 'VERSION'
+    if (-not $Racine -or -not (Test-Path -LiteralPath $vf -PathType Leaf)) { return $null }
+    $version = ([System.IO.File]::ReadAllText($vf)).Trim()
+    $dossiers = New-Object System.Collections.Generic.List[string]
+    $p1 = Split-Path -Parent $Racine
+    if ($p1) { $dossiers.Add($p1); $p2 = Split-Path -Parent $p1; if ($p2) { $dossiers.Add($p2) } }
+    try { $t = Get-DossierTelechargementsJed; $dossiers.Add($t); $dossiers.Add((Split-Path -Parent $t)) } catch { }
+    foreach ($d in @($dossiers | Select-Object -Unique)) {
+        if (-not $d -or -not (Test-Path -LiteralPath $d -PathType Container)) { continue }
+        $zips = @(Get-ChildItem -LiteralPath $d -Filter "japon-explorateur-$version*.zip" -File -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending)
+        foreach ($z in $zips) {
+            $e = Find-FichierEmpreinteJed $z.FullName
+            if (-not $e) { continue }
+            $v = $null
+            try { $v = Get-VersionArchiveJed $z.FullName } catch { }
+            if ($v -eq $version) { return [pscustomobject]@{ Archive = $z.FullName; Empreinte = $e; Version = $v } }
+        }
+    }
+    return $null
+}
+
 function Save-DerniereVersionJed {
     <# Télécharge l'archive et son .sha256 dans le dossier donné (par défaut Téléchargements\J-ed), puis contrôle
        l'empreinte. Un fichier du même nom dans ce dossier est remplacé par le nouveau téléchargement. #>

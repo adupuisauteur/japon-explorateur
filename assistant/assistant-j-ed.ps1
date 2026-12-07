@@ -677,7 +677,9 @@ function Show-FinInstallationJed($Installation) {
 function Show-NouvelleInstallationJed {
     <# Nouvelle installation, aussi à côté d'installations existantes (deuxième instance, autre port). Renvoie la
        nouvelle installation, ou $null. -PourRestauration : pas de fin guidée (la sauvegarde apporte les comptes). #>
-    param([string]$NomPropose = 'jed', [switch]$PourRestauration)
+    param([string]$NomPropose = 'jed', [switch]$PourRestauration, [string]$VersionSauvegarde = '')
+    # 2.0.4-rc3 (R12) : $VersionSauvegarde = version qui a fait la sauvegarde à restaurer (ou à importer) : une archive
+    # plus ancienne est refusée avant l'installation ; celle de cet assistant est proposée d'emblée.
     $titre = 'Nouvelle installation'
     if ($PourRestauration) { $titre = 'Nouvelle installation pour y restaurer la sauvegarde' }
     $f = New-FenetreJed $titre 760 700
@@ -769,6 +771,7 @@ function Show-NouvelleInstallationJed {
             $f.Cursor = [System.Windows.Forms.Cursors]::Default
             if (-not $e.Ok) { $controle.Text = $e.Raison; $controle.ForeColor = $script:Couleurs['erreur'] }
             elseif (-not $v) { $controle.Text = "Ce n'est pas une archive de J-ed (fichier VERSION absent)."; $controle.ForeColor = $script:Couleurs['erreur'] }
+            elseif ($trop = Test-ArchivePourSauvegardeJed $v $VersionSauvegarde) { $controle.Text = $trop; $controle.ForeColor = $script:Couleurs['erreur'] }
             else {
                 $etat.Version = $v
                 $etat.ArchiveOk = $true
@@ -802,6 +805,8 @@ function Show-NouvelleInstallationJed {
         $info = Get-DerniereVersionGitHubJed
         $f.Cursor = [System.Windows.Forms.Cursors]::Default
         if (-not $info.Ok) { $infoGitHub.Text = $info.Raison; $infoGitHub.ForeColor = $script:Couleurs['erreur']; return }
+        $trop = Test-ArchivePourSauvegardeJed $info.Version $VersionSauvegarde
+        if ($trop) { $infoGitHub.Text = "Dernière version publiée : $($info.Version). $trop"; $infoGitHub.ForeColor = $script:Couleurs['erreur']; return }
         $taille = Format-NombreJed ($info.Archive.Taille / 1MB)
         $dossier = Get-DossierTelechargementsJed
         if (-not (Confirm-ChoixJed "Télécharger J-ed $($info.Version) ($taille Mo) dans $dossier ?")) { return }
@@ -837,6 +842,10 @@ function Show-NouvelleInstallationJed {
         })
     })
     $f.Add_Shown({
+        if (-not $etat.Repris -and -not $tArchive.Text -and $VersionSauvegarde) {
+            $propre = Find-ArchiveAssistantJed (Split-Path -Parent $Ici)
+            if ($propre) { $tArchive.Text = $propre.Archive; $tEmpreinte.Text = $propre.Empreinte; & $verifierArchive; return }
+        }
         if ($etat.Repris -and $tArchive.Text) { & $verifierArchive; $tSauv.Text = $avant.Sauvegardes } else { & $proposer; & $valider }
         if ($etat.Repris -and $etat.ArchiveOk) { $controle.Text += ' Choix de la tentative précédente repris.' }
     })
@@ -945,7 +954,7 @@ function Show-RestaurationJed {
     if ($rNouvelle.Checked) {
         $base = 'jed'
         if ($choisie -and $choisie.Nom) { $base = "$($choisie.Nom)-copie" }
-        $cible = Show-NouvelleInstallationJed -NomPropose $base -PourRestauration
+        $cible = Show-NouvelleInstallationJed -NomPropose $base -PourRestauration -VersionSauvegarde (Get-OrigineSauvegardeJed $fichier).Version
         if (-not $cible) { return }
     } else {
         $cible = $choisie
@@ -1473,7 +1482,7 @@ function Show-ImportJed {
     $cles = Read-ClesMigrationJed $l $mdp
     $mdp = $null
     if (-not $cles.Ok) { Show-ErreurJed "$($cles.Message)`n`nRien n'a été fait."; return }
-    $cible = Show-NouvelleInstallationJed -NomPropose $l.Installation -PourRestauration
+    $cible = Show-NouvelleInstallationJed -NomPropose $l.Installation -PourRestauration -VersionSauvegarde $l.Version
     if (-not $cible) { $cles = $null; return }
     $script = Get-ScriptInstallationJed $cible 'verifier-migration.ps1' $Racine
     [void](Start-OperationJed "Importer dans « $($cible.Nom) »" {

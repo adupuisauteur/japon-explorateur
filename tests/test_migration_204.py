@@ -2,12 +2,14 @@
 
 Comptes, clés d'API et sauvegardes fictifs.
 """
+import hashlib
 import io
 import json
 import shutil
 import subprocess
 import tarfile
 import tempfile
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -429,3 +431,86 @@ class MenuExportTests(l203.LinuxTestCase):
         self.assertEqual(len(dossiers), 1)
         self.assertTrue((dossiers[0] / "cles-secretes.jed").exists())
         self.assertTrue((dossiers[0] / "argos-paquets.tar").exists())
+
+
+class ArchiveTropAncienneTests(l203.LinuxTestCase):
+    """2.0.4-rc3 (R12, recette du 07/12) : à l'import, « 1. Télécharger la dernière version (GitHub) » était proposé
+    d'office ; la version publiée (2.0.3) ne peut pas recevoir une sauvegarde 2.0.4. L'archive est contrôlée avant
+    de créer l'installation, et celle de l'assistant est proposée par défaut."""
+
+    MOT = "secret-du-menu-fictif"
+    ps = l203.ModuleLinuxTests.ps
+    liste = l203.MenuTests.liste
+    ajouter = l203.MenuTests.ajouter
+
+    def setUp(self):
+        # Même départ que MenuExportTests, sans en hériter (une classe héritée en reprendrait aussi les tests).
+        super().setUp()
+        self.install = self.make_install("jed-essai-2.0.4", "jed-essai", port=8001, version="2.0.4")
+        with open(self.install / ".env", "a", encoding="utf-8") as f:
+            f.write(f"DJANGO_SECRET_KEY={DJANGO_FIXTURE}\nAI_KEYS_ENCRYPTION_KEY={CHIFFREMENT_FIXTURE}\nCOMPOSE_PROFILES=argos\n")
+        self.ajouter(self.install)
+        self.dest = self.tmp / "cle-usb"
+        self.dest.mkdir()
+        self.en_marche = json.dumps([{"Name": "jed-essai", "Status": "running(8)",
+                                      "ConfigFiles": str(self.install / "docker-compose.yml")}])
+
+    def zip(self, dossier, version, empreinte=True):
+        dossier.mkdir(parents=True, exist_ok=True)
+        archive = dossier / f"japon-explorateur-{version}.zip"
+        exemple = (ROOT / ".env.example").read_text(encoding="utf-8")
+        with zipfile.ZipFile(archive, "w") as z:
+            z.writestr(f"japon-explorateur-{version}/VERSION", f"{version}\n")
+            z.writestr(f"japon-explorateur-{version}/docker-compose.yml", "name: ${COMPOSE_PROJECT_NAME}\n")
+            z.writestr(f"japon-explorateur-{version}/.env.example", exemple)
+        if empreinte:
+            Path(f"{archive}.sha256").write_text(hashlib.sha256(archive.read_bytes()).hexdigest() + f"  {archive.name}\n")
+        return archive
+
+    def test_import_from_the_menu_refuses_an_older_archive_before_installing(self):
+        r = l203.MenuTests.menu(self, "10", "8", str(self.dest), "o", "o", self.MOT, self.MOT, "", "0", "0",
+                                fake_compose_ls=self.en_marche, FAKE_ACTUEL=str(self.tmp / "aucune"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        dossier = next(self.dest.glob("J-ed-migration-jed-essai-*"))
+        vieille = self.zip(self.tmp / "ailleurs", "2.0.3")
+        propre = self.zip(self.home / "Downloads", "2.0.4")
+        avant = sorted((self.home / "J-ed").iterdir()) if (self.home / "J-ed").exists() else []
+        r = l203.MenuTests.menu(self, "10", "9", str(dossier), self.MOT, "", "2", str(vieille), "0", "", "0", "0",
+                                fake_compose_ls=self.en_marche, FAKE_ACTUEL=str(self.tmp / "aucune"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("La sauvegarde vient de J-ed 2.0.4 : il faut une archive de cette version, ou plus récente.",
+                      self.sortie)
+        self.assertIn(f"(2 proposé : {propre}, la version de cet assistant)", self.sortie)
+        self.assertIn("Votre choix [2] :", self.sortie)
+        self.assertIn("Archive trop ancienne pour cette sauvegarde", self.sortie)
+        self.assertIn("Cette archive est J-ed 2.0.3, plus ancienne que la sauvegarde (faite par J-ed 2.0.4)", self.sortie)
+        after = sorted((self.home / "J-ed").iterdir()) if (self.home / "J-ed").exists() else []
+        self.assertEqual(after, avant, "aucune installation créée")
+        self.assertFalse(any("installer-j-ed.ps1" in c for c in self.calls()))
+
+    def test_version_rule_and_own_archive_search(self):
+        regle = self.ps("@((Test-ArchivePourSauvegardeJed '2.0.3' '2.0.4'), (Test-ArchivePourSauvegardeJed '2.0.4' '2.0.4'), "
+                        "(Test-ArchivePourSauvegardeJed '2.0.5' '2.0.4'), (Test-ArchivePourSauvegardeJed '2.0.3' ''))")
+        self.assertIn("plus ancienne que la sauvegarde", regle[0])
+        self.assertEqual(regle[1:], ["", "", ""])
+        racine = self.tmp / "telechargements" / "japon-explorateur-2.0.4-rc9" / "japon-explorateur-2.0.4"
+        racine.mkdir(parents=True)
+        (racine / "VERSION").write_text("2.0.4\n", encoding="utf-8")
+        self.zip(racine.parent.parent, "2.0.4", empreinte=False)    # sans .sha256 : ignorée
+        self.zip(racine.parent, "2.0.3")                             # autre version : ignorée
+        self.assertIsNone(self.ps(f"Find-ArchiveAssistantJed '{racine}'"))
+        bonne = self.zip(racine.parent.parent / "copie", "2.0.4")
+        bonne = bonne.rename(racine.parent.parent / "japon-explorateur-2.0.4-rc9.zip")
+        Path(f"{bonne}.sha256").write_text(hashlib.sha256(bonne.read_bytes()).hexdigest() + f"  {bonne.name}\n")
+        trouvee = self.ps(f"Find-ArchiveAssistantJed '{racine}'")
+        self.assertEqual((Path(trouvee["Archive"]), trouvee["Version"]), (bonne, "2.0.4"))
+
+    def test_window_checks_the_archive_too(self):
+        fenetre = (ROOT / "assistant" / "assistant-j-ed.ps1").read_text(encoding="utf-8-sig")
+        self.assertIn("[switch]$PourRestauration, [string]$VersionSauvegarde = ''", fenetre)
+        self.assertIn("Test-ArchivePourSauvegardeJed $v $VersionSauvegarde", fenetre)
+        self.assertIn("Test-ArchivePourSauvegardeJed $info.Version $VersionSauvegarde", fenetre)
+        self.assertIn("Find-ArchiveAssistantJed (Split-Path -Parent $Ici)", fenetre)
+        self.assertIn("-PourRestauration -VersionSauvegarde $l.Version", fenetre)
+        self.assertIn("-PourRestauration -VersionSauvegarde (Get-OrigineSauvegardeJed $fichier).Version", fenetre)
+

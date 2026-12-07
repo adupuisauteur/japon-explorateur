@@ -21,6 +21,10 @@
   fonctionne ; à l'écran, le même résumé des lignes de Docker que pour le réseau local (R10).
 - **Correction** : sous Linux, l'origine d'un dossier de migration (« …, le 07/12/2026 à 15:33 ») s'affichait en
   heure UTC, une heure trop tôt en hiver : PowerShell 7 lit les dates des fichiers JSON comme des heures UTC (R11).
+- Restaurer dans une nouvelle installation, et importer : l'archive choisie doit être de la version qui a fait la
+  sauvegarde, ou plus récente ; elle est contrôlée **avant** de créer l'installation (la dernière version publiée,
+  proposée jusque-là d'office, pouvait être plus ancienne). L'archive de l'assistant, si elle est à côté de son
+  dossier ou dans Téléchargements, est proposée par défaut (R12).
 
 **Version candidate rc2 (7 décembre 2026)**, d'après les premiers essais de la recette (Windows et Ubuntu) :
 - **Correction** : l'IA locale (Ollama), qui n'a pas de clé, était comptée comme une clé d'API. À la mise à jour en

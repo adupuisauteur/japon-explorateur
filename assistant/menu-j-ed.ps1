@@ -521,7 +521,7 @@ function Import-Installation {
     Write-Host ''
     Write-Host 'Une nouvelle installation va être créée (rien d''existant n''est touché), puis tout y sera repris.'
     $script:InstallationCreee = $null
-    New-Installation -NomPropose $l.Installation -PourRestauration
+    New-Installation -NomPropose $l.Installation -PourRestauration -VersionSauvegarde $l.Version
     $cible = $script:InstallationCreee
     if (-not $cible) { $cles = $null; return }
     Write-Titre "Import dans « $($cible.Nom) » (quelques minutes)"
@@ -605,7 +605,7 @@ function Restore-Sauvegarde {
         $base = 'jed'
         if ($choisie -and $choisie.Nom) { $base = "$($choisie.Nom)-copie" }
         $script:InstallationCreee = $null
-        New-Installation -NomPropose $base -PourRestauration
+        New-Installation -NomPropose $base -PourRestauration -VersionSauvegarde (Get-OrigineSauvegardeJed $fichier).Version
         $cible = $script:InstallationCreee
         if (-not $cible) { return }
     } elseif ($choix -eq '2' -and $choisie) {
@@ -827,14 +827,24 @@ function Use-Proxy {
 function Select-Archive {
     <# Archive vérifiée (empreinte conforme, fichier VERSION) : objet Archive, Empreinte, Version ; ou $null.
        -VersionActuelle (mise à jour) : la dernière version publiée n'est pas proposée si elle n'est pas plus récente. #>
-    param([string]$VersionActuelle = '')
+    param([string]$VersionActuelle = '', [string]$VersionSauvegarde = '')
+    # 2.0.4-rc3 (R12, recette du 07/12) : pour restaurer ou importer une sauvegarde, il faut une archive de sa version
+    # ou plus récente ; celle de cet assistant, si elle est à côté, est proposée par défaut (la dernière version
+    # publiée peut être plus ancienne : elle aurait fait une installation incapable de recevoir la sauvegarde).
+    $propre = $null
+    if ($VersionSauvegarde) { $propre = Find-ArchiveAssistantJed $Racine }
     while ($true) {
         Write-Host ''
+        if ($VersionSauvegarde) {
+            Write-Host "La sauvegarde vient de J-ed $VersionSauvegarde : il faut une archive de cette version, ou plus récente." -ForegroundColor Cyan
+        }
         Write-Host 'Archive de J-ed :'
         Write-Host '   1. Télécharger la dernière version (GitHub)'
         Write-Host '   2. Indiquer une archive déjà téléchargée (.zip)'
         Write-Host '   0. Retour'
-        $choix = Read-Ligne 'Votre choix' '1'
+        $defaut = '1'
+        if ($propre) { $defaut = '2'; Write-Host "  (2 proposé : $($propre.Archive), la version de cet assistant)" -ForegroundColor DarkGray }
+        $choix = Read-Ligne 'Votre choix' $defaut
         $archive = ''; $empreinte = ''
         if ($choix -eq '0') { return $null }
         if ($choix -eq '1') {
@@ -845,6 +855,8 @@ function Select-Archive {
                 Show-Resultat 'ok' "Dernière version publiée : $($info.Version)" 'Votre installation est déjà à jour.'
                 continue
             }
+            $trop = Test-ArchivePourSauvegardeJed $info.Version $VersionSauvegarde
+            if ($trop) { Show-Resultat 'erreur' "Dernière version publiée : $($info.Version)" "$trop Choisissez 2."; continue }
             $dossier = Get-DossierTelechargementsJed
             $taille = Format-NombreJed ($info.Archive.Taille / 1MB)
             if (-not (Read-OuiNon "Télécharger J-ed $($info.Version) ($taille Mo) dans $dossier ?" $true)) { continue }
@@ -853,7 +865,9 @@ function Select-Archive {
             if (-not $t.Archive -or -not (Test-Path -LiteralPath $t.Archive)) { Show-Resultat 'erreur' 'Téléchargement impossible' $t.Raison; continue }
             $archive = $t.Archive; $empreinte = $t.Empreinte
         } elseif ($choix -eq '2') {
-            $archive = Read-Chemin 'Chemin de l''archive (.zip)'
+            $suggestion = ''
+            if ($propre) { $suggestion = $propre.Archive }
+            $archive = Read-Chemin 'Chemin de l''archive (.zip)' $suggestion
             if (-not $archive -or -not (Test-Path -LiteralPath $archive -PathType Leaf)) { Write-Host 'Archive introuvable.' -ForegroundColor Yellow; continue }
             $archive = (Resolve-Path -LiteralPath $archive).Path
             $empreinte = Find-FichierEmpreinteJed $archive
@@ -864,6 +878,8 @@ function Select-Archive {
         $v = $null
         try { $v = Get-VersionArchiveJed $archive } catch { }
         if (-not $v) { Show-Resultat 'erreur' 'Archive refusée' "Ce n'est pas une archive de J-ed (fichier VERSION absent)."; continue }
+        $trop = Test-ArchivePourSauvegardeJed $v $VersionSauvegarde
+        if ($trop) { Show-Resultat 'erreur' 'Archive trop ancienne pour cette sauvegarde' $trop; continue }
         Write-Niveau 'ok' "Archive de la version $v : empreinte conforme."
         return [pscustomobject]@{ Archive = $archive; Empreinte = $empreinte; Version = $v }
     }
@@ -872,7 +888,7 @@ function Select-Archive {
 function New-Installation {
     <# -PourRestauration (lot 3) : installation neuve pour y restaurer une sauvegarde ; pas de fin guidée (les comptes
        viendront de la sauvegarde). L'installation créée est rangée dans $script:InstallationCreee. #>
-    param([string]$NomPropose = 'jed', [switch]$PourRestauration)
+    param([string]$NomPropose = 'jed', [switch]$PourRestauration, [string]$VersionSauvegarde = '')
     $script:InstallationCreee = $null
     if ($PourRestauration) { Write-Titre 'Nouvelle installation pour y restaurer la sauvegarde' }
     else { Write-Titre 'Nouvelle installation' }
@@ -885,7 +901,7 @@ function New-Installation {
     }
     $proxy = Use-Proxy
     if ($null -eq $proxy) { Wait-Entree; return }
-    $a = Select-Archive
+    $a = Select-Archive -VersionSauvegarde $VersionSauvegarde
     if (-not $a) { return }
     $volumes = Get-VolumesDockerJed
     $nom = ''
