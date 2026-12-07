@@ -68,7 +68,7 @@ Les nouveautés de la dernière version.
 Voici ce qui change dans la dernière version. Les versions précédentes sont décrites dans
 l'**Historique des versions** (Administration).
 
-### Version 2.0.4 (version candidate, 4 décembre 2026)
+### Version 2.0.4 (version candidate, 7 décembre 2026)
 
 Montrer J-ed aux autres ordinateurs de la maison ou du bureau, le passer sur un autre ordinateur, et savoir où votre
 compte est connecté. Vos données sont gardées : la mise à jour ajoute seulement les réglages des sessions.
@@ -1955,7 +1955,7 @@ Les mots de J-ed, en une phrase chacun.
 
 Évolutions et améliorations de J-ed, version par version.
 
-### Version 2.0.4 (version candidate, 4 décembre 2026)
+### Version 2.0.4 (version candidate, 7 décembre 2026)
 
 Montrer J-ed aux autres ordinateurs de la maison ou du bureau, le passer sur un autre ordinateur, et savoir où votre
 compte est connecté. Vos données sont gardées : la mise à jour ajoute seulement les réglages des sessions.

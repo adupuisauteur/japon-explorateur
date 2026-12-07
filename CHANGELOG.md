@@ -1,8 +1,9 @@
 # Historique des versions
 
-## 2.0.4 — version candidate rc1 (4 décembre 2026)
+## 2.0.4 — version candidate rc3 (7 décembre 2026)
 
-**Version candidate rc3 (en préparation)**, d'après la suite de la recette du 7 décembre :
+**Version candidate rc3 (7 décembre 2026)**, d'après la suite de la recette du 7 décembre (Windows et Ubuntu, export
+de Windows vers Linux compris) :
 - Réseau local : la sortie complète de Docker va dans un journal `reseau-local-<date>.log` (dossier de
   l'installation ; bouton « Ouvrir le journal » de la fenêtre) ; à l'écran, un résumé (R2, idée de l'utilisateur).
 - Le moteur « Intelligence artificielle en ligne » s'appelle **« Intelligence artificielle »** : il sert aussi pour
