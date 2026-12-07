@@ -494,6 +494,7 @@ function Export-Installation {
         if (@($x.Avis).Count -gt 0) { $niveau = 'attention' }
         Show-Resultat $niveau 'Dossier de migration prêt' $x.Message
     } else { Show-Resultat 'erreur' 'Export impossible' $x.Message }
+    if ($x.Journal) { Write-Host "Détail complet (journal) : $($x.Journal)" }   # 2.0.4-rc3 (R10)
     Wait-Entree
 }
 
@@ -530,6 +531,7 @@ function Import-Installation {
     $cles = $null
     if ($x.Ok) { Show-Resultat $x.Niveau 'Installation importée' $x.Message }
     else { Show-Resultat 'erreur' 'Import incomplet' $x.Message }
+    if ($x.Journal) { Write-Host "Détail complet (journal) : $($x.Journal)" }   # 2.0.4-rc3 (R10)
     Wait-Entree
 }
 

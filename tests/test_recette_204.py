@@ -126,3 +126,40 @@ class ExempleDatePrevueTests(AppTestCase):
         page = self.client.get("/administration/sauvegardes/").content.decode()
         self.assertIn('placeholder="par exemple : 15 janvier"', page)
         self.assertNotIn('placeholder="10/12/2026"', page)
+
+
+class DejaPrevenusTests(AppTestCase):
+    """R9 (recette du 07/12) : « 0 compte(s) prévenu(s) » quand le compte avait déjà sa notification, non lue."""
+
+    def setUp(self):
+        super().setUp()
+        from apps.ai.crypto import encrypt_secret
+        from apps.ai.models import AIProviderCredential
+
+        AIProviderCredential.objects.create(user=self.researcher, provider="openai", status="untested",
+                                            encrypted_key=encrypt_secret("sk-cle-fictive-0004"))
+
+    def test_second_warning_counts_already_warned_accounts(self):
+        import io
+
+        from django.core.management import call_command
+
+        from apps.ai import cles
+
+        bilan = {}
+        self.assertEqual(cles.prevenir_migration("", bilan), 1)
+        self.assertEqual(bilan["deja"], 0)
+        r = self.client.post("/administration/sauvegardes/prevenir/", {}, follow=True)
+        textes = [str(m) for m in r.context["messages"]]
+        self.assertIn("1 compte(s) déjà prévenu(s) : leur notification n'est pas encore lue, elle n'est pas envoyée "
+                      "une seconde fois.", textes)
+        self.assertFalse(any("0 compte(s) prévenu(s)" in t for t in textes))
+        out = io.StringIO()
+        call_command("prevenir_migration", stdout=out)
+        self.assertIn("JED-PREVENUS n=0 deja=1", out.getvalue())
+        from apps.notifications.models import Notification
+
+        Notification.objects.filter(recipient=self.researcher).update(read_at="2026-12-07T16:00:00+00:00")
+        bilan = {}
+        self.assertEqual(cles.prevenir_migration("", bilan), 1, "une fois lue, une nouvelle notification part")
+        self.assertEqual(bilan["deja"], 0)

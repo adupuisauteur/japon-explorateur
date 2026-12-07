@@ -1244,9 +1244,9 @@ class ReseauTests(AssistantTestCase):
         r = self.ps("$vu = @{}; $vis = New-Object System.Collections.Generic.List[string]; "
                     f"foreach ($l in @({liste})) {{ $v = Get-LigneVisibleDockerJed $l $vu; if ($null -ne $v) {{ $vis.Add($v) }} }}; "
                     "@($vis)")
-        self.assertEqual(r, ["Téléchargement de l'image du relais HTTPS (Caddy), une seule fois (détail dans le journal)…",
+        self.assertEqual(r, ["Téléchargement d'une image Docker, une seule fois (détail dans le journal)…",
                              "Image téléchargée : caddy:2.11-alpine",
-                             "Redémarrage des conteneurs de J-ed avec le relais (détail dans le journal)…",
+                             "Conteneurs de J-ed : création et démarrage (détail dans le journal)…",
                              "Error response from daemon: fictive", "Relais HTTPS vérifié."])
 
     def test_start_writes_the_whole_output_to_a_log(self):

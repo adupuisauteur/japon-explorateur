@@ -82,10 +82,11 @@ def backup_restore(request, pk):
 @require_POST
 def backup_warn_users(request):
     """2.0.4 (lot 3) : prévenir les titulaires de clés d'API avant un changement d'ordinateur."""
-    from apps.ai.cles import prevenir_migration
+    from apps.ai.cles import prevenir_migration, texte_prevenus
 
     date_prevue = request.POST.get("date_prevue", "").strip()[:40]
-    n = prevenir_migration(date_prevue)
+    bilan = {}
+    n = prevenir_migration(date_prevue, bilan)
     log_action(request, "backup.warn_users", None, f"{n} compte(s) prévenu(s) avant un changement d'ordinateur")
-    messages.success(request, f"{n} compte(s) prévenu(s)." if n else "Aucun compte n'a de clé d'API : personne à prévenir.")
+    messages.success(request, texte_prevenus(n, bilan.get("deja", 0)))  # 2.0.4-rc3 (R9)
     return redirect("backups:list")

@@ -217,17 +217,26 @@ def comptes_avec_cles():
     return {u: sorted(par_compte[u.pk], key=lambda c: c[1]) for u in comptes}
 
 
-def prevenir_migration(date_prevue=""):
+def prevenir_migration(date_prevue="", bilan=None):
     """2.0.4 (lot 3, décision c du 02/12) : avant un changement d'ordinateur, chaque titulaire de clés d'API est
     prévenu (notification « Clés d'API ») de garder une copie de ses clés. Renvoie le nombre de comptes prévenus.
-    Aucune clé n'est lue ni montrée."""
+    Aucune clé n'est lue ni montrée.
+
+    2.0.4-rc3 (R9, recette du 07/12) : un compte dont la notification précédente n'est pas encore lue n'en reçoit pas
+    une seconde ; il est compté à part dans bilan["deja"] (dictionnaire fourni par l'appelant), pour que la page le
+    dise au lieu d'un « 0 compte prévenu » trompeur."""
     from django.urls import reverse
+
+    from apps.notifications.models import Notification
 
     from apps.notifications.services import notify
 
     quand = f" (le {date_prevue})" if date_prevue else ""
-    envoyes = 0
+    envoyes = deja = 0
     for user, cles in comptes_avec_cles().items():
+        if Notification.objects.filter(recipient=user, group_key="cles-api-migration", read_at__isnull=True).exists():
+            deja += 1
+            continue
         services = [service for _table, service in cles]
         if len(services) == 1:
             titre = f"J-ed va changer d'ordinateur{quand} : gardez une copie de votre clé {services[0]}"
@@ -241,7 +250,22 @@ def prevenir_migration(date_prevue=""):
         if notify(user, "api_keys", titre, body=corps, link=lien, severity="info",
                   group_key="cles-api-migration") is not None:
             envoyes += 1
+    if bilan is not None:
+        bilan["deja"] = deja
     return envoyes
+
+
+def texte_prevenus(envoyes, deja):
+    """2.0.4-rc3 (R9) : phrase du résultat de « Prévenir », pour la page des sauvegardes et la commande."""
+    if envoyes == 0 and deja == 0:
+        return "Aucun compte n'a de clé d'API : personne à prévenir."
+    morceaux = []
+    if envoyes or not deja:
+        morceaux.append(f"{envoyes} compte(s) prévenu(s).")
+    if deja:
+        morceaux.append(f"{deja} compte(s) déjà prévenu(s) : leur notification n'est pas encore lue, elle n'est pas "
+                        "envoyée une seconde fois.")
+    return " ".join(morceaux)
 
 
 def essayer_cles(candidates):

@@ -339,6 +339,35 @@ class ExportImportTests(tal.AssistantTestCase):
         self.assertIn("« jed-essai » est importée dans « jed-import »", r["Message"])
         self.assertIn("Paquets de traduction Argos : copiés.", r["Message"])
 
+    def test_export_and_import_write_a_journal(self):
+        """2.0.4-rc3 (R10, recette du 07/12) : « Le détail est dans le journal » avec un bouton « Ouvrir le journal »
+        grisé ; l'export et l'import écrivent maintenant leur journal (dossier de l'installation)."""
+        ex = self.exporter(self.MOT)
+        journal = Path(ex["Journal"])
+        self.assertEqual(journal.parent, self.a)
+        self.assertRegex(journal.name, r"^export-\d{8}-\d{6}\.log$")
+        texte = journal.read_text(encoding="utf-8-sig")
+        self.assertIn("Exporter l'installation « jed-essai »", texte)
+        for secret in (self.MOT, CHIFFREMENT_FIXTURE, DJANGO_FIXTURE):
+            self.assertNotIn(secret, texte)
+        b = self.nouvelle()
+        r = self.ps(f"$l = Read-DossierMigrationJed '{ex['Dossier']}'; $c = Read-ClesMigrationJed $l '{self.MOT}'; "
+                    f"Import-InstallationJed -Installation (Get-InstallationJed '{b}') -Lecture $l -Cles $c", actuel=self.tmp / "aucune")
+        self.assertTrue(r["Ok"], r)
+        journal = Path(r["Journal"])
+        self.assertEqual(journal.parent, b)
+        texte = journal.read_text(encoding="utf-8-sig")
+        self.assertIn("Importer « jed-essai » dans « jed-import »", texte)
+        for secret in (self.MOT, CHIFFREMENT_FIXTURE, DJANGO_FIXTURE):
+            self.assertNotIn(secret, texte)
+
+    def test_export_says_when_accounts_were_already_warned(self):
+        """2.0.4-rc3 (R9) : « 0 compte(s) prévenu(s) » quand la notification précédente n'était pas encore lue."""
+        r = self.exporter(self.MOT, prevenir_texte="0 compte(s) prévenu(s). 1 déjà\nJED-PREVENUS n=0 deja=1")
+        self.assertEqual((r["Prevenus"], r["DejaPrevenus"]), (0, 1))
+        self.assertIn("1 compte(s) déjà prévenu(s) : leur notification n'est pas encore lue", r["Message"])
+        self.assertNotIn("0 compte(s) prévenu(s)", r["Message"])
+
     def test_import_refuses_a_backup_from_a_newer_version(self):
         dossier = Path(self.exporter(self.MOT)["Dossier"])
         b = self.nouvelle(version="2.0.3")

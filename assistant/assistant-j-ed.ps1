@@ -1431,11 +1431,12 @@ function Show-ExportJed {
         $mdp = $null
         $suiviExport.Dossier = $x.Dossier
         foreach ($l in ($x.Message -split "`n")) { & $surLigne $l }
-        if (-not $x.Ok) { return Add-ExplicationJed (New-ResultatJed 'erreur' 'Export impossible' $x.Message $null $null) @($x.Message) }
+        # 2.0.4-rc3 (R10) : « Ouvrir le journal » = le journal de l'export.
+        if (-not $x.Ok) { return Add-ExplicationJed (New-ResultatJed 'erreur' 'Export impossible' $x.Message $x.Journal $null) @($x.Message) }
         $niveau = 'ok'
         if (@($x.Avis).Count -gt 0) { $niveau = 'attention' }
         return New-ResultatJed $niveau 'Dossier de migration prêt' ("Copiez-le sur le nouvel ordinateur, puis « Importer une installation ». " +
-            "Le détail est dans le journal.") $null (Join-CheminJed $x.Dossier 'LISEZ-MOI.html')
+            "Le détail est dans le journal.") $x.Journal (Join-CheminJed $x.Dossier 'LISEZ-MOI.html')
     })
     $mdp = $null
 }
@@ -1480,8 +1481,9 @@ function Show-ImportJed {
         $x = Import-InstallationJed -Installation $cible -Lecture $l -Cles $cles -ScriptMigration $script -SurAttente $surAttente `
             -SurLigne $surLigne -SurEtape $surEtape
         foreach ($ligne in ($x.Message -split "`n")) { & $surLigne $ligne }
-        if (-not $x.Ok) { return Add-ExplicationJed (New-ResultatJed 'erreur' 'Import incomplet' $x.Message $null $null) @($x.Message) }
-        return New-ResultatJed $x.Niveau 'Installation importée' 'Connectez-vous avec votre compte habituel. Le détail est dans le journal.' $null $null
+        # 2.0.4-rc3 (R10) : « Ouvrir le journal » = le journal de l'import.
+        if (-not $x.Ok) { return Add-ExplicationJed (New-ResultatJed 'erreur' 'Import incomplet' $x.Message $x.Journal $null) @($x.Message) }
+        return New-ResultatJed $x.Niveau 'Installation importée' 'Connectez-vous avec votre compte habituel. Le détail est dans le journal.' $x.Journal $null
     })
     $cles = $null
     Update-ListeJed

@@ -14,6 +14,11 @@
   l'ancienne clé (R7).
 - « Prévenir avant un changement d'ordinateur » : l'exemple du champ « Date prévue » (« 10/12/2026 », pris pour une
   date remplie) devient « par exemple : 15 janvier » (R8).
+- « Prévenir » (page des sauvegardes et export) : les comptes déjà prévenus, dont la notification n'est pas encore
+  lue, sont comptés à part, au lieu d'un « 0 compte(s) prévenu(s) » trompeur (R9).
+- « Exporter » et « Importer une installation » écrivent aussi leur journal (`export-<date>.log` dans le dossier de
+  l'installation, `import-<date>.log` dans celui de la nouvelle) : le bouton « Ouvrir le journal » de la fenêtre
+  fonctionne ; à l'écran, le même résumé des lignes de Docker que pour le réseau local (R10).
 
 **Version candidate rc2 (7 décembre 2026)**, d'après les premiers essais de la recette (Windows et Ubuntu) :
 - **Correction** : l'IA locale (Ollama), qui n'a pas de clé, était comptée comme une clé d'API. À la mise à jour en

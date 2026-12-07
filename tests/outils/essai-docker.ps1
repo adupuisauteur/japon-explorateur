@@ -590,6 +590,8 @@ $ex = Export-InstallationJed -Installation (Get-InstallationJed $B) -Destination
 Verifier ([bool]$ex.Ok) "dossier de migration fait : $($ex.Dossier)"
 Verifier ($ex.Prevenus -eq 1) "le titulaire des clés d'API fictives est prévenu ($($ex.Prevenus))"
 Verifier ((Get-FileHash -LiteralPath ([System.IO.Path]::Combine($B, '.env')) -Algorithm SHA256).Hash -eq $EnvB) 'l''installation exportée n''est pas modifiée (.env identique)'
+# 2.0.4-rc3 (R10) : journal de l'export dans le dossier de l'installation.
+Verifier ($ex.Journal -and (Test-Path -LiteralPath $ex.Journal) -and (Split-Path -Parent $ex.Journal) -eq $B) "journal de l'export : $($ex.Journal)" 
 if ($ex.Ok) {
     $lec = Read-DossierMigrationJed $ex.Dossier
     Verifier ([bool]$lec.Ok) "dossier contrôlé : $($lec.Texte)"
@@ -612,6 +614,7 @@ if ($ex.Ok) {
         $im = Import-InstallationJed -Installation (Get-InstallationJed $D) -Lecture $lec -Cles $cles `
             -ScriptMigration ([System.IO.Path]::Combine($Racine, 'verifier-migration.ps1')) -SurLigne { param($l) Write-Host "  $l" } -SurEtape { param($t) Write-Host "  == $t" }
         Verifier ([bool]$im.Ok) "import fait : $($im.Message)"
+        Verifier ($im.Journal -and (Test-Path -LiteralPath $im.Journal)) "journal de l'import : $($im.Journal)"   # 2.0.4-rc3 (R10)
         Verifier ($im.Message -match 'Vérification de la migration : rien à signaler') 'vérification de la migration sans problème'
         Verifier (Test-Sante $D) 'l''installation importée répond'
         Verifier ((Get-NombreNotices $D) -eq $Notices) "mêmes notices après l'import ($Notices)"

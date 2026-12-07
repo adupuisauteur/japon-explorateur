@@ -74,7 +74,8 @@ case "$*" in
   # 2.0.4 (lot 3b) : exporter / importer l'installation.
   "compose restart "*) exit 0 ;;
   "compose exec -T web python manage.py prevenir_migration"*)
-    echo "2 compte(s) prévenu(s)."; echo "JED-PREVENUS n=2"; exit "${FAKE_PREVENIR:-0}" ;;
+    if [ -n "${FAKE_PREVENIR_TEXTE:-}" ]; then printf '%b\n' "$FAKE_PREVENIR_TEXTE"; else
+    echo "2 compte(s) prévenu(s)."; echo "JED-PREVENUS n=2 deja=0"; fi; exit "${FAKE_PREVENIR:-0}" ;;
   "compose --profile "*" run --rm --no-deps --user root --volume "*)
     # Conteneur temporaire qui copie un volume vers une archive (tar -cf) ou l'inverse (tar -xf).
     hote=$(printf '%s' "$*" | sed -n 's/.* --volume \(.*\):\/migration .*/\1/p')

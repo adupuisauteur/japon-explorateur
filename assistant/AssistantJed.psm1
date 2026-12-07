@@ -2098,14 +2098,25 @@ function Get-LigneVisibleDockerJed {
     if ($t -match '^(Image\s+\S+\s+Pulling|[0-9a-f]{12}\s+(Pulling fs layer|Waiting|Downloading|Verifying Checksum|Download complete|Extracting|Pull complete|Already exists))') {
         if ($Vu.ContainsKey('telechargement')) { return $null }
         $Vu['telechargement'] = $true
-        return 'Téléchargement de l''image du relais HTTPS (Caddy), une seule fois (détail dans le journal)…'
+        return 'Téléchargement d''une image Docker, une seule fois (détail dans le journal)…'
     }
     if ($t -match '^(Container|Volume|Network)\s+\S+\s+(Creating|Created|Recreate|Recreated|Starting|Started|Running|Stopping|Stopped|Removing|Removed|Waiting|Healthy)$') {
         if ($Vu.ContainsKey('conteneurs')) { return $null }
         $Vu['conteneurs'] = $true
-        return 'Redémarrage des conteneurs de J-ed avec le relais (détail dans le journal)…'
+        return 'Conteneurs de J-ed : création et démarrage (détail dans le journal)…'
     }
     return $Ligne
+}
+
+function New-JournalOperationJed([string]$Dossier, [string]$Prefixe, [string]$Titre) {
+    <# 2.0.4-rc3 (R2, R10) : crée le journal « <Prefixe>-<date>.log » d'une opération dans $Dossier (UTF-8 avec BOM,
+       lisible par le Bloc-notes) et renvoie son chemin, ou '' s'il ne peut pas être écrit (l'opération continue). #>
+    if (-not $Dossier -or -not (Test-Path -LiteralPath $Dossier -PathType Container)) { return '' }
+    $f = Join-CheminJed $Dossier ("$Prefixe-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
+    try {
+        [System.IO.File]::AppendAllText($f, "$Titre, $(Get-Date -Format 'dd/MM/yyyy HH:mm:ss')`r`n", (New-Object System.Text.UTF8Encoding($true)))
+        return $f
+    } catch { return '' }
 }
 
 function Start-ModeReseauJed {
@@ -2128,10 +2139,9 @@ function Start-ModeReseauJed {
     # où « $SurLigne » désigne ce bloc lui-même (portée dynamique de PowerShell).
     $reseauAffiche = $SurLigne
     $reseauVu = @{}
-    $reseauJournal = Join-CheminJed $Installation.Dossier ('reseau-local-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
+    $reseauJournal = New-JournalOperationJed $Installation.Dossier 'reseau-local' "Montrer J-ed sur le réseau local : « $($Installation.Nom) »"
     $reseauEncodage = New-Object System.Text.UTF8Encoding($true)
-    try { [System.IO.File]::AppendAllText($reseauJournal, "Montrer J-ed sur le réseau local : « $($Installation.Nom) », $(Get-Date -Format 'dd/MM/yyyy HH:mm:ss')`r`n", $reseauEncodage); $res.Journal = $reseauJournal }
-    catch { $reseauJournal = '' }
+    $res.Journal = $reseauJournal
     $SurLigne = {
         param($l)
         if ($reseauJournal) { try { [System.IO.File]::AppendAllText($reseauJournal, "$l`r`n", $reseauEncodage) } catch { } }
@@ -2598,7 +2608,20 @@ function Export-InstallationJed {
        dans l'installation. Renvoie Ok, Dossier, Message, Avis, Prevenus. #>
     param($Installation, [string]$Destination, [string]$MotDePasse = '', [switch]$AvecArgos, [switch]$AvecOllama,
           [switch]$Prevenir, [string]$DatePrevue = '', [scriptblock]$SurAttente, [scriptblock]$SurLigne, [scriptblock]$SurEtape)
-    $res = [pscustomobject]@{ Ok = $false; Dossier = ''; Message = ''; Avis = @(); Prevenus = -1 }
+    $res = [pscustomobject]@{ Ok = $false; Dossier = ''; Message = ''; Avis = @(); Prevenus = -1; DejaPrevenus = 0; Journal = '' }
+    # 2.0.4-rc3 (R10) : journal complet dans le dossier de l'installation ; à l'écran, un résumé des lignes de Docker.
+    # Noms propres à cette fonction : le bloc est appelé plus bas dans la pile, où « $SurLigne » est ce bloc lui-même.
+    $exportAffiche = $SurLigne
+    $exportVu = @{}
+    $exportJournal = New-JournalOperationJed $Installation.Dossier 'export' "Exporter l'installation « $($Installation.Nom) »"
+    $exportEncodage = New-Object System.Text.UTF8Encoding($true)
+    $res.Journal = $exportJournal
+    $SurLigne = {
+        param($l)
+        if ($exportJournal) { try { [System.IO.File]::AppendAllText($exportJournal, "$l`r`n", $exportEncodage) } catch { } }
+        $visible = Get-LigneVisibleDockerJed $l $exportVu
+        if ($null -ne $visible -and $exportAffiche) { & $exportAffiche $visible }
+    }
     $env = Read-EnvJed (Join-CheminJed $Installation.Dossier '.env')
     $django = "$($env['DJANGO_SECRET_KEY'])"
     $chiffrement = "$($env['AI_KEYS_ENCRYPTION_KEY'])"
@@ -2613,7 +2636,11 @@ function Export-InstallationJed {
         $a = @('compose', 'exec', '-T', 'web', 'python', 'manage.py', 'prevenir_migration')
         if ($DatePrevue) { $a += @('--date', $DatePrevue) }
         $p = Invoke-DockerJed $Installation.Dossier $a -SurAttente $SurAttente
-        if ($p.Code -eq 0 -and $p.Texte -match 'JED-PREVENUS n=(\d+)') { $res.Prevenus = [int]$Matches[1] }
+        if ($p.Code -eq 0 -and $p.Texte -match 'JED-PREVENUS n=(\d+)') {
+            $res.Prevenus = [int]$Matches[1]
+            # 2.0.4-rc3 (R9) : comptes déjà prévenus, dont la notification n'est pas encore lue (pas de seconde).
+            if ($p.Texte -match 'JED-PREVENUS n=\d+ deja=(\d+)') { $res.DejaPrevenus = [int]$Matches[1] }
+        }
         else { $avis.Add("Les comptes n'ont pas pu être prévenus (Administration → Sauvegardes, pour le faire depuis J-ed).") }
     }
     if ($SurEtape) { & $SurEtape 'Sauvegarde vérifiée (une à quelques minutes)…' }
@@ -2680,7 +2707,10 @@ function Export-InstallationJed {
     if ($MotDePasse) { $lignes.Add('Clés secrètes : chiffrées par votre mot de passe (sans lui, l''import est impossible).') }
     else { $lignes.Add('Clés secrètes : en clair dans le dossier (aucun mot de passe).') }
     foreach ($p in (Get-PaquetsMigrationJed)) { if ($paquets -contains $p.Cle) { $lignes.Add("$($p.Libelle) : copiés.") } }
-    if ($res.Prevenus -ge 0) { $lignes.Add("$($res.Prevenus) compte(s) prévenu(s) de garder une copie de leurs clés d'API.") }
+    if ($res.Prevenus -ge 0) {
+        if ($res.Prevenus -gt 0 -or $res.DejaPrevenus -eq 0) { $lignes.Add("$($res.Prevenus) compte(s) prévenu(s) de garder une copie de leurs clés d'API.") }
+        if ($res.DejaPrevenus -gt 0) { $lignes.Add("$($res.DejaPrevenus) compte(s) déjà prévenu(s) : leur notification n'est pas encore lue, elle n'est pas envoyée une seconde fois.") }
+    }
     $lignes.Add("Copiez ce dossier sur le nouvel ordinateur, puis : assistant J-ed → Opérations de maintenance → « Importer une installation ». « $($Installation.Nom) » n'a pas été modifiée.")
     $res.Avis = @($avis)
     foreach ($a in $avis) { $lignes.Add("Attention : $a") }
@@ -2810,8 +2840,20 @@ function Import-InstallationJed {
        Renvoie Ok, Niveau, Message. #>
     param($Installation, $Lecture, $Cles, [string]$ScriptMigration = '', [scriptblock]$SurAttente, [scriptblock]$SurLigne,
           [scriptblock]$SurEtape)
-    $res = [pscustomobject]@{ Ok = $false; Niveau = 'erreur'; Message = '' }
+    $res = [pscustomobject]@{ Ok = $false; Niveau = 'erreur'; Message = ''; Journal = '' }
     $d = $Installation.Dossier
+    # 2.0.4-rc3 (R10) : journal complet dans le dossier de la nouvelle installation ; à l'écran, un résumé.
+    $importAffiche = $SurLigne
+    $importVu = @{}
+    $importJournal = New-JournalOperationJed $d 'import' "Importer « $($Lecture.Installation) » dans « $($Installation.Nom) »"
+    $importEncodage = New-Object System.Text.UTF8Encoding($true)
+    $res.Journal = $importJournal
+    $SurLigne = {
+        param($l)
+        if ($importJournal) { try { [System.IO.File]::AppendAllText($importJournal, "$l`r`n", $importEncodage) } catch { } }
+        $visible = Get-LigneVisibleDockerJed $l $importVu
+        if ($null -ne $visible -and $importAffiche) { & $importAffiche $visible }
+    }
     if ($Lecture.Version -and $Installation.Version -and (Compare-VersionJed $Lecture.Version $Installation.Version) -gt 0) {
         $res.Message = ("La sauvegarde vient de J-ed $($Lecture.Version), plus récent que cette installation ($($Installation.Version)) : " +
             "rien n'a été restauré. Mettez d'abord « $($Installation.Nom) » à jour (même version ou plus récente), puis recommencez l'import.")
