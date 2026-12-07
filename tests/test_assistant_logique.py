@@ -1216,6 +1216,22 @@ class ReseauTests(AssistantTestCase):
         self.assertNotIn(jeton, html)
         self.assertNotIn(jeton, r["Message"])
 
+    def test_linux_also_copies_certificate_and_readme_to_the_jed_folder(self):
+        """2.0.4-rc2 (remarque de la recette du 07/12) : le certificat posé sur le Bureau d'Ubuntu ne se copiait pas
+        directement vers un autre ordinateur ; une copie va aussi dans ~/J-ed (visible dans Fichiers)."""
+        copie = self.tmp / "dossier-J-ed"
+        r = self.ps(f"$env:JED_ESSAI_PAREFEU = 'absent'; $env:JED_ESSAI_PROFILS_RESEAU = 'Wi-Fi=Private'; "
+                    f"Start-ModeReseauJed -Installation (Get-InstallationJed '{self.d}') -Nom 'pc-salon' "
+                    f"-Ip ([pscustomobject]@{{ Adresse = '192.168.1.20'; Carte = 'Wi-Fi' }}) -Port {self.PORT} "
+                    f"-DossierCertificat '{self.bureau}' -DossierCopie '{copie}'", actuel=self.d)
+        self.assertTrue(r["Ok"], r)
+        self.assertEqual(Path(r["Copie"]), copie)
+        for nom in ("J-ed-certificat-reseau-jed-essai.crt", "J-ed-reseau-LISEZ-MOI-jed-essai.html"):
+            self.assertEqual((copie / nom).read_bytes(), (self.bureau / nom).read_bytes(), nom)
+        self.assertIn("Fichiers → Dossier personnel → J-ed", r["Message"])
+        # Sans -DossierCopie, quand le dossier du certificat est imposé (tests, Essais Docker), aucune copie.
+        self.assertEqual(self.demarrer(avant="$env:JED_ESSAI_PAREFEU = 'absent';")["Copie"], "")
+
     def test_readme_gives_the_certificate_fingerprints(self):
         from cryptography import x509
         from cryptography.hazmat.primitives import hashes, serialization

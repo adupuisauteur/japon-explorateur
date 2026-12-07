@@ -2,6 +2,14 @@
 
 ## 2.0.4 — version candidate rc1 (4 décembre 2026)
 
+**Version candidate rc2 (7 décembre 2026)**, d'après les premiers essais de la recette (Windows et Ubuntu) :
+- **Correction** : l'IA locale (Ollama), qui n'a pas de clé, était comptée comme une clé d'API. À la mise à jour en
+  rc1, son accès passait « à ressaisir », son titulaire en était prévenu à tort, et l'IA locale devenait
+  inutilisable (« fournisseur non configuré »). Elle n'est plus jamais contrôlée ni comptée (ni dans « Vérifier », ni
+  dans « Prévenir ») ; un accès déjà marqué est remis en service au démarrage, sans notification.
+- Sous Linux, le certificat et le mode d'emploi du réseau local sont aussi copiés dans `~/J-ed` (Fichiers → Dossier
+  personnel → J-ed) : un fichier du Bureau d'Ubuntu ne se copiait pas directement vers un autre ordinateur.
+
 **Réseau local, sessions, migration.** J-ed peut être montré aux autres ordinateurs du réseau local (HTTPS par un
 relais Caddy), suit les sessions ouvertes (une seule par compte par défaut), et passe d'un ordinateur à l'autre par
 « Exporter / Importer l'installation ». Décisions D1 à D12 de la note de version (27 novembre et 2 décembre 2026).

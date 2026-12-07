@@ -31,7 +31,9 @@ Sur l'ordinateur où J-ed est installé, dans l'assistant J-ed : choisissez l'in
    réservée aux réseaux **privés**. Windows demande votre accord : répondez **Oui**.
 4. La fenêtre finale donne les **adresses** à taper sur les autres ordinateurs (bouton **Copier l'adresse**). Sur le
    **Bureau**, l'assistant a posé le **certificat** (`J-ed-certificat-reseau-….crt`) et son **mode d'emploi**
-   (`J-ed-reseau-LISEZ-MOI-….html`).
+   (`J-ed-reseau-LISEZ-MOI-….html`). Sous Ubuntu, les deux fichiers sont aussi dans **Fichiers → Dossier
+   personnel → J-ed** : c'est de là qu'ils se copient le plus facilement vers un autre ordinateur ou une clé USB
+   (un fichier du Bureau d'Ubuntu ne se copie pas toujours directement).
 
 Un rappel orange (une ligne jaune sous Linux) reste affiché à l'accueil de l'assistant tant que J-ed est montré sur
 le réseau.

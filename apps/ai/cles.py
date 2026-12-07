@@ -66,6 +66,7 @@ class Resultat:
     marquees: list = field(default_factory=list)
     retablies: list = field(default_factory=list)
     notifies: int = 0
+    ia_locale_reparee: int = 0   # 2.0.4-rc2 : accès à l'IA locale remis en service (voir SANS_CLE)
 
 
 def _fernet_de(cle):
@@ -93,12 +94,21 @@ def _libelles():
     return dict(PROVIDERS), dict(SETTING_ENGINES)
 
 
+#: 2.0.4-rc2 (recette du 07/12) : l'IA locale (Ollama) n'a pas de clé ; J-ed range à la place un marqueur en clair
+#: (apps.ai.local.NO_KEY), qui n'est pas un texte chiffré. Le compter comme une clé le faisait passer « à ressaisir »
+#: à chaque contrôle, et l'IA locale devenait inutilisable (fournisseur « non configuré »).
+SANS_CLE = "ollama"
+
+
 def _lignes():
-    """(table, pk, compte, code du service, clé chiffrée, état) de chaque clé enregistrée (non effacée)."""
+    """(table, pk, compte, code du service, clé chiffrée, état) de chaque clé enregistrée (non effacée).
+
+    L'IA locale (Ollama) n'en fait pas partie : elle n'a pas de clé."""
     from apps.ai.models import AIProviderCredential
     from apps.translation.models import EngineSetting
 
     for pk, user_id, code, jeton, status in (AIProviderCredential.objects.exclude(encrypted_key="")
+                                             .exclude(provider=SANS_CLE)
                                              .values_list("pk", "user_id", "provider", "encrypted_key", "status")
                                              .order_by("pk")):
         yield "ia", pk, user_id, code, jeton, status
@@ -133,6 +143,10 @@ def verifier_et_marquer(*, notifier=True):
 
     bilan = analyser()
     resultat = Resultat(bilan=bilan)
+    # 2.0.4-rc2 : réparer l'accès à l'IA locale marqué « à ressaisir » par la 2.0.4-rc1 (il n'a pas de clé).
+    # Sans aucune notification : il n'y a rien à ressaisir.
+    resultat.ia_locale_reparee = AIProviderCredential.objects.filter(
+        provider=SANS_CLE, status=A_RESSAISIR).update(status="ok")
     if bilan.cle_absente:
         return resultat
     modeles = {"ia": AIProviderCredential, "moteur": EngineSetting}

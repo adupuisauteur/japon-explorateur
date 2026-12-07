@@ -2094,10 +2094,13 @@ function Start-ModeReseauJed {
        3. crée la règle du pare-feu de Windows si elle manque (accord de Windows) ;
        4. pose le mode d'emploi HTML à côté du certificat ;
        5. rassemble les avertissements (réseau public, règle absente).
-       Renvoie Ok, Niveau (ok, attention, erreur), Message, Adresses, Certificat, LisezMoi, Avis. #>
+       Renvoie Ok, Niveau (ok, attention, erreur), Message, Adresses, Certificat, LisezMoi, Avis, Copie.
+       2.0.4-rc2 (remarque de la recette du 07/12) : sous Linux, un fichier du Bureau d'Ubuntu ne se copie pas toujours
+       directement vers un autre ordinateur ; le certificat et le mode d'emploi sont donc aussi copiés dans
+       $DossierCopie (par défaut ~/J-ed, visible dans Fichiers ; seulement quand le Bureau est pris par défaut). #>
     param($Installation, [string]$Nom, $Ip = $null, [int]$Port = 8443, [string]$DossierCertificat, $Fermer = @(),
-          [scriptblock]$SurAttente, [scriptblock]$SurLigne, [scriptblock]$SurEtape)
-    $res = [pscustomobject]@{ Ok = $false; Niveau = 'erreur'; Message = ''; Adresses = @(); Certificat = ''; LisezMoi = ''; Avis = @() }
+          [scriptblock]$SurAttente, [scriptblock]$SurLigne, [scriptblock]$SurEtape, [string]$DossierCopie)
+    $res = [pscustomobject]@{ Ok = $false; Niveau = 'erreur'; Message = ''; Adresses = @(); Certificat = ''; LisezMoi = ''; Avis = @(); Copie = '' }
     foreach ($autre in @($Fermer | Where-Object { $_ })) {
         if ($SurEtape) { & $SurEtape "« $($autre.Nom) » revient au mode local…" }
         $c = Close-ModeReseauJed $autre -SurAttente $SurAttente -SurLigne $SurLigne
@@ -2123,6 +2126,19 @@ function Start-ModeReseauJed {
         $lignes.Add("Sur le Bureau : le certificat à importer sur chaque autre ordinateur, et son mode d'emploi :")
         $lignes.Add("   $($o.Certificat)")
         $lignes.Add("   $($res.LisezMoi)")
+        if ($script:SousLinux -and ($DossierCopie -or -not $DossierCertificat)) {
+            if (-not $DossierCopie) { $DossierCopie = Join-CheminJed ([Environment]::GetFolderPath('UserProfile')) 'J-ed' }
+            try {
+                if (-not (Test-Path -LiteralPath $DossierCopie)) { New-Item -ItemType Directory -Path $DossierCopie -Force | Out-Null }
+                Copy-Item -LiteralPath $o.Certificat -Destination $DossierCopie -Force -ErrorAction Stop
+                Copy-Item -LiteralPath $res.LisezMoi -Destination $DossierCopie -Force -ErrorAction Stop
+                $res.Copie = $DossierCopie
+                $lignes.Add("Les mêmes fichiers sont aussi dans Fichiers → Dossier personnel → J-ed, d'où ils se copient")
+                $lignes.Add("plus facilement vers un autre ordinateur ou une clé USB : $DossierCopie")
+            } catch {
+                $lignes.Add("(Copie dans $DossierCopie impossible : prenez les fichiers sur le Bureau.)")
+            }
+        }
     } else {
         $lignes.Add("Le certificat n'a pas pu être copié : relancez « Montrer J-ed sur le réseau local ».")
     }

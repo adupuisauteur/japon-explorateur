@@ -311,3 +311,66 @@ class PageMoteursTests(AppTestCase):
 
         st = get_engine("ai", self.researcher, ai_provider="openai", ai_model="gpt-fictif").status()
         self.assertEqual(st.label, "À ressaisir")
+
+
+class IaLocaleSansCleTests(AppTestCase):
+    """2.0.4-rc2 (recette du 07/12, Windows et Ubuntu) : l'IA locale (Ollama) n'a pas de clé ; son marqueur en clair
+    passait « à ressaisir » à la mise à jour en 2.0.4-rc1, son titulaire était prévenu à tort, et l'IA locale devenait
+    inutilisable (« fournisseur non configuré »)."""
+
+    def test_local_ai_is_never_counted_marked_or_notified(self):
+        from apps.ai.local import NO_KEY, credential_for
+        from apps.ai.services import configured_providers
+
+        cred = credential_for(self.admin)
+        self.assertEqual(cred.encrypted_key, NO_KEY)
+        bilan = cles.analyser()
+        self.assertEqual(bilan.total, 0, "pas une clé d'API")
+        r = cles.verifier_et_marquer()
+        cred.refresh_from_db()
+        self.assertEqual(cred.status, "ok")
+        self.assertEqual((len(r.marquees), r.notifies), (0, 0))
+        self.assertFalse(Notification.objects.filter(event_type="api_keys").exists())
+        self.assertIn("ollama", [c.provider for c in configured_providers(self.admin)])
+        self.assertNotIn(self.admin, cles.comptes_avec_cles(), "« Prévenir » ne compte pas l'IA locale")
+
+    def test_access_marked_by_the_rc1_is_repaired_without_notification(self):
+        from apps.ai.local import NO_KEY
+        from apps.ai.services import configured_providers
+
+        cred = AIProviderCredential.objects.create(user=self.researcher, provider="ollama", status="a_ressaisir",
+                                                   encrypted_key=NO_KEY)
+        self.assertNotIn("ollama", [c.provider for c in configured_providers(self.researcher)])
+        r = cles.verifier_et_marquer()
+        cred.refresh_from_db()
+        self.assertEqual(cred.status, "ok")
+        self.assertEqual(r.ia_locale_reparee, 1)
+        self.assertFalse(Notification.objects.filter(event_type="api_keys").exists())
+        self.assertIn("ollama", [c.provider for c in configured_providers(self.researcher)])
+
+    def test_repaired_even_without_encryption_key_and_on_use(self):
+        from apps.ai.local import NO_KEY, credential_for
+
+        cred = AIProviderCredential.objects.create(user=self.researcher, provider="ollama", status="a_ressaisir",
+                                                   encrypted_key=NO_KEY)
+        with override_settings(AI_KEYS_ENCRYPTION_KEY=""):
+            cles.verifier_et_marquer()
+        cred.refresh_from_db()
+        self.assertEqual(cred.status, "ok")
+        cred.status = "a_ressaisir"
+        cred.save(update_fields=["status"])
+        self.assertEqual(credential_for(self.researcher).status, "ok")
+        cred.refresh_from_db()
+        self.assertEqual(cred.status, "ok")
+
+    def test_other_keys_of_the_same_account_are_still_checked(self):
+        from apps.ai.local import credential_for
+
+        credential_for(self.researcher)
+        ia = AIProviderCredential.objects.create(user=self.researcher, provider="openai", status="ok",
+                                                 encrypted_key=chiffre(CLE_IA, AUTRE))
+        r = cles.verifier_et_marquer()
+        self.assertEqual([c.pk for c in r.marquees], [ia.pk])
+        note = Notification.objects.get(event_type="api_keys")
+        self.assertIn("OpenAI", note.title)
+        self.assertNotIn("Ollama", note.title)
