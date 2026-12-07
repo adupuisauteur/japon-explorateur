@@ -116,6 +116,20 @@ function Etiquette([string]$Etiquettes, [string]$Cle) {
     return ''
 }
 
+function Masquer-DossierPerso([string]$Texte) {
+    # 2.0.4-rc3 (R13, recette du 07/12) : le rapport enregistré peut être transmis ; le dossier personnel, qui contient
+    # le nom du compte de l'ordinateur, y est écrit « ~ » sous Linux et « $env:USERPROFILE » sous Windows. Sous Linux,
+    # « cd "/home/x/J-ed/…" » devient « cd ~/"J-ed/…" » (un ~ entre guillemets ne serait pas compris par bash).
+    $perso = "$([Environment]::GetFolderPath('UserProfile'))".TrimEnd('\', '/')
+    if (-not $Texte -or $perso.Length -lt 4) { return $Texte }
+    $sep = [System.IO.Path]::DirectorySeparatorChar
+    if ($SousLinux) {
+        $t = $Texte -creplace ('"' + [regex]::Escape($perso + $sep)), ('~' + $sep + '"')
+        return ($t -creplace ([regex]::Escape($perso) + '(?=$|/)'), '~')
+    }
+    return ($Texte -replace ([regex]::Escape($perso) + '(?=$|\\)'), '$$env:USERPROFILE')
+}
+
 function Taille([double]$Octets) {
     if ($Octets -ge 1GB) { return '{0:N1} Go' -f ($Octets / 1GB) }
     if ($Octets -ge 1MB) { return '{0:N1} Mo' -f ($Octets / 1MB) }
@@ -420,10 +434,10 @@ Titre 'Bilan'
 $bilan = "OK : $($script:Bilan.ok) ; à surveiller : $($script:Bilan.warning) ; problèmes : $($script:Bilan.error) ; non vérifié : $($script:Bilan.skipped)"
 Write-Host $bilan
 $script:Lignes.Add($bilan)
-$script:Lignes.Add('Rapport sans mot de passe, sans clé et sans nom de compte. Rien n''a été modifié.')
+$script:Lignes.Add('Rapport sans mot de passe, sans clé et sans nom de compte (ni ceux de J-ed, ni celui de l''ordinateur : le dossier personnel y est écrit « ~ » sous Linux, « $env:USERPROFILE » sous Windows). Rien n''a été modifié.')
 $fichier = Join-Path (Get-Location) ("verification-migration-{0}.txt" -f $debut.ToString('yyyyMMdd-HHmm'))
 try {
-    $script:Lignes | Set-Content -LiteralPath $fichier -Encoding UTF8
+    @($script:Lignes | ForEach-Object { Masquer-DossierPerso $_ }) | Set-Content -LiteralPath $fichier -Encoding UTF8
     Write-Host "Rapport enregistré : $fichier" -ForegroundColor Cyan
 } catch {
     Write-Host "Rapport non enregistré ($($_.Exception.Message))" -ForegroundColor Yellow

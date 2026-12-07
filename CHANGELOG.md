@@ -25,6 +25,8 @@
   sauvegarde, ou plus récente ; elle est contrôlée **avant** de créer l'installation (la dernière version publiée,
   proposée jusque-là d'office, pouvait être plus ancienne). L'archive de l'assistant, si elle est à côté de son
   dossier ou dans Téléchargements, est proposée par défaut (R12).
+- Rapport enregistré par « Vérifier la migration » : le dossier personnel (qui contient le nom du compte de
+  l'ordinateur) y est écrit « ~ » sous Linux et « $env:USERPROFILE » sous Windows ; à l'écran, rien ne change (R13).
 
 **Version candidate rc2 (7 décembre 2026)**, d'après les premiers essais de la recette (Windows et Ubuntu) :
 - **Correction** : l'IA locale (Ollama), qui n'a pas de clé, était comptée comme une clé d'API. À la mise à jour en

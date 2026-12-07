@@ -514,3 +514,32 @@ class ArchiveTropAncienneTests(l203.LinuxTestCase):
         self.assertIn("-PourRestauration -VersionSauvegarde $l.Version", fenetre)
         self.assertIn("-PourRestauration -VersionSauvegarde (Get-OrigineSauvegardeJed $fichier).Version", fenetre)
 
+
+
+class RapportMigrationTests(l203.LinuxTestCase):
+    """2.0.4-rc3 (R13, recette du 07/12) : le rapport de « Vérifier la migration » se disait « sans nom de compte »,
+    mais ses chemins montraient le dossier personnel (/home/<compte>/…) ; il y est écrit « ~ »."""
+
+    def masquer(self, sous_linux, *textes):
+        script = (ROOT / "verifier-migration.ps1").read_text(encoding="utf-8-sig")
+        debut = script.index("function Masquer-DossierPerso")
+        fonction = script[debut:script.index("\nfunction ", debut + 10)]
+        code = (f"$SousLinux = ${'true' if sous_linux else 'false'}\n{fonction}\n$h = [Environment]::GetFolderPath('UserProfile')\n"
+                + "\n".join(f"Masquer-DossierPerso \"{x}\"" for x in textes))
+        fichier = self.tmp / "masquer.ps1"
+        fichier.write_text(code, encoding="utf-8-sig")
+        r = subprocess.run([l203.PWSH, "-NoProfile", "-NonInteractive", "-File", str(fichier)], capture_output=True,
+                           text=True, timeout=60, env=self.env())
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r.stdout.splitlines()
+
+    def test_saved_report_hides_the_personal_folder(self):
+        self.assertEqual(self.masquer(True, "[OK] Dossier : $h/J-ed/jed-2.0.4-2",
+                                      "    Ensuite : cd `\"$h/J-ed/jed-2.0.4-2`\" puis pwsh", "$h", "${h}autre/x"),
+                         ["[OK] Dossier : ~/J-ed/jed-2.0.4-2", "    Ensuite : cd ~/\"J-ed/jed-2.0.4-2\" puis pwsh", "~",
+                          f"{self.home}autre/x"])
+        self.assertEqual(self.masquer(False, "C : $h\\Desktop\\x", "D:\\JaponEssai"),
+                         ["C : $env:USERPROFILE\\Desktop\\x", "D:\\JaponEssai"])
+        script = (ROOT / "verifier-migration.ps1").read_text(encoding="utf-8-sig")
+        self.assertIn("@($script:Lignes | ForEach-Object { Masquer-DossierPerso $_ }) | Set-Content", script)
+        self.assertIn("ni celui de l''ordinateur : le dossier personnel y est écrit « ~ » sous Linux", script)
