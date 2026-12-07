@@ -10,6 +10,10 @@
 - Moteurs de traduction et projets : quand le fournisseur et le modèle IA sont ignorés (moteur autre que
   « Intelligence artificielle »), la page le dit au lieu de les effacer sans rien dire (R5).
 - Aide « Argos et IA locale » : traduire avec l'IA locale ; « Argos ou IA ? » (R6, question de l'utilisateur).
+- Remplacer une clé d'API (IA, DeepL, Google) efface la date du « Dernier test », qui était celle d'un essai de
+  l'ancienne clé (R7).
+- « Prévenir avant un changement d'ordinateur » : l'exemple du champ « Date prévue » (« 10/12/2026 », pris pour une
+  date remplie) devient « par exemple : 15 janvier » (R8).
 
 **Version candidate rc2 (7 décembre 2026)**, d'après les premiers essais de la recette (Windows et Ubuntu) :
 - **Correction** : l'IA locale (Ollama), qui n'a pas de clé, était comptée comme une clé d'API. À la mise à jour en

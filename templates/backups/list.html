@@ -19,7 +19,7 @@
     Voir l'aide « <a href="{% url 'help:page' 'changer-d-ordinateur' %}">Passer J-ed sur un autre ordinateur</a> ».</p>
   {% if comptes_cles %}<form method="post" action="{% url 'backups:warn_users' %}" class="d-flex flex-wrap gap-2 align-items-center">{% csrf_token %}
     <label class="small" for="date_prevue">Date prévue (facultatif)</label>
-    <input id="date_prevue" name="date_prevue" class="form-control form-control-sm" style="max-width:160px" placeholder="10/12/2026" maxlength="40">
+    <input id="date_prevue" name="date_prevue" class="form-control form-control-sm" style="max-width:220px" placeholder="par exemple : 15 janvier" maxlength="40">{# 2.0.4-rc3 (R8) : un exemple qui ne ressemble pas à une date remplie #}
     <button class="btn btn-sm btn-outline-primary">Prévenir {{ comptes_cles|pluralize:"ce compte,ces comptes" }}</button></form>{% endif %}
 </div>
 <div class="table-responsive"><table class="table align-middle">

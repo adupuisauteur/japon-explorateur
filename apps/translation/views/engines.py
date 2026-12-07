@@ -130,6 +130,7 @@ def engine_save(request, code):
             return redirect("translation:engines")
         setting.status = "untested"
         setting.quota_info = {}
+        setting.last_tested_at = None  # 2.0.4-rc3 (R7) : la date d'un essai de l'ancienne clé ne vaut pas pour la nouvelle
     if "plan" in form.cleaned_data:
         if form.cleaned_data["plan"] != setting.plan:
             setting.status = "untested" if setting.has_key else setting.status

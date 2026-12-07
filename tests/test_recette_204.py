@@ -79,3 +79,50 @@ class AideArgosOuIaTests(AppTestCase):
                       "sans Internet"):
             self.assertIn(texte, aide)
         self.assertNotIn("Intelligence artificielle en ligne", aide)
+
+
+class DateDernierTestTests(AppTestCase):
+    """R7 (recette du 07/12) : « Dernier test » montrait la date d'un essai de l'ancienne clé après son remplacement."""
+
+    def test_new_ai_key_has_no_last_test_date(self):
+        from django.utils import timezone
+
+        from apps.ai.models import AIProviderCredential
+
+        self.client.post("/ia/fournisseurs/openai/", {"api_key": "sk-cle-fictive-ancienne-0001"})
+        cred = AIProviderCredential.objects.get(user=self.admin, provider="openai")
+        cred.status, cred.last_tested_at = "ok", timezone.now()
+        cred.save()
+        self.client.post("/ia/fournisseurs/openai/", {"api_key": "sk-cle-fictive-nouvelle-0002"})
+        cred.refresh_from_db()
+        self.assertEqual((cred.status, cred.last_tested_at), ("untested", None))
+        self.assertNotIn("Dernier test", self.client.get("/ia/fournisseurs/").content.decode())
+
+    def test_new_translation_key_has_no_last_test_date(self):
+        from django.utils import timezone
+
+        from apps.translation.models import EngineSetting
+
+        self.client.post("/traduction/moteurs/deepl/", {"action": "save", "api_key": "cle-deepl-fictive-0001:fx",
+                                                         "plan": "free", "enabled": "on"})
+        setting = EngineSetting.objects.get(user=self.admin, engine="deepl")
+        setting.last_tested_at = timezone.now()
+        setting.save()
+        self.client.post("/traduction/moteurs/deepl/", {"action": "save", "api_key": "cle-deepl-fictive-0002:fx",
+                                                         "plan": "free", "enabled": "on"})
+        setting.refresh_from_db()
+        self.assertIsNone(setting.last_tested_at)
+
+
+class ExempleDatePrevueTests(AppTestCase):
+    """R8 (recette du 07/12) : l'exemple « 10/12/2026 » passait pour une date remplie."""
+
+    def test_planned_date_example_does_not_look_like_a_value(self):
+        from apps.ai.models import AIProviderCredential
+        from apps.ai.crypto import encrypt_secret
+
+        AIProviderCredential.objects.create(user=self.researcher, provider="openai", status="untested",
+                                            encrypted_key=encrypt_secret("sk-cle-fictive-0003"))
+        page = self.client.get("/administration/sauvegardes/").content.decode()
+        self.assertIn('placeholder="par exemple : 15 janvier"', page)
+        self.assertNotIn('placeholder="10/12/2026"', page)

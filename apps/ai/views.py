@@ -162,6 +162,7 @@ def provider_save(request, provider):
             return redirect("ai:providers")
         cred.status = "untested"
         cred.available_models = []
+        cred.last_tested_at = None  # 2.0.4-rc3 (R7) : la date d'un essai de l'ancienne clé ne vaut pas pour la nouvelle
         log_action(request, "ai.key_saved", cred, f"Clé {cred.get_provider_display()} enregistrée (chiffrée)")
         messages.success(request, "Clé enregistrée et chiffrée. Elle ne sera plus jamais affichée. "
                                   "Testez la connexion ; aucun traitement n'est lancé. " + GARDER_CLE)
