@@ -163,3 +163,22 @@ class DejaPrevenusTests(AppTestCase):
         bilan = {}
         self.assertEqual(cles.prevenir_migration("", bilan), 1, "une fois lue, une nouvelle notification part")
         self.assertEqual(bilan["deja"], 0)
+
+
+class AideDossierCompletTests(AppTestCase):
+    """Demande de l'utilisateur (recette du 07/12, D6) : dire dans l'aide que tous les fichiers du dossier de migration
+    sont nécessaires."""
+
+    def test_help_and_readme_say_every_file_matters(self):
+        from pathlib import Path
+
+        from django.conf import settings
+
+        racine = Path(settings.BASE_DIR)
+        aide = (racine / "docs" / "aide" / "changer-d-ordinateur.md").read_text(encoding="utf-8")
+        self.assertIn("**Tous ces fichiers sont nécessaires.**", aide)
+        self.assertIn("« Fichier manquant »", aide)
+        self.assertIn("**rien n'est créé**", aide)
+        self.assertIn("n'en retirez, ne renommez", aide)
+        module = (racine / "assistant" / "AssistantJed.psm1").read_text(encoding="utf-8-sig")
+        self.assertIn("<b>tous ses fichiers sont nécessaires</b>, ce mode d'emploi compris", module)

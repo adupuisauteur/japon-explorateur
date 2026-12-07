@@ -27,6 +27,11 @@
   dossier ou dans Téléchargements, est proposée par défaut (R12).
 - Rapport enregistré par « Vérifier la migration » : le dossier personnel (qui contient le nom du compte de
   l'ordinateur) y est écrit « ~ » sous Linux et « $env:USERPROFILE » sous Windows ; à l'écran, rien ne change (R13).
+- **Correction** (menu Linux) : un dossier glissé depuis Fichiers (entre apostrophes) était refusé à l'import pour une
+  mauvaise raison (« migration.json absent ») ; de même pour le dossier d'un export et pour « Ajouter une
+  installation… » (R14).
+- Aide « Passer J-ed sur un autre ordinateur » et mode d'emploi du dossier de migration : tous les fichiers du dossier
+  sont nécessaires ; un dossier incomplet ou modifié est refusé sans rien créer (demande de l'utilisateur).
 
 **Version candidate rc2 (7 décembre 2026)**, d'après les premiers essais de la recette (Windows et Ubuntu) :
 - **Correction** : l'IA locale (Ollama), qui n'a pas de clé, était comptée comme une clé d'API. À la mise à jour en

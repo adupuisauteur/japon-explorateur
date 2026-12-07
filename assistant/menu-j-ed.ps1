@@ -296,7 +296,8 @@ function Start-Verification {
 
 function Add-Installation {
     Write-Titre 'Ajouter une installation…'
-    $d = Read-Ligne 'Dossier de l''installation (celui qui contient docker-compose.yml ; 0 : retour)'
+    # 2.0.4-rc3 (R14) : Read-Chemin, pour un dossier glissé depuis Fichiers (apostrophes retirées).
+    $d = Read-Chemin 'Dossier de l''installation (celui qui contient docker-compose.yml ; 0 : retour)'
     if (-not $d -or $d -eq '0') { return }
     if ($d.StartsWith('~')) { $d = [Environment]::GetFolderPath('UserProfile') + $d.Substring(1) }
     $i = Get-InstallationJed $d
@@ -459,7 +460,7 @@ function Export-Installation {
     Write-Titre "Exporter « $($i.Nom) » pour un autre ordinateur"
     Write-Host 'Un dossier de migration est créé : sauvegarde vérifiée, les deux clés secrètes, paquets en option, mode'
     Write-Host 'd''emploi. Rien n''est modifié ni effacé dans cette installation.'
-    $dest = Read-Ligne 'Dossier où le créer (clé USB, disque externe…)' (Get-DossierBureauJed)
+    $dest = Read-Chemin 'Dossier où le créer (clé USB, disque externe…)' (Get-DossierBureauJed)   # 2.0.4-rc3 (R14)
     if (-not $dest -or -not (Test-Path -LiteralPath $dest -PathType Container)) {
         Write-Host "Dossier introuvable : $dest" -ForegroundColor Yellow
         Wait-Entree
@@ -502,7 +503,9 @@ function Import-Installation {
     <# Comme la fenêtre : dossier de migration contrôlé, nouvelle installation, clés reprises, restauration,
        paquets, vérification de la migration. Aucune installation existante n'est touchée. #>
     Write-Titre 'Importer une installation (dossier de migration)'
-    $dossier = Read-Ligne 'Dossier de migration (J-ed-migration-…)'
+    # 2.0.4-rc3 (R14, recette du 07/12) : un dossier glissé depuis Fichiers arrive entre apostrophes ; lu par
+    # Read-Ligne, il était refusé pour une mauvaise raison (« migration.json absent »).
+    $dossier = Read-Chemin 'Dossier de migration (J-ed-migration-…)'
     if (-not $dossier) { return }
     Write-Host 'Contrôle des fichiers (empreintes)…'
     $l = Read-DossierMigrationJed $dossier

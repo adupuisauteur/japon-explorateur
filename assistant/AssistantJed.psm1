@@ -2787,7 +2787,7 @@ ses comptes et les clés d'API de ses utilisateurs.</p>
 <ol>
 <li>Installez Docker et l'assistant J-ed en suivant le guide « Avant de commencer » (Windows ou Linux), avec la même
 version de J-ed que l'ancien ordinateur ou une plus récente.</li>
-<li>Copiez ce dossier entier sur le nouvel ordinateur, sans rien y changer.</li>
+<li>Copiez ce dossier entier sur le nouvel ordinateur, sans rien y changer : <b>tous ses fichiers sont nécessaires</b>, ce mode d'emploi compris. L'import contrôle chacun d'eux et refuse un dossier incomplet ou modifié (rien n'est alors créé : recopiez le dossier complet).</li>
 <li>Dans l'assistant J-ed : Opérations de maintenance, « Importer une installation » (menu Linux : 10, puis 9), et
 choisissez ce dossier. L'assistant vérifie chaque fichier, crée une nouvelle installation, y reprend les clés,
 restaure la sauvegarde et vérifie la migration.</li>

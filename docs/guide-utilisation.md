@@ -1671,7 +1671,8 @@ réglages, les fichiers importés et les exports.
    Exporter l'installation** (menu Linux : 10, puis 8). Choisissez où créer le dossier de migration (clé USB, disque
    externe), les paquets à emporter, et **un mot de passe** (conseillé). Les comptes qui ont des clés d'API peuvent
    être prévenus au passage. Rien n'est modifié ni effacé sur l'ancien ordinateur.
-2. Copiez le dossier `J-ed-migration-…` entier sur le nouvel ordinateur.
+2. Copiez le dossier `J-ed-migration-…` **entier** sur le nouvel ordinateur, **tel quel** : n'en retirez, ne renommez
+   et ne modifiez **aucun fichier**, pas même le mode d'emploi. Chaque fichier compte (voir plus bas).
 3. Sur le nouvel ordinateur, après avoir installé Docker et l'assistant (guide « Avant de commencer ») :
    **Opérations de maintenance → Importer une installation** (menu Linux : 10, puis 9), choisissez le dossier, tapez
    le mot de passe. L'assistant contrôle chaque fichier, crée une **nouvelle installation**, y reprend les deux clés
@@ -1680,13 +1681,23 @@ réglages, les fichiers importés et les exports.
 
 Le dossier de migration contient une sauvegarde neuve et vérifiée, les deux clés secrètes du `.env` (chiffrées par le
 mot de passe s'il y en a un), les paquets choisis, la liste des fichiers avec leurs empreintes (`migration.json` :
-l'import refuse un fichier abîmé ou modifié) et un mode d'emploi (`LISEZ-MOI.html`). **Sans le mot de passe,
+l'import refuse un fichier abîmé ou modifié) et un mode d'emploi (`LISEZ-MOI.html`).
+
+**Tous ces fichiers sont nécessaires.** À l'import, l'assistant contrôle chacun des fichiers listés dans
+`migration.json` (nom, taille, empreinte) : s'il en manque un (« Fichier manquant »), ou si l'un a changé
+(« Fichier abîmé ou modifié »), le dossier est refusé et **rien n'est créé**. Il suffit alors de recopier le dossier
+complet depuis l'ancien ordinateur (ou de refaire l'export). Sur une clé USB, attendez la fin de la copie et
+« éjectez » la clé avant de la retirer : une copie interrompue donne un fichier abîmé.
+
+**Sans le mot de passe,
 l'import est impossible** : notez-le. Sans mot de passe, les clés secrètes sont lisibles dans le dossier : gardez-le
 en lieu sûr, et effacez-le une fois la migration vérifiée. La sauvegarde elle-même n'est pas chiffrée, comme toutes
 les sauvegardes de J-ed.
 
 L'import refuse une sauvegarde faite par une version de J-ed plus récente que la nouvelle installation : installez la
-même version, ou une plus récente.
+même version, ou une plus récente. L'assistant le vérifie **avant** de créer la nouvelle installation, et propose
+l'archive de sa propre version quand elle est à côté de lui (ou dans Téléchargements) : la dernière version publiée
+sur GitHub peut être plus ancienne que celle de l'ancien ordinateur.
 
 ### Pas à pas, sans « Exporter / Importer »
 

@@ -488,6 +488,28 @@ class ArchiveTropAncienneTests(l203.LinuxTestCase):
         self.assertEqual(after, avant, "aucune installation créée")
         self.assertFalse(any("installer-j-ed.ps1" in c for c in self.calls()))
 
+    def test_dragged_folder_is_accepted_and_checked(self):
+        """2.0.4-rc3 (R14, recette du 07/12) : un dossier glissé depuis Fichiers arrive entre apostrophes (et suivi
+        d'une espace) ; il était refusé pour une mauvaise raison (« migration.json absent »)."""
+        r = l203.MenuTests.menu(self, "10", "8", str(self.dest), "o", "o", self.MOT, self.MOT, "", "0", "0",
+                                fake_compose_ls=self.en_marche, FAKE_ACTUEL=str(self.tmp / "aucune"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        dossier = next(self.dest.glob("J-ed-migration-jed-essai-*"))
+        abime = self.tmp / "copie abîmée"
+        shutil.copytree(dossier, abime)
+        (abime / "LISEZ-MOI.html").unlink()
+        r = l203.MenuTests.menu(self, "10", "9", f"'{abime}' ", "", "0", "0",
+                                fake_compose_ls=self.en_marche, FAKE_ACTUEL=str(self.tmp / "aucune"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("Fichier manquant : LISEZ-MOI.html", self.sortie)
+        self.assertNotIn("migration.json absent", self.sortie)
+        r = l203.MenuTests.menu(self, "10", "9", f"'{dossier}' ", "mauvais-1", "mauvais-2", "mauvais-3", "", "0", "0",
+                                fake_compose_ls=self.en_marche, FAKE_ACTUEL=str(self.tmp / "aucune"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("Contenu vérifié", self.sortie)
+        self.assertIn("Clés secrètes illisibles", self.sortie)
+        self.assertNotIn("Nouvelle installation pour y restaurer la sauvegarde", self.sortie)
+
     def test_version_rule_and_own_archive_search(self):
         regle = self.ps("@((Test-ArchivePourSauvegardeJed '2.0.3' '2.0.4'), (Test-ArchivePourSauvegardeJed '2.0.4' '2.0.4'), "
                         "(Test-ArchivePourSauvegardeJed '2.0.5' '2.0.4'), (Test-ArchivePourSauvegardeJed '2.0.3' ''))")
