@@ -538,11 +538,13 @@ Le deuxième moteur n'est jamais utilisé d'office : il vous est seulement propo
 <td><strong>IA locale</strong> (Ollama)</td>
 <td>Sur votre ordinateur</td>
 <td>Gratuit</td>
-<td>Résumés, essais ; plus lente et moins précise qu'une IA en ligne</td>
+<td>Résumés ; traductions soignées de quelques textes, à relire ; plus lente et moins précise qu'une IA en ligne</td>
 </tr>
 </tbody>
 </table>
-<p>Argos et l'IA locale s'installent dans <strong>Moteurs locaux</strong> : voir <a href="#moteurs-locaux">Argos et IA locale</a>.</p>
+<p>Argos et l'IA locale s'installent dans <strong>Moteurs locaux</strong> : voir <a href="#moteurs-locaux">Argos et IA locale</a>, qui explique
+aussi comment traduire avec l'IA locale (moteur « Intelligence artificielle », fournisseur « IA locale ») et quand
+préférer Argos ou une IA.</p>
 <h3 id="moteurs-de-traduction--cles-et-conditions">Clés et conditions</h3>
 <ul>
 <li>Chaque clé est <strong>personnelle</strong>, enregistrée chiffrée, jamais affichée en entier. <strong>Tester</strong> vérifie la clé et lit
@@ -901,6 +903,28 @@ vérification <code>verifier-j-ed.ps1</code> le signale). Puis <code>docker comp
 Cochez « télécharger … depuis Internet », puis <strong>Installer</strong>. Le téléchargement est suivi (pourcentage) et reprend
 s'il est coupé. À la fin, un <strong>résumé d'essai</strong> vérifie que tout marche.</p>
 <p>Ensuite : Traduction → Moteurs → <strong>Résumés IA</strong> → « IA locale » et le modèle installé.</p>
+<p><strong>Traduire avec l'IA locale</strong> : Traduction → Moteurs, choisissez les trois réglages ensemble, puis Enregistrer :</p>
+<ol>
+<li>Moteur (par défaut, ou deuxième moteur) : <strong>Intelligence artificielle</strong> ;</li>
+<li>Fournisseur IA : <strong>IA locale (Ollama, sur cet ordinateur)</strong> ;</li>
+<li>Modèle IA : le modèle installé.</li>
+</ol>
+<p>Le fournisseur et le modèle ne servent qu'avec le moteur « Intelligence artificielle » : avec un autre moteur,
+J-ed ne les garde pas, et le dit. Avec l'IA locale, ce moteur fonctionne sans Internet : rien ne quitte
+l'ordinateur.</p>
+<h3 id="moteurs-locaux--argos-ou-ia">Argos ou IA ?</h3>
+<ul>
+<li><strong>Argos</strong> : rapide, même sur un ordinateur modeste, et sans invention. Quand il se trompe, le français est
+  maladroit et l'erreur se voit. C'est le bon choix pour comprendre vite de quoi parle une notice, et pour traduire
+  en quantité (file de nuit).</li>
+<li><strong>Une IA</strong> (locale ou en ligne) traduit directement du japonais au français et tient mieux compte du contexte ;
+  elle sait aussi résumer. Mais elle peut écrire une phrase fluide et <strong>fausse</strong>, ou ajouter un détail absent du
+  texte : relisez toujours une traduction par IA en la comparant au texte japonais. L'IA locale est lente sans carte
+  graphique (souvent plusieurs dizaines de secondes par notice) et un petit modèle reste inégal en japonais,
+  surtout ancien.</li>
+<li>En pratique : Argos par défaut ; une IA pour les quelques textes importants, en vérifiant le résultat. Pour juger
+  sur vos propres données, traduisez la même notice avec les deux et comparez.</li>
+</ul>
 <p><strong>Mémoire</strong> : un modèle moyen occupe environ 4 Go pendant un résumé, puis quitte la mémoire après 5 minutes sans
 demande. Argos et l'IA locale ne tiennent pas toujours ensemble en mémoire : J-ed évite de les faire travailler en
 même temps la nuit.</p></section><h1 class='rubrique'>Administration</h1><section id='comptes-et-roles'><h2>Comptes et rôles <span class='badge'>administrateur</span></h2><p class=lead>Créer des comptes, attribuer les rôles, supprimer les données personnelles.</p><p>Administration → <strong>Comptes et rôles</strong>.</p>

@@ -59,6 +59,29 @@ s'il est coupé. À la fin, un **résumé d'essai** vérifie que tout marche.
 
 Ensuite : Traduction → Moteurs → **Résumés IA** → « IA locale » et le modèle installé.
 
+**Traduire avec l'IA locale** : Traduction → Moteurs, choisissez les trois réglages ensemble, puis Enregistrer :
+
+1. Moteur (par défaut, ou deuxième moteur) : **Intelligence artificielle** ;
+2. Fournisseur IA : **IA locale (Ollama, sur cet ordinateur)** ;
+3. Modèle IA : le modèle installé.
+
+Le fournisseur et le modèle ne servent qu'avec le moteur « Intelligence artificielle » : avec un autre moteur,
+J-ed ne les garde pas, et le dit. Avec l'IA locale, ce moteur fonctionne sans Internet : rien ne quitte
+l'ordinateur.
+
+## Argos ou IA ?
+
+- **Argos** : rapide, même sur un ordinateur modeste, et sans invention. Quand il se trompe, le français est
+  maladroit et l'erreur se voit. C'est le bon choix pour comprendre vite de quoi parle une notice, et pour traduire
+  en quantité (file de nuit).
+- **Une IA** (locale ou en ligne) traduit directement du japonais au français et tient mieux compte du contexte ;
+  elle sait aussi résumer. Mais elle peut écrire une phrase fluide et **fausse**, ou ajouter un détail absent du
+  texte : relisez toujours une traduction par IA en la comparant au texte japonais. L'IA locale est lente sans carte
+  graphique (souvent plusieurs dizaines de secondes par notice) et un petit modèle reste inégal en japonais,
+  surtout ancien.
+- En pratique : Argos par défaut ; une IA pour les quelques textes importants, en vérifiant le résultat. Pour juger
+  sur vos propres données, traduisez la même notice avec les deux et comparez.
+
 **Mémoire** : un modèle moyen occupe environ 4 Go pendant un résumé, puis quitte la mémoire après 5 minutes sans
 demande. Argos et l'IA locale ne tiennent pas toujours ensemble en mémoire : J-ed évite de les faire travailler en
 même temps la nuit.

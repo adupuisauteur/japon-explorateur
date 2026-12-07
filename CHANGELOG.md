@@ -2,6 +2,15 @@
 
 ## 2.0.4 — version candidate rc1 (4 décembre 2026)
 
+**Version candidate rc3 (en préparation)**, d'après la suite de la recette du 7 décembre :
+- Réseau local : la sortie complète de Docker va dans un journal `reseau-local-<date>.log` (dossier de
+  l'installation ; bouton « Ouvrir le journal » de la fenêtre) ; à l'écran, un résumé (R2, idée de l'utilisateur).
+- Le moteur « Intelligence artificielle en ligne » s'appelle **« Intelligence artificielle »** : il sert aussi pour
+  l'IA locale, sans Internet (R4, nom choisi par l'utilisateur ; migration de la liste des choix seulement, sans SQL).
+- Moteurs de traduction et projets : quand le fournisseur et le modèle IA sont ignorés (moteur autre que
+  « Intelligence artificielle »), la page le dit au lieu de les effacer sans rien dire (R5).
+- Aide « Argos et IA locale » : traduire avec l'IA locale ; « Argos ou IA ? » (R6, question de l'utilisateur).
+
 **Version candidate rc2 (7 décembre 2026)**, d'après les premiers essais de la recette (Windows et Ubuntu) :
 - **Correction** : l'IA locale (Ollama), qui n'a pas de clé, était comptée comme une clé d'API. À la mise à jour en
   rc1, son accès passait « à ressaisir », son titulaire en était prévenu à tort, et l'IA locale devenait

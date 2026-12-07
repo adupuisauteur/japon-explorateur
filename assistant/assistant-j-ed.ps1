@@ -1271,10 +1271,11 @@ function Show-OuvertureReseauJed($Installation, [switch]$MiseAJour) {
         $suiviReseau.Resultat = $x
         & $surLigne ''
         foreach ($l in ($x.Message -split "`n")) { & $surLigne $l }
-        if (-not $x.Ok) { return New-ResultatJed 'erreur' 'J-ed n''est pas ouvert au réseau local' $x.Message $null $null }
+        if (-not $x.Ok) { return New-ResultatJed 'erreur' 'J-ed n''est pas ouvert au réseau local' $x.Message $x.Journal $null }
         $texte = 'Les adresses à taper sur l''autre ordinateur et le certificat sont dans la fenêtre suivante.'
         if ($x.Niveau -eq 'attention') { $texte += ' Un point reste à régler : voir la fenêtre suivante.' }
-        return New-ResultatJed $x.Niveau 'J-ed est ouvert au réseau local' $texte $null $x.LisezMoi
+        # 2.0.4-rc3 (R2) : bouton « Ouvrir le journal » = sortie complète de Docker.
+        return New-ResultatJed $x.Niveau 'J-ed est ouvert au réseau local' $texte $x.Journal $x.LisezMoi
     })
     if ($suiviReseau.Resultat -and $suiviReseau.Resultat.Ok) { Show-ResultatReseauJed $Installation $suiviReseau.Resultat }
 }

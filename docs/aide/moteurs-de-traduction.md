@@ -15,9 +15,11 @@ Le deuxième moteur n'est jamais utilisé d'office : il vous est seulement propo
 | **DeepL** | Service en ligne (clé personnelle) | Selon votre offre (gratuite limitée, ou payante) | Japonais moderne, bonne qualité courante |
 | **Google Traduction** (Basic) | Service en ligne (clé personnelle) | Au caractère | Alternative à DeepL |
 | **IA en ligne** (OpenAI, Anthropic, Gemini…) | Service en ligne (clé personnelle) | Au nombre de mots envoyés et reçus | Textes difficiles, contexte, japonais ancien |
-| **IA locale** (Ollama) | Sur votre ordinateur | Gratuit | Résumés, essais ; plus lente et moins précise qu'une IA en ligne |
+| **IA locale** (Ollama) | Sur votre ordinateur | Gratuit | Résumés ; traductions soignées de quelques textes, à relire ; plus lente et moins précise qu'une IA en ligne |
 
-Argos et l'IA locale s'installent dans **Moteurs locaux** : voir [Argos et IA locale](aide:moteurs-locaux).
+Argos et l'IA locale s'installent dans **Moteurs locaux** : voir [Argos et IA locale](aide:moteurs-locaux), qui explique
+aussi comment traduire avec l'IA locale (moteur « Intelligence artificielle », fournisseur « IA locale ») et quand
+préférer Argos ou une IA.
 
 ## Clés et conditions
 

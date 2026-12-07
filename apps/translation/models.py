@@ -29,7 +29,9 @@ ENGINES = [
     ("deepl", "DeepL"),
     ("google_basic", "Google Traduction (Basic)"),
     ("argos", "Argos Translate (local)"),
-    ("ai", "Intelligence artificielle en ligne"),
+    # 2.0.4-rc3 (R4, recette du 07/12 ; nom choisi par l'utilisateur) : sans « en ligne », qui faisait croire à une
+    # connexion obligatoire ; c'est le fournisseur (en ligne, ou IA locale) qui dit où le texte est traité.
+    ("ai", "Intelligence artificielle"),
 ]
 #: Moteurs dont la clé ou le réglage est géré dans le module (les clés IA restent dans IA → Fournisseurs).
 SETTING_ENGINES = [e for e in ENGINES if e[0] != "ai"]

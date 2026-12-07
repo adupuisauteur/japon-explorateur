@@ -23,7 +23,7 @@ from apps.core.permissions import researcher_required
 from ..engines.base import TranslationEngineError
 from ..engines.registry import ENGINE_CLASSES, get_engine
 from .. import argos_packages, terms
-from ..forms import EngineSettingForm, PreferenceForm
+from ..forms import EngineSettingForm, PreferenceForm, message_ia_ignoree
 from ..journal import record_translation_error
 from ..models import SETTING_ENGINES, EngineSetting
 
@@ -155,6 +155,8 @@ def preferences_save(request):
         log_action(request, "translation.preferences", pref,
                    f"Moteur par défaut : {pref.default_engine or '—'} ; deuxième : {pref.second_engine or '—'}")
         messages.success(request, "Choix des moteurs enregistré. Aucune traduction n'a été lancée.")
+        for label in form.ia_ignoree:  # 2.0.4-rc3 (R5) : le choix disparaissait sans explication
+            messages.warning(request, message_ia_ignoree(label))
     else:
         messages.error(request, "Choix non enregistré : "
                        + "; ".join(e for errs in form.errors.values() for e in errs))

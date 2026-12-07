@@ -1232,6 +1232,35 @@ class ReseauTests(AssistantTestCase):
         # Sans -DossierCopie, quand le dossier du certificat est imposé (tests, Essais Docker), aucune copie.
         self.assertEqual(self.demarrer(avant="$env:JED_ESSAI_PAREFEU = 'absent';")["Copie"], "")
 
+    def test_docker_output_is_summarized_on_screen(self):
+        """2.0.4-rc3 (R2, recette du 07/12) : sortie brute de Docker résumée à l'écran (idée de l'utilisateur)."""
+        sortie = ["Image caddy:2.11-alpine Pulling", "4f4fb700ef54 Pulling fs layer 0B", "c4d6974dbf71 Downloading 7.501kB",
+                  "5000c332a1cc Extracting 1B", "4f4fb700ef54 Already exists 0B", "4f4fb700ef54 Pull complete 0B",
+                  "Image caddy:2.11-alpine Pulled", "Container jed-essai-ollama-1 Running",
+                  "Volume jed-essai_caddy-data Creating", "Volume jed-essai_caddy-data Creating",
+                  "Container jed-essai-web-1 Recreated", "Container jed-essai-caddy-1 Started",
+                  "Error response from daemon: fictive", "Relais HTTPS vérifié."]
+        liste = ", ".join("'" + l + "'" for l in sortie)
+        r = self.ps("$vu = @{}; $vis = New-Object System.Collections.Generic.List[string]; "
+                    f"foreach ($l in @({liste})) {{ $v = Get-LigneVisibleDockerJed $l $vu; if ($null -ne $v) {{ $vis.Add($v) }} }}; "
+                    "@($vis)")
+        self.assertEqual(r, ["Téléchargement de l'image du relais HTTPS (Caddy), une seule fois (détail dans le journal)…",
+                             "Image téléchargée : caddy:2.11-alpine",
+                             "Redémarrage des conteneurs de J-ed avec le relais (détail dans le journal)…",
+                             "Error response from daemon: fictive", "Relais HTTPS vérifié."])
+
+    def test_start_writes_the_whole_output_to_a_log(self):
+        r = self.demarrer(avant="$env:JED_ESSAI_PAREFEU = 'absent'; $env:JED_ESSAI_PROFILS_RESEAU = 'Wi-Fi=Private';")
+        self.assertTrue(r["Ok"], r)
+        journal = Path(r["Journal"])
+        self.assertEqual(journal.parent, Path(self.d))
+        self.assertRegex(journal.name, r"^reseau-local-\d{8}-\d{6}\.log$")
+        texte = journal.read_text(encoding="utf-8-sig")
+        self.assertIn("Montrer J-ed sur le réseau local : « jed-essai »", texte)
+        self.assertIn(f"Détail complet de l'opération (sortie de Docker) : {journal}", r["Message"])
+        jeton = re.search(r"(?m)^JED_RESEAU_JETON=(.+)$", self.env()).group(1)
+        self.assertNotIn(jeton, texte)
+
     def test_readme_gives_the_certificate_fingerprints(self):
         from cryptography import x509
         from cryptography.hazmat.primitives import hashes, serialization

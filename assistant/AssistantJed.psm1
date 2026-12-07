@@ -2087,6 +2087,27 @@ Fermez puis rouvrez le navigateur.</li>
     return $fichier
 }
 
+function Get-LigneVisibleDockerJed {
+    <# 2.0.4-rc3 (R2, recette du 07/12 ; idée de l'utilisateur) : pendant l'ouverture du réseau local, la sortie de
+       Docker (téléchargement couche par couche, conteneurs et volumes un par un, lignes en double) va entière dans le
+       journal ; à l'écran, un résumé. Renvoie la ligne à afficher, un résumé (une seule fois par sorte), ou $null.
+       Toute autre ligne (erreur de Docker comprise) est affichée telle quelle. $Vu garde ce qui a déjà été résumé. #>
+    param([string]$Ligne, [hashtable]$Vu)
+    $t = "$Ligne".Trim()
+    if ($t -match '^Image\s+(\S+)\s+Pulled$') { return "Image téléchargée : $($Matches[1])" }
+    if ($t -match '^(Image\s+\S+\s+Pulling|[0-9a-f]{12}\s+(Pulling fs layer|Waiting|Downloading|Verifying Checksum|Download complete|Extracting|Pull complete|Already exists))') {
+        if ($Vu.ContainsKey('telechargement')) { return $null }
+        $Vu['telechargement'] = $true
+        return 'Téléchargement de l''image du relais HTTPS (Caddy), une seule fois (détail dans le journal)…'
+    }
+    if ($t -match '^(Container|Volume|Network)\s+\S+\s+(Creating|Created|Recreate|Recreated|Starting|Started|Running|Stopping|Stopped|Removing|Removed|Waiting|Healthy)$') {
+        if ($Vu.ContainsKey('conteneurs')) { return $null }
+        $Vu['conteneurs'] = $true
+        return 'Redémarrage des conteneurs de J-ed avec le relais (détail dans le journal)…'
+    }
+    return $Ligne
+}
+
 function Start-ModeReseauJed {
     <# 2.0.4 (lot 2b) : tout le parcours « Montrer J-ed sur le réseau local », commun à la fenêtre et au menu :
        1. remet d'abord en mode local les installations de $Fermer (un seul port réseau) ;
@@ -2097,10 +2118,26 @@ function Start-ModeReseauJed {
        Renvoie Ok, Niveau (ok, attention, erreur), Message, Adresses, Certificat, LisezMoi, Avis, Copie.
        2.0.4-rc2 (remarque de la recette du 07/12) : sous Linux, un fichier du Bureau d'Ubuntu ne se copie pas toujours
        directement vers un autre ordinateur ; le certificat et le mode d'emploi sont donc aussi copiés dans
-       $DossierCopie (par défaut ~/J-ed, visible dans Fichiers ; seulement quand le Bureau est pris par défaut). #>
+       $DossierCopie (par défaut ~/J-ed, visible dans Fichiers ; seulement quand le Bureau est pris par défaut).
+       2.0.4-rc3 (R2) : toute la sortie va dans le journal reseau-local-<date>.log du dossier de l'installation
+       (champ Journal) ; $SurLigne n'en reçoit qu'un résumé (Get-LigneVisibleDockerJed). #>
     param($Installation, [string]$Nom, $Ip = $null, [int]$Port = 8443, [string]$DossierCertificat, $Fermer = @(),
           [scriptblock]$SurAttente, [scriptblock]$SurLigne, [scriptblock]$SurEtape, [string]$DossierCopie)
-    $res = [pscustomobject]@{ Ok = $false; Niveau = 'erreur'; Message = ''; Adresses = @(); Certificat = ''; LisezMoi = ''; Avis = @(); Copie = '' }
+    $res = [pscustomobject]@{ Ok = $false; Niveau = 'erreur'; Message = ''; Adresses = @(); Certificat = ''; LisezMoi = ''; Avis = @(); Copie = ''; Journal = '' }
+    # Noms de variables propres à cette fonction : le bloc ci-dessous est appelé plus bas dans la pile (Invoke-DockerJed),
+    # où « $SurLigne » désigne ce bloc lui-même (portée dynamique de PowerShell).
+    $reseauAffiche = $SurLigne
+    $reseauVu = @{}
+    $reseauJournal = Join-CheminJed $Installation.Dossier ('reseau-local-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
+    $reseauEncodage = New-Object System.Text.UTF8Encoding($true)
+    try { [System.IO.File]::AppendAllText($reseauJournal, "Montrer J-ed sur le réseau local : « $($Installation.Nom) », $(Get-Date -Format 'dd/MM/yyyy HH:mm:ss')`r`n", $reseauEncodage); $res.Journal = $reseauJournal }
+    catch { $reseauJournal = '' }
+    $SurLigne = {
+        param($l)
+        if ($reseauJournal) { try { [System.IO.File]::AppendAllText($reseauJournal, "$l`r`n", $reseauEncodage) } catch { } }
+        $visible = Get-LigneVisibleDockerJed $l $reseauVu
+        if ($null -ne $visible -and $reseauAffiche) { & $reseauAffiche $visible }
+    }
     foreach ($autre in @($Fermer | Where-Object { $_ })) {
         if ($SurEtape) { & $SurEtape "« $($autre.Nom) » revient au mode local…" }
         $c = Close-ModeReseauJed $autre -SurAttente $SurAttente -SurLigne $SurLigne
@@ -2112,7 +2149,11 @@ function Start-ModeReseauJed {
     if ($Ip) { $ips = @("$($Ip.Adresse)"); $cartes = @("$($Ip.Carte)") }
     if ($SurEtape) { & $SurEtape "Ouverture de « $($Installation.Nom) » au réseau local (une à deux minutes)…" }
     $o = Open-ModeReseauJed $Installation $Nom $ips $Port $DossierCertificat -SurAttente $SurAttente -SurLigne $SurLigne
-    if (-not $o.Ok) { $res.Message = $o.Message; return $res }
+    if (-not $o.Ok) {
+        $res.Message = $o.Message
+        if ($res.Journal) { $res.Message += "`nDétail complet (sortie de Docker) : $($res.Journal)" }
+        return $res
+    }
     $res.Adresses = $o.Adresses
     $res.Certificat = $o.Certificat
     $lignes = New-Object System.Collections.Generic.List[string]
@@ -2151,6 +2192,7 @@ function Start-ModeReseauJed {
     $res.Ok = $true
     $res.Niveau = 'ok'
     if ($res.Avis.Count -gt 0 -or -not $pf.Ok -or -not $o.Certificat) { $res.Niveau = 'attention' }
+    if ($res.Journal) { $lignes.Add("Détail complet de l'opération (sortie de Docker) : $($res.Journal)") }
     $res.Message = $lignes -join "`n"
     return $res
 }

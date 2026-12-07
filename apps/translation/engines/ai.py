@@ -122,7 +122,7 @@ def parse_response(text, expected_ids):
 
 class AIEngine(TranslationEngine):
     code = "ai"
-    label = "Intelligence artificielle en ligne"
+    label = "Intelligence artificielle"  # 2.0.4-rc3 (R4)
     online = True
     needs_key = True
     glossary_support = "prompt"
