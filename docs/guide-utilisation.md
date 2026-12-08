@@ -90,13 +90,16 @@ compte est connecté. Vos données sont gardées : la mise à jour ajoute seulem
 - **Passer J-ed sur un autre ordinateur** : « Exporter l'installation » prépare un dossier (clé USB, disque externe)
   avec une sauvegarde vérifiée, les deux clés secrètes protégées par un mot de passe et, si vous le voulez, la
   traduction hors ligne et les modèles d'IA locale. Sur l'autre ordinateur, « Importer une installation » contrôle
-  chaque fichier et recrée J-ed à l'identique, clés d'API comprises. De Windows vers Linux aussi, et l'inverse (aide
-  « Passer J-ed sur un autre ordinateur »).
+  chaque fichier et recrée J-ed à l'identique, clés d'API comprises, IA locale aussi si l'ancienne installation s'en
+  servait. De Windows vers Linux aussi, et l'inverse (aide « Passer J-ed sur un autre ordinateur »).
 - **Prévenir avant un changement d'ordinateur** (Administration → Sauvegardes) : chaque compte qui a des clés d'API
   reçoit une notification l'invitant à en garder une copie.
 - **Clés d'API « à ressaisir »** : une clé qui ne peut pas être lue après une restauration (par exemple sur un autre
   ordinateur) n'est jamais effacée ; elle porte l'étiquette « À ressaisir » et son titulaire est prévenu. Sur le même
   ordinateur, l'assistant propose de reprendre la clé de chiffrement de l'installation d'origine : rien à ressaisir.
+- **Activer l'IA locale** : l'aide « Moteurs locaux » le montre pas à pas, sous Windows et sous Linux. Sous Linux,
+  le fichier de réglages `.env` est maintenant écrit comme les autres fichiers Linux : il se modifie sans surprise
+  avec les outils habituels.
 - **Nom des sauvegardes** : il dit la version de J-ed et le système (par exemple
   `sauvegarde-20261204-101500-full-2.0.4-windows.tar`) ; avant une restauration, l'assistant affiche d'où vient la
   sauvegarde.
@@ -929,15 +932,58 @@ l'anglais seul est envisagée dans une prochaine version.
 Une IA qui tourne sur votre ordinateur : gratuite, et rien ne quitte l'ordinateur. Elle fait les **résumés IA**
 et, si vous la choisissez, des traductions par IA. Plus lente qu'une IA en ligne, et de qualité moindre.
 
-**Installer le service** (administrateur) : dans le fichier `.env` de J-ed, la ligne `COMPOSE_PROFILES` doit
-contenir `ollama` :
+**Activer l'IA locale** (administrateur, une seule fois par installation). Une installation **importée** d'un
+autre ordinateur où l'IA locale servait l'a déjà : passez à « Choisir un modèle ».
+
+Le principe : dans le fichier `.env` du dossier de l'installation, la ligne `COMPOSE_PROFILES` doit contenir
+`ollama`, par exemple :
 
 ```
 COMPOSE_PROFILES=argos,ollama
 ```
 
 Une seule ligne `COMPOSE_PROFILES` dans tout le fichier : s'il y en a deux, seule la dernière compte (la
-vérification `verifier-j-ed.ps1` le signale). Puis `docker compose up -d`.
+vérification le signale). Les lignes qui commencent par `#` sont des commentaires : elles ne comptent pas. Ensuite,
+J-ed est relancé avec `docker compose up -d` : la première fois, Docker télécharge l'image d'Ollama (plus d'un Go).
+Les mises à jour gardent ce réglage.
+
+**Sous Windows**, pas à pas :
+
+1. Ouvrez le dossier de l'installation dans l'Explorateur : celui qui contient `docker-compose.yml` et `.env`.
+2. Faites une copie du fichier `.env` (copier, coller : `.env - Copie`) : elle permet de revenir en arrière.
+3. Clic droit sur `.env` → Ouvrir avec → Bloc-notes. Ajoutez `,ollama` au bout de la ligne
+   `COMPOSE_PROFILES=…` (sans espace), enregistrez, fermez.
+4. Dans la barre d'adresse de l'Explorateur, tapez `powershell` puis Entrée : une fenêtre s'ouvre dans ce dossier.
+   Tapez `docker compose up -d`. À la fin, une ligne `…-ollama-1  Started` apparaît.
+
+**Sous Linux**, dans un terminal, une commande à la fois (remplacez `jed-2.0.4` par le dossier de votre installation,
+dans `~/J-ed`) :
+
+1. Aller dans le dossier de l'installation (rien ne s'affiche) :
+   ```
+   cd ~/J-ed/jed-2.0.4
+   ```
+2. Garder une copie du fichier (rien ne s'affiche) :
+   ```
+   cp .env .env.avant-ollama
+   ```
+3. Ajouter `,ollama` au bout de la ligne, **une seule fois** (rien ne s'affiche) :
+   ```
+   sed -i 's/^COMPOSE_PROFILES=\([^\r]*\)/COMPOSE_PROFILES=\1,ollama/' .env
+   ```
+4. Vérifier : une seule ligne, qui se termine par `,ollama` (par exemple `COMPOSE_PROFILES=argos,ollama`) :
+   ```
+   grep '^COMPOSE_PROFILES' .env
+   ```
+5. Relancer J-ed. À la fin, une ligne `…-ollama-1  Started` apparaît :
+   ```
+   docker compose up -d
+   ```
+
+On peut aussi ouvrir `.env` avec l'éditeur de texte (dans Fichiers, Ctrl+H affiche les fichiers cachés), jamais en
+`sudo`. En cas de doute, remettez la copie à la place du fichier et relancez `docker compose up -d`.
+
+Enfin, **Vérifier** (assistant J-ed ou menu Linux, 6) : la ligne « IA locale » doit dire « service Ollama démarré ».
 
 **Choisir un modèle** : section « IA locale », la liste indique la taille de chaque modèle et la mémoire nécessaire.
 Cochez « télécharger … depuis Internet », puis **Installer**. Le téléchargement est suivi (pourcentage) et reprend
@@ -1662,8 +1708,8 @@ réglages, les fichiers importés et les exports.
 **Ce qui ne la suit pas** :
 - les **deux clés secrètes** du fichier `.env` (`DJANGO_SECRET_KEY` et `AI_KEYS_ENCRYPTION_KEY`) : l'étape 5 les
   recopie ;
-- les **paquets de traduction Argos** et les **modèles d'IA locale** : ils se retéléchargent sur le nouvel ordinateur
-  (Traduction → Moteurs → Moteurs locaux).
+- les **paquets de traduction Argos** et les **modèles d'IA locale** : « Exporter » peut les emporter ; sinon, ils se
+  retéléchargent sur le nouvel ordinateur (Traduction → Moteurs → Moteurs locaux).
 
 ### Le plus simple : « Exporter » puis « Importer »
 
@@ -1676,7 +1722,9 @@ réglages, les fichiers importés et les exports.
 3. Sur le nouvel ordinateur, après avoir installé Docker et l'assistant (guide « Avant de commencer ») :
    **Opérations de maintenance → Importer une installation** (menu Linux : 10, puis 9), choisissez le dossier, tapez
    le mot de passe. L'assistant contrôle chaque fichier, crée une **nouvelle installation**, y reprend les deux clés
-   secrètes, restaure la sauvegarde, recopie les paquets, puis vérifie la migration.
+   secrètes, restaure la sauvegarde, recopie les paquets, puis vérifie la migration. Si l'ancienne installation se
+   servait de l'**IA locale**, la nouvelle l'a aussi : l'import l'active, puis recopie ses modèles s'ils ont été
+   emportés (sinon, ils sont à retélécharger).
 4. Connectez-vous avec votre compte habituel : personne n'a de clé d'API à ressaisir.
 
 Le dossier de migration contient une sauvegarde neuve et vérifiée, les deux clés secrètes du `.env` (chiffrées par le
@@ -1755,6 +1803,8 @@ L'assistant affiche l'origine de la sauvegarde (version de J-ed, système, insta
   dossiers, de comptes. Comparez avec l'ancien ordinateur.
 - **Vérifier** : chaque fonction est essayée ; la ligne « Clés d'API » doit être sans clé à ressaisir.
 - Réinstallez les paquets Argos dont vous avez besoin (Traduction → Moteurs → Moteurs locaux).
+- Si l'ancienne installation se servait de l'IA locale, activez-la dans la nouvelle, puis réinstallez ses modèles :
+  voir [Moteurs locaux](#moteurs-locaux), « Activer l'IA locale ».
 
 Gardez l'ancien ordinateur et sa sauvegarde jusqu'à ce que tout soit vérifié.
 
@@ -1977,13 +2027,16 @@ compte est connecté. Vos données sont gardées : la mise à jour ajoute seulem
 - **Passer J-ed sur un autre ordinateur** : « Exporter l'installation » prépare un dossier (clé USB, disque externe)
   avec une sauvegarde vérifiée, les deux clés secrètes protégées par un mot de passe et, si vous le voulez, la
   traduction hors ligne et les modèles d'IA locale. Sur l'autre ordinateur, « Importer une installation » contrôle
-  chaque fichier et recrée J-ed à l'identique, clés d'API comprises. De Windows vers Linux aussi, et l'inverse (aide
-  « Passer J-ed sur un autre ordinateur »).
+  chaque fichier et recrée J-ed à l'identique, clés d'API comprises, IA locale aussi si l'ancienne installation s'en
+  servait. De Windows vers Linux aussi, et l'inverse (aide « Passer J-ed sur un autre ordinateur »).
 - **Prévenir avant un changement d'ordinateur** (Administration → Sauvegardes) : chaque compte qui a des clés d'API
   reçoit une notification l'invitant à en garder une copie.
 - **Clés d'API « à ressaisir »** : une clé qui ne peut pas être lue après une restauration (par exemple sur un autre
   ordinateur) n'est jamais effacée ; elle porte l'étiquette « À ressaisir » et son titulaire est prévenu. Sur le même
   ordinateur, l'assistant propose de reprendre la clé de chiffrement de l'installation d'origine : rien à ressaisir.
+- **Activer l'IA locale** : l'aide « Moteurs locaux » le montre pas à pas, sous Windows et sous Linux. Sous Linux,
+  le fichier de réglages `.env` est maintenant écrit comme les autres fichiers Linux : il se modifie sans surprise
+  avec les outils habituels.
 - **Nom des sauvegardes** : il dit la version de J-ed et le système (par exemple
   `sauvegarde-20261204-101500-full-2.0.4-windows.tar`) ; avant une restauration, l'assistant affiche d'où vient la
   sauvegarde.

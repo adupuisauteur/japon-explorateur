@@ -16,8 +16,8 @@ réglages, les fichiers importés et les exports.
 **Ce qui ne la suit pas** :
 - les **deux clés secrètes** du fichier `.env` (`DJANGO_SECRET_KEY` et `AI_KEYS_ENCRYPTION_KEY`) : l'étape 5 les
   recopie ;
-- les **paquets de traduction Argos** et les **modèles d'IA locale** : ils se retéléchargent sur le nouvel ordinateur
-  (Traduction → Moteurs → Moteurs locaux).
+- les **paquets de traduction Argos** et les **modèles d'IA locale** : « Exporter » peut les emporter ; sinon, ils se
+  retéléchargent sur le nouvel ordinateur (Traduction → Moteurs → Moteurs locaux).
 
 ## Le plus simple : « Exporter » puis « Importer »
 
@@ -30,7 +30,9 @@ réglages, les fichiers importés et les exports.
 3. Sur le nouvel ordinateur, après avoir installé Docker et l'assistant (guide « Avant de commencer ») :
    **Opérations de maintenance → Importer une installation** (menu Linux : 10, puis 9), choisissez le dossier, tapez
    le mot de passe. L'assistant contrôle chaque fichier, crée une **nouvelle installation**, y reprend les deux clés
-   secrètes, restaure la sauvegarde, recopie les paquets, puis vérifie la migration.
+   secrètes, restaure la sauvegarde, recopie les paquets, puis vérifie la migration. Si l'ancienne installation se
+   servait de l'**IA locale**, la nouvelle l'a aussi : l'import l'active, puis recopie ses modèles s'ils ont été
+   emportés (sinon, ils sont à retélécharger).
 4. Connectez-vous avec votre compte habituel : personne n'a de clé d'API à ressaisir.
 
 Le dossier de migration contient une sauvegarde neuve et vérifiée, les deux clés secrètes du `.env` (chiffrées par le
@@ -109,6 +111,8 @@ L'assistant affiche l'origine de la sauvegarde (version de J-ed, système, insta
   dossiers, de comptes. Comparez avec l'ancien ordinateur.
 - **Vérifier** : chaque fonction est essayée ; la ligne « Clés d'API » doit être sans clé à ressaisir.
 - Réinstallez les paquets Argos dont vous avez besoin (Traduction → Moteurs → Moteurs locaux).
+- Si l'ancienne installation se servait de l'IA locale, activez-la dans la nouvelle, puis réinstallez ses modèles :
+  voir [Moteurs locaux](aide:moteurs-locaux), « Activer l'IA locale ».
 
 Gardez l'ancien ordinateur et sa sauvegarde jusqu'à ce que tout soit vérifié.
 

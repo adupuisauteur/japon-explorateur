@@ -1,6 +1,19 @@
 # Historique des versions
 
-## 2.0.4 — version candidate rc3 (7 décembre 2026)
+## 2.0.4 — version candidate rc4 (8 décembre 2026)
+
+**Version candidate rc4 (8 décembre 2026)**, d'après la recette du 8 décembre (IA locale absente d'une installation
+importée sous Ubuntu) :
+- « Importer une installation » active les moteurs locaux dont l'ancienne installation se servait (**IA locale**
+  surtout), puis recopie leurs paquets : les modèles d'IA locale emportés étaient sautés (« non utilisés… non
+  copiés »). Le dossier de migration note ces moteurs (`profils` dans `migration.json`) ; un dossier fait par la
+  rc3 reste lisible (R15).
+- Sous Linux, le fichier `.env` est écrit en fins de ligne Linux (installation, lignes ajoutées par la mise à
+  jour) ; une commande faite à la main (`sed`) ne trouvait pas la ligne `COMPOSE_PROFILES` (R17). Un `.env`
+  existant garde ses fins de ligne.
+- Aide « Argos et IA locale » : « Activer l'IA locale » pas à pas, sous Windows et sous Linux ; « Passer J-ed sur
+  un autre ordinateur » dit ce que devient l'IA locale.
+- Pour une version suivante : une opération « IA locale : ajouter ou retirer » dans l'assistant (R16).
 
 **Version candidate rc3 (7 décembre 2026)**, d'après la suite de la recette du 7 décembre (Windows et Ubuntu, export
 de Windows vers Linux compris) :

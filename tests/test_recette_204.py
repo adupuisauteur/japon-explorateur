@@ -182,3 +182,35 @@ class AideDossierCompletTests(AppTestCase):
         self.assertIn("n'en retirez, ne renommez", aide)
         module = (racine / "assistant" / "AssistantJed.psm1").read_text(encoding="utf-8-sig")
         self.assertIn("<b>tous ses fichiers sont nécessaires</b>, ce mode d'emploi compris", module)
+
+
+class AideActiverIaLocaleTests(AppTestCase):
+    """Recette du 08/12 (question de l'utilisateur : « Comment ajouter Ollama ? Est-ce dans la documentation ? ») :
+    l'aide ne donnait que le principe. Pas à pas sous Windows et sous Linux ; ce que devient l'IA locale à l'import."""
+
+    def test_local_ai_activation_is_explained_step_by_step(self):
+        from pathlib import Path
+
+        from django.conf import settings
+
+        aide = (Path(settings.BASE_DIR) / "docs" / "aide" / "moteurs-locaux.md").read_text(encoding="utf-8")
+        self.assertIn("**Activer l'IA locale**", aide)
+        self.assertIn("**Sous Windows**, pas à pas", aide)
+        self.assertIn("Ouvrir avec → Bloc-notes", aide)
+        self.assertIn("**Sous Linux**, dans un terminal, une commande à la fois", aide)
+        self.assertIn("cp .env .env.avant-ollama", aide)
+        # La commande accepte une ligne en fins de ligne Windows (cause de l'échec du premier essai, le 08/12).
+        self.assertIn(r"sed -i 's/^COMPOSE_PROFILES=\([^\r]*\)/COMPOSE_PROFILES=\1,ollama/' .env", aide)
+        self.assertIn("service Ollama démarré", aide)
+        page = self.client.get("/aide/moteurs-locaux/").content.decode()
+        self.assertIn("<strong>Activer l'IA locale</strong>", page)
+
+    def test_migration_help_says_what_happens_to_local_ai(self):
+        from pathlib import Path
+
+        from django.conf import settings
+
+        aide = (Path(settings.BASE_DIR) / "docs" / "aide" / "changer-d-ordinateur.md").read_text(encoding="utf-8")
+        self.assertIn("la nouvelle l'a aussi : l'import l'active", aide)
+        self.assertIn("« Activer l'IA locale »", aide)
+        self.assertIn("« Exporter » peut les emporter", aide)
