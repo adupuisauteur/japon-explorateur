@@ -10,7 +10,7 @@ class EngineSettingForm(BootstrapMixin, forms.Form):
     """Clé et réglages d'un moteur. La clé n'est jamais réaffichée : champ vide = clé inchangée."""
 
     api_key = forms.CharField(label="Clé", required=False, strip=True,
-                              widget=forms.PasswordInput(render_value=False, attrs={"autocomplete": "off"}),
+                              widget=forms.PasswordInput(render_value=False, attrs={"autocomplete": "new-password"}),
                               help_text="Laissez vide pour conserver la clé enregistrée.")
     plan = forms.ChoiceField(label="Offre", choices=[("", "— choisir —")] + EngineSetting.PLANS, required=False)
     monthly_char_cap = forms.IntegerField(label="Plafond mensuel (caractères)", required=False, min_value=0,

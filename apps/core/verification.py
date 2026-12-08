@@ -329,6 +329,18 @@ def check_backup(ctx):
     detail = [f"Sauvegarde du {timezone.localtime(last.created_at):%d/%m/%Y %H:%M} : {message}"]
     if last.external_copy:
         detail.append("Copie externe : " + ("présente" if Path(last.external_copy).exists() else "INTROUVABLE"))
+    if not ok:
+        # 2.0.4-rc5 (R26, recette du 08/12) : après une restauration (sauvegarde venue d'un autre ordinateur), la liste
+        # des sauvegardes est celle de l'installation d'origine : leurs fichiers ne sont pas ici. Pas un défaut.
+        from apps.backups.services import derniere_restauration
+
+        restauration = derniere_restauration()
+        if restauration and last.created_at < restauration:
+            return WARNING, "Aucune sauvegarde faite ici depuis la restauration", [
+                f"Dernière sauvegarde connue : {timezone.localtime(last.created_at):%d/%m/%Y %H:%M}, faite avant la "
+                f"restauration du {timezone.localtime(restauration):%d/%m/%Y} sur l'installation d'origine de la "
+                "sauvegarde (peut-être un autre ordinateur) : son fichier n'est pas ici.",
+                "Faites une sauvegarde de cette installation : Administration → Sauvegardes → Sauvegarder maintenant."]
     return (OK if ok else ERROR), "Intégrité de la dernière sauvegarde" + (" vérifiée" if ok else " en défaut"), detail
 
 

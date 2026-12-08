@@ -268,3 +268,104 @@ class HistoriqueAvantRestaurationTests(AppTestCase):
         self.tache(datetime(2026, 12, 8, 6, 52, tzinfo=tz.utc))
         page = self.client.get("/traduction/moteurs/locaux/").content.decode()
         self.assertEqual(page.count(self.MENTION), 1, "seule la tâche d'avant la restauration est marquée")
+
+
+class ChampsDeCleTests(AppTestCase):
+    """2.0.4-rc5 (R24, recette du 08/12) : Firefox remplissait les champs « Clé » de Traduction → Moteurs (DeepL,
+    Google) avec un mot de passe mémorisé ; « Enregistrer » aurait remplacé la clé par ce mot de passe.
+    « autocomplete=off » est ignoré pour un champ mot de passe ; « new-password » ne l'est pas."""
+
+    def test_every_secret_field_refuses_saved_passwords(self):
+        import re
+
+        for adresse in ("/traduction/moteurs/", "/ia/fournisseurs/"):
+            with self.subTest(adresse=adresse):
+                page = self.client.get(adresse).content.decode()
+                champs = re.findall(r"<input[^>]*type=\"password\"[^>]*>", page)
+                self.assertTrue(champs, "au moins un champ de clé")
+                for champ in champs:
+                    self.assertIn('autocomplete="new-password"', champ)
+
+
+class NotificationARessaisirTests(AppTestCase):
+    """2.0.4-rc5 (R25, recette du 08/12) : une notification « à ressaisir » non lue venue avec la sauvegarde (la fausse
+    « IA locale (Ollama) » de la rc1) empêchait la vraie (DeepL, Google (Gemini), OpenAI)."""
+
+    FAUX = "Votre clé d'API IA locale (Ollama, sur cet ordinateur) est à ressaisir"
+
+    def ancienne(self, titre, lue=False):
+        from datetime import datetime, timezone as tz
+
+        from apps.notifications.models import Notification
+
+        n = Notification.objects.create(recipient=self.admin, event_type="api_keys", severity="warning", title=titre,
+                                        group_key="cles-api-a-ressaisir")
+        Notification.objects.filter(pk=n.pk).update(
+            created_at=datetime(2026, 12, 6, 18, 16, tzinfo=tz.utc), popup_shown_at=datetime(2026, 12, 6, 18, 17, tzinfo=tz.utc),
+            read_at=datetime(2026, 12, 6, 19, 0, tzinfo=tz.utc) if lue else None)
+        return n
+
+    def test_unread_notification_is_brought_up_to_date(self):
+        from types import SimpleNamespace
+
+        from django.utils import timezone
+
+        from apps.ai import cles
+        from apps.notifications.models import Notification
+
+        self.ancienne("Votre clé d'API DeepL est à ressaisir")
+        envoyes = cles.prevenir_titulaires([SimpleNamespace(user_id=self.admin.pk, service="OpenAI", table="ia"),
+                                            SimpleNamespace(user_id=self.admin.pk, service="DeepL", table="moteur")])
+        self.assertEqual(envoyes, 1)
+        n = Notification.objects.get(recipient=self.admin, group_key="cles-api-a-ressaisir", read_at__isnull=True)
+        self.assertEqual(n.title, "Vos clés d'API sont à ressaisir : DeepL, OpenAI")
+        self.assertIn("ne peuvent pas être relues ici", n.body)
+        self.assertGreater(n.created_at, timezone.now() - timezone.timedelta(minutes=1), "remontée en tête")
+        self.assertIsNone(n.popup_shown_at, "de nouveau montrée dans la fenêtre de notification")
+
+    def test_false_local_ai_warning_is_marked_read_not_deleted(self):
+        from apps.ai import cles
+        from apps.notifications.models import Notification
+
+        faux = self.ancienne(self.FAUX)
+        vrai = self.ancienne("Votre clé d'API OpenAI est à ressaisir")
+        r = cles.verifier_et_marquer()
+        self.assertEqual(r.avertissements_retires, 1)
+        faux.refresh_from_db()
+        vrai.refresh_from_db()
+        self.assertIsNotNone(faux.read_at)
+        self.assertIsNone(vrai.read_at, "une vraie notification n'est pas touchée")
+        self.assertEqual(Notification.objects.filter(pk=faux.pk).count(), 1, "jamais effacée")
+
+
+class VerifierApresRestaurationTests(AppTestCase):
+    """2.0.4-rc5 (R26, recette du 08/12) : après une restauration d'une sauvegarde venue de Windows, « Vérifier »
+    signalait « Dernière sauvegarde : Archive introuvable » (liste des sauvegardes de l'installation d'origine)."""
+
+    def sauvegarde_d_ailleurs(self):
+        from datetime import datetime, timezone as tz
+
+        from apps.backups.models import BackupJob
+
+        job = BackupJob.objects.create(status="done", path="/data/backups/sauvegarde-20261208-062200-full-2.0.4-windows.tar",
+                                       size=20 * 1024 * 1024)
+        BackupJob.objects.filter(pk=job.pk).update(created_at=datetime(2026, 12, 8, 6, 22, tzinfo=tz.utc))
+
+    def test_backup_made_elsewhere_is_not_a_problem(self):
+        from datetime import datetime, timezone as tz
+
+        from apps.backups.services import ACTION_RESTAURATION
+        from apps.core.audit import log_action
+        from apps.core.models import AuditLog
+        from apps.core.verification import ERROR, WARNING, check_backup
+
+        self.sauvegarde_d_ailleurs()
+        niveau, resume, _ = check_backup(None)
+        self.assertEqual((niveau, resume), (ERROR, "Intégrité de la dernière sauvegarde en défaut"),
+                         "sans restauration : vrai problème")
+        trace = log_action(None, ACTION_RESTAURATION, summary="Sauvegarde restaurée : sauvegarde-fictive.tar")
+        AuditLog.objects.filter(pk=trace.pk).update(created_at=datetime(2026, 12, 8, 12, 18, tzinfo=tz.utc))
+        niveau, resume, details = check_backup(None)
+        self.assertEqual((niveau, resume), (WARNING, "Aucune sauvegarde faite ici depuis la restauration"))
+        self.assertIn("faite avant la restauration du 08/12/2026", details[0])
+        self.assertIn("Sauvegarder maintenant", details[1])

@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 
 from cryptography.fernet import Fernet, InvalidToken
 from django.conf import settings
+from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +68,7 @@ class Resultat:
     retablies: list = field(default_factory=list)
     notifies: int = 0
     ia_locale_reparee: int = 0   # 2.0.4-rc2 : accès à l'IA locale remis en service (voir SANS_CLE)
+    avertissements_retires: int = 0   # 2.0.4-rc5 (R25) : faux « IA locale à ressaisir » de la rc1 marqués lus
 
 
 def _fernet_de(cle):
@@ -98,6 +100,9 @@ def _libelles():
 #: (apps.ai.local.NO_KEY), qui n'est pas un texte chiffré. Le compter comme une clé le faisait passer « à ressaisir »
 #: à chaque contrôle, et l'IA locale devenait inutilisable (fournisseur « non configuré »).
 SANS_CLE = "ollama"
+
+#: Regroupement des notifications « clés à ressaisir » (une seule non lue par compte, remise à jour : R25).
+GROUPE_A_RESSAISIR = "cles-api-a-ressaisir"
 
 
 def _lignes():
@@ -147,6 +152,7 @@ def verifier_et_marquer(*, notifier=True):
     # Sans aucune notification : il n'y a rien à ressaisir.
     resultat.ia_locale_reparee = AIProviderCredential.objects.filter(
         provider=SANS_CLE, status=A_RESSAISIR).update(status="ok")
+    resultat.avertissements_retires = retirer_avertissement_ia_locale()
     if bilan.cle_absente:
         return resultat
     modeles = {"ia": AIProviderCredential, "moteur": EngineSetting}
@@ -173,6 +179,7 @@ def prevenir_titulaires(cles):
     from django.contrib.auth import get_user_model
     from django.urls import reverse
 
+    from apps.notifications.models import Notification
     from apps.notifications.services import notify
 
     par_compte = {}
@@ -197,10 +204,32 @@ def prevenir_titulaires(cles):
                  "nouvelle sur le site du service (certains ne montrent une clé qu'une seule fois). "
                  "Si l'administrateur recopie l'ancienne clé de chiffrement, elles redeviendront utilisables "
                  "sans rien faire.")
-        if notify(user, "api_keys", titre, body=corps, link=lien, severity="warning",
-                  group_key="cles-api-a-ressaisir") is not None:
+        # 2.0.4-rc5 (R25, recette du 08/12) : une notification « à ressaisir » non lue (venue, par exemple, avec la
+        # sauvegarde restaurée) empêchait la nouvelle. Elle est désormais remise à jour : services, texte, date, et
+        # de nouveau montrée dans la fenêtre de notification.
+        ancienne = Notification.objects.filter(recipient=user, group_key=GROUPE_A_RESSAISIR,
+                                               read_at__isnull=True).order_by("-created_at").first()
+        if ancienne is not None:
+            Notification.objects.filter(pk=ancienne.pk).update(
+                title=titre[:200], body=corps[:1000], link=lien, severity="warning", created_at=timezone.now(),
+                popup_shown_at=None)
+            envoyes += 1
+        elif notify(user, "api_keys", titre, body=corps, link=lien, severity="warning",
+                    group_key=GROUPE_A_RESSAISIR) is not None:
             envoyes += 1
     return envoyes
+
+
+def retirer_avertissement_ia_locale():
+    """2.0.4-rc5 (R25) : la 2.0.4-rc1 a envoyé à tort « Votre clé d'API IA locale … est à ressaisir » (R1 ; l'IA
+    locale n'a pas de clé). Encore non lu, cet avertissement faux reste en tête des notifications et suit les
+    sauvegardes : il est marqué comme lu (jamais effacé ; les notifications lues partent après 90 jours).
+    Renvoie le nombre de notifications marquées."""
+    from apps.notifications.models import Notification
+
+    titre = f"Votre clé d'API {_libelles()[0].get(SANS_CLE, SANS_CLE)} est à ressaisir"
+    return Notification.objects.filter(group_key=GROUPE_A_RESSAISIR, title=titre,
+                                       read_at__isnull=True).update(read_at=timezone.now())
 
 
 def comptes_avec_cles():
