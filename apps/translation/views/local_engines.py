@@ -4,6 +4,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
+from apps.backups.services import derniere_restauration
 from apps.core.audit import log_action
 from apps.core.permissions import admin_required, researcher_required
 
@@ -19,9 +20,13 @@ from ..models import TranslationJob
 def local_engines(request):
     health, problem = A.service_state(request.user)
     jobs = TranslationJob.objects.filter(kind="package").select_related("user").order_by("-created_at")[:10]
+    # 2.0.4-rc4 (R18, recette du 08/12) : après une restauration (import d'un autre ordinateur), l'historique repris
+    # de la sauvegarde faisait croire qu'un modèle était déjà installé ici.
+    restauration = derniere_restauration()
     return render(request, "translation/local_engines.html", {
         "health": health, "problem": problem, "needed": A.needed_status(health),
         "jobs": [(j, A.is_stale(j)) for j in jobs], "can_manage": request.user.is_admin_role,
+        "restauration": restauration,
         "running": any(j.status in ("confirmed", "running") and not A.is_stale(j) for j in jobs),
         "invite": A.invite(request.user, health, problem), "memory_warning": A.memory_warning(health),
         "selftest": ServiceCheck.objects.filter(name=CHECK_NAME).first(),

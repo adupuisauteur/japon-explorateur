@@ -27,6 +27,8 @@ from django.core import management
 from django.db import connection, transaction
 from django.utils import timezone
 
+from apps.core.audit import log_action
+
 from .models import BackupJob
 
 logger = logging.getLogger(__name__)
@@ -306,5 +308,19 @@ def restore_backup(path, *, restore_db=True, restore_files=True, stdout=None, ma
         from apps.accounts.models import SessionOuverte
 
         SessionOuverte.objects.all().delete()
+        # 2.0.4-rc4 (R18) : trace datée dans la base restaurée. L'historique qui la précède (tâches, installations de
+        # modèles…) vient de l'installation d'origine de la sauvegarde, peut-être un autre ordinateur : les pages le
+        # signalent (« Installations récentes »). Sans utilisateur : le compte qui restaure n'existe plus forcément.
+        log_action(None, ACTION_RESTAURATION, summary=f"Sauvegarde restaurée : {Path(path).name}")
         log.extend(bilan_cles_restauration(marquer=marquer_cles)[0])
     return log
+
+
+ACTION_RESTAURATION = "backup.restored"
+
+
+def derniere_restauration():
+    """2.0.4-rc4 (R18) : date de la dernière restauration de la base (None s'il n'y en a pas eu)."""
+    from apps.core.models import AuditLog
+
+    return AuditLog.objects.filter(action=ACTION_RESTAURATION).values_list("created_at", flat=True).first()

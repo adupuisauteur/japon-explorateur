@@ -1,7 +1,9 @@
 """2.0.4-rc3 — remarques de la recette du 07/12 sur la page des moteurs de traduction (R4, R5)."""
 import importlib
+from pathlib import Path
 
 from django.db import migrations
+from django.test import TransactionTestCase
 
 from apps.translation.engines.ai import AIEngine
 from apps.translation.models import ENGINES, TranslationPreference, TranslationProject
@@ -214,3 +216,55 @@ class AideActiverIaLocaleTests(AppTestCase):
         self.assertIn("la nouvelle l'a aussi : l'import l'active", aide)
         self.assertIn("« Activer l'IA locale »", aide)
         self.assertIn("« Exporter » peut les emporter", aide)
+
+
+class RestaurationTraceTests(TransactionTestCase):
+    """2.0.4-rc4 (R18) : une restauration laisse une trace datée dans la base restaurée (journal d'audit)."""
+
+    def test_restore_leaves_a_dated_trace(self):
+        from django.db import connection
+
+        from apps.backups.services import ACTION_RESTAURATION, create_backup, derniere_restauration, restore_backup
+        from apps.core.models import AuditLog
+
+        self.assertIsNone(derniere_restauration())
+        job = create_backup("db")
+        self.assertEqual(job.status, "done", job.message)
+        connection.close()
+        restore_backup(job.path, restore_files=False)
+        trace = AuditLog.objects.get(action=ACTION_RESTAURATION)
+        self.assertIsNone(trace.user)
+        self.assertEqual(trace.summary, f"Sauvegarde restaurée : {Path(job.path).name}")
+        self.assertEqual(derniere_restauration(), trace.created_at)
+
+
+class HistoriqueAvantRestaurationTests(AppTestCase):
+    """2.0.4-rc4 (R18, recette du 08/12) : sur l'installation importée d'un autre ordinateur, « Installations récentes »
+    montrait « Modèle qwen3:4b installé » (tâche faite sous Windows, reprise par la sauvegarde), alors que le modèle
+    n'était pas encore sur cet ordinateur."""
+
+    MENTION = "Avant la restauration du 08/12/2026 : faite sur l'installation d'origine de la sauvegarde"
+
+    def tache(self, quand):
+        from apps.translation.models import TranslationJob
+
+        job = TranslationJob.objects.create(kind="package", engine="argos", status="done", user=self.admin,
+                                            scope_label="IA locale : téléchargement du modèle modele-fictif:4b")
+        TranslationJob.objects.filter(pk=job.pk).update(created_at=quand)
+        return job
+
+    def test_older_jobs_are_marked(self):
+        from datetime import datetime, timezone as tz
+
+        from apps.backups.services import ACTION_RESTAURATION
+        from apps.core.audit import log_action
+        from apps.core.models import AuditLog
+
+        self.tache(datetime(2026, 11, 16, 12, 9, tzinfo=tz.utc))
+        page = self.client.get("/traduction/moteurs/locaux/").content.decode()
+        self.assertNotIn("Avant la restauration", page, "jamais sans restauration")
+        trace = log_action(None, ACTION_RESTAURATION, summary="Sauvegarde restaurée : sauvegarde-fictive.tar")
+        AuditLog.objects.filter(pk=trace.pk).update(created_at=datetime(2026, 12, 8, 6, 30, tzinfo=tz.utc))
+        self.tache(datetime(2026, 12, 8, 6, 52, tzinfo=tz.utc))
+        page = self.client.get("/traduction/moteurs/locaux/").content.decode()
+        self.assertEqual(page.count(self.MENTION), 1, "seule la tâche d'avant la restauration est marquée")

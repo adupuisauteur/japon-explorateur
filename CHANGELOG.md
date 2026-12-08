@@ -13,6 +13,10 @@ importée sous Ubuntu) :
   existant garde ses fins de ligne.
 - Aide « Argos et IA locale » : « Activer l'IA locale » pas à pas, sous Windows et sous Linux ; « Passer J-ed sur
   un autre ordinateur » dit ce que devient l'IA locale.
+- Traduction → Moteurs locaux, « Installations récentes » : après une restauration (import d'un autre ordinateur), les
+  lignes antérieures portent la mention « Avant la restauration du … : faite sur l'installation d'origine de la
+  sauvegarde » ; elles faisaient croire qu'un modèle d'IA locale était déjà installé ici. Chaque restauration laisse
+  pour cela une trace datée dans le journal des actions (R18, sans changement du modèle de données).
 - Pour une version suivante : une opération « IA locale : ajouter ou retirer » dans l'assistant (R16).
 
 **Version candidate rc3 (7 décembre 2026)**, d'après la suite de la recette du 7 décembre (Windows et Ubuntu, export
