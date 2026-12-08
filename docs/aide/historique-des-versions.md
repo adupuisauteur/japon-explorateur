@@ -5,7 +5,7 @@ ordre: 20
 public: admin
 resume: Évolutions et améliorations de J-ed, version par version.
 ---
-## Version 2.0.4 (version candidate, 7 décembre 2026)
+## Version 2.0.4 (8 décembre 2026)
 
 Montrer J-ed aux autres ordinateurs de la maison ou du bureau, le passer sur un autre ordinateur, et savoir où votre
 compte est connecté. Vos données sont gardées : la mise à jour ajoute seulement les réglages des sessions.
@@ -37,6 +37,9 @@ compte est connecté. Vos données sont gardées : la mise à jour ajoute seulem
 - **Activer l'IA locale** : l'aide « Moteurs locaux » le montre pas à pas, sous Windows et sous Linux. Sous Linux,
   le fichier de réglages `.env` est maintenant écrit comme les autres fichiers Linux : il se modifie sans surprise
   avec les outils habituels.
+- **Plus sûr après un changement d'ordinateur** : l'historique des installations et les vérifications distinguent
+  ce qui vient de l'ancien ordinateur ; vous êtes prévenu des bonnes clés d'API à ressaisir ; le navigateur ne
+  remplit plus de lui-même les champs de clé avec un mot de passe mémorisé.
 - **Nom des sauvegardes** : il dit la version de J-ed et le système (par exemple
   `sauvegarde-20261204-101500-full-2.0.4-windows.tar`) ; avant une restauration, l'assistant affiche d'où vient la
   sauvegarde.

@@ -1,6 +1,24 @@
 # Historique des versions
 
-## 2.0.4 — version candidate rc5 (8 décembre 2026)
+## 2.0.4 — 8 décembre 2026
+
+**J-ed sur le réseau local, sur un autre ordinateur, et des sessions maîtrisées.** « Montrer J-ed sur le réseau
+local » ouvre J-ed aux autres ordinateurs de la maison ou du bureau, en HTTPS (relais Caddy, certificat et mode
+d'emploi pour les autres ordinateurs, pare-feu de Windows réglé avec votre accord), jusqu'à « Revenir au mode local ».
+« Mes sessions ouvertes » montre où un compte est connecté ; une seule session par compte par défaut ; déconnexion
+après un temps sans activité depuis le réseau, jamais sur l'ordinateur de J-ed. « Exporter / Importer l'installation »
+passe J-ed sur un autre ordinateur, de Windows vers Linux et l'inverse : sauvegarde vérifiée, clés secrètes protégées
+par un mot de passe, traduction hors ligne et IA locale emportées si on le veut, chaque fichier contrôlé à l'arrivée.
+Les clés d'API illisibles après une restauration ailleurs sont « à ressaisir », jamais effacées. Les sauvegardes
+portent la version et le système dans leur nom. Seuls ajouts aux données : les réglages et la liste des sessions.
+Recette des versions candidates du 6 au 8 décembre 2026 sur une machine virtuelle Windows et une machine virtuelle
+Ubuntu derrière un proxy : mises à jour, réseau local dans les deux sens (avec et sans certificat), sessions et
+déconnexion sans activité, **export et import dans les deux sens** (mêmes données, clés d'API lisibles, Argos et IA
+locale sans retéléchargement), dossiers incomplets et mauvais mots de passe refusés, clés « à ressaisir » puis
+reprises, retour au mode local.
+
+- 1229 tests ; Essais GitHub avec le vrai Docker (Ubuntu 26.04 et 24.04, derrière un proxy, depuis la 2.0.2 et la
+  2.0.3 publiées par le menu, export puis import) et sous le vrai Windows PowerShell 5.1.
 
 **Version candidate rc5 (8 décembre 2026)**, d'après la recette de la rc4 (après-midi du 8 décembre) :
 - Traduction → Moteurs : le navigateur ne remplit plus de lui-même les champs « Clé » (DeepL, Google) avec un mot de
