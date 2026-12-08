@@ -7,11 +7,14 @@ Une sauvegarde = une archive .tar contenant :
   - un manifeste avec empreintes SHA-256, versions de schéma et d'application.
 Les clés API y figurent uniquement chiffrées ; la clé de chiffrement (variable
 d'environnement) n'y figure jamais et doit être conservée séparément.
+2.0.4 : le manifeste note seulement son empreinte (reconnaître la clé, jamais la retrouver) ; en fin de
+restauration, les clés d'API illisibles ici sont signalées (apps.ai.cles).
 """
 import gzip
 import hashlib
 import io
 import json
+import logging
 import os
 import shutil
 import subprocess
@@ -24,9 +27,14 @@ from django.core import management
 from django.db import connection, transaction
 from django.utils import timezone
 
+from apps.core.audit import log_action
+
 from .models import BackupJob
 
-EXCLUDED_MODELS = ["contenttypes", "auth.permission", "sessions", "admin.logentry"]
+logger = logging.getLogger(__name__)
+
+EXCLUDED_MODELS = ["contenttypes", "auth.permission", "sessions", "admin.logentry",
+                   "accounts.sessionouverte"]  # 2.0.4 (lot 2 bis) : sessions ouvertes, propres à une installation
 
 
 def _sha256(path):
@@ -68,6 +76,21 @@ def _archive_files(target_dir):
     return out
 
 
+def nom_sauvegarde(stamp, kind):
+    """2.0.4 (lot 3, décision du 01/12) : « sauvegarde-20261203-061000-full-2.0.4-windows.tar ».
+
+    La date reste au début (l'ordre alphabétique reste l'ordre des dates) et le nom commence toujours par
+    « sauvegarde- » : les scripts, y compris ceux des versions déjà publiées, cherchent « sauvegarde-*.tar ».
+    Le système manque tant que l'installation n'a pas été mise à jour (pas de ligne JED_SYSTEME dans le .env).
+    """
+    import re
+
+    morceaux = [f"sauvegarde-{stamp}-{kind}", re.sub(r"[^0-9A-Za-z.]", "", settings.APP_VERSION)]
+    if settings.JED_SYSTEME:
+        morceaux.append(settings.JED_SYSTEME)
+    return "-".join(m for m in morceaux if m) + ".tar"
+
+
 def create_backup(kind="full", user=None, scheduled=False):
     from apps.core.models import AppSettings
 
@@ -94,9 +117,15 @@ def create_backup(kind="full", user=None, scheduled=False):
                 "database_vendor": connection.vendor,
                 "files": {p.name: {"sha256": _sha256(p), "size": p.stat().st_size} for p in parts},
                 "secrets": "Non inclus. Conserver séparément DJANGO_SECRET_KEY et AI_KEYS_ENCRYPTION_KEY.",
+                # 2.0.4 : empreinte de la clé de chiffrement des clés d'API (16 caractères, SHA-256) ; elle ne
+                # permet pas de retrouver la clé.
+                "cle_chiffrement_empreinte": _empreinte_cle(),
+                # 2.0.4 (lot 3) : origine de la sauvegarde (vide si inconnue : installation pas encore mise à jour).
+                "systeme": settings.JED_SYSTEME,
+                "installation": settings.JED_INSTALLATION,
             }
             (tmp / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-            archive = settings.BACKUP_DIR / f"sauvegarde-{stamp}-{kind}.tar"
+            archive = settings.BACKUP_DIR / nom_sauvegarde(stamp, kind)
             with tarfile.open(archive, "w") as tar:
                 for p in parts + [tmp / "manifest.json"]:
                     tar.add(p, arcname=p.name)
@@ -180,6 +209,29 @@ def verify_backup(job):
     return (not problems), ("Intégrité vérifiée." if not problems else "Problèmes : " + ", ".join(problems))
 
 
+def _empreinte_cle():
+    from apps.ai.cles import empreinte
+
+    return empreinte()
+
+
+def bilan_cles_restauration(*, marquer):
+    """2.0.4 : clés d'API après une restauration. Renvoie (lignes à afficher, bilan ou None).
+
+    Une erreur ici ne fait jamais échouer la restauration (par exemple une base venue d'une version plus ancienne,
+    pas encore mise à niveau) : le contrôle est alors fait au redémarrage de J-ed (docker/entrypoint.sh).
+    """
+    from apps.ai import cles
+
+    try:
+        bilan = cles.verifier_et_marquer().bilan if marquer else cles.analyser()
+    except Exception as exc:  # noqa: BLE001 — type réel journalisé, la restauration reste réussie
+        logger.warning("Contrôle des clés d'API après restauration impossible (%s) : fait au démarrage.",
+                       exc.__class__.__name__)
+        return ["Clés d'API : contrôle fait au prochain démarrage de J-ed."], None
+    return cles.phrases_restauration(bilan, marquees=marquer), bilan
+
+
 def _restore_json(archive_dir):
     """Restauration depuis l'export JSON de secours, tout ou rien.
 
@@ -213,12 +265,17 @@ def _restore_pg(dump):
         raise RuntimeError("pg_restore a échoué, base inchangée : " + result.stderr[-1500:])
 
 
-def restore_backup(path, *, restore_db=True, restore_files=True, stdout=None):
+def restore_backup(path, *, restore_db=True, restore_files=True, stdout=None, marquer_cles=False):
     """Restauration complète. Remplace la base ; restaure les fichiers de la sauvegarde.
 
     Les fichiers de la sauvegarde sont ajoutés ou remplacent ceux du même nom ; les fichiers créés depuis la
     sauvegarde sont conservés (décision D10 de l'audit 2.0.0). Vérifie l'intégrité de l'archive avant toute modification ; la base est restaurée
     en une seule transaction ; les fichiers ne sont copiés qu'après réussite de la base.
+
+    2.0.4 : les clés d'API illisibles ici sont signalées ; avec ``marquer_cles``, elles sont aussi marquées
+    « à ressaisir » et leurs titulaires prévenus (page des sauvegardes, qui ne redémarre pas J-ed). Sinon
+    (commande restore_backup, suivie d'un redémarrage), c'est le contrôle du démarrage qui les marque : l'assistant
+    peut entre-temps reprendre l'ancienne clé de chiffrement, et personne n'est prévenu pour rien.
     """
     log = []
     with tarfile.open(path) as tar, tempfile.TemporaryDirectory() as tmp:
@@ -245,4 +302,25 @@ def restore_backup(path, *, restore_db=True, restore_files=True, stdout=None):
             log.append("Fichiers de la sauvegarde restaurés (ajoutés ou remplacés ; les fichiers créés depuis "
                        "la sauvegarde sont conservés).")
     BackupJob.objects.filter(path=str(path)).update(restored_at=timezone.now())
+    if restore_db:
+        # 2.0.4 (lot 2 bis) : les sessions ouvertes d'une autre installation (ou d'un autre moment) n'ont pas de sens
+        # ici ; les lignes des sessions encore valables se recréent à leur prochaine demande.
+        from apps.accounts.models import SessionOuverte
+
+        SessionOuverte.objects.all().delete()
+        # 2.0.4-rc4 (R18) : trace datée dans la base restaurée. L'historique qui la précède (tâches, installations de
+        # modèles…) vient de l'installation d'origine de la sauvegarde, peut-être un autre ordinateur : les pages le
+        # signalent (« Installations récentes »). Sans utilisateur : le compte qui restaure n'existe plus forcément.
+        log_action(None, ACTION_RESTAURATION, summary=f"Sauvegarde restaurée : {Path(path).name}")
+        log.extend(bilan_cles_restauration(marquer=marquer_cles)[0])
     return log
+
+
+ACTION_RESTAURATION = "backup.restored"
+
+
+def derniere_restauration():
+    """2.0.4-rc4 (R18) : date de la dernière restauration de la base (None s'il n'y en a pas eu)."""
+    from apps.core.models import AuditLog
+
+    return AuditLog.objects.filter(action=ACTION_RESTAURATION).values_list("created_at", flat=True).first()

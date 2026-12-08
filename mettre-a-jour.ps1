@@ -272,6 +272,17 @@ function Docker-Dans {
     return [pscustomobject]@{ Code = $code; Texte = $texte }
 }
 
+function Ajouter-Env([string]$Fichier, [string[]]$Lignes) {
+    # 2.0.4-rc4 (R17) : ajoute des lignes à la fin du .env (après une ligne vide), avec les fins de ligne du fichier :
+    # Add-Content mêlait « `r`n » et « `n » sous Linux. Fichier sans fin de ligne : celles de l'ordinateur.
+    $texte = [System.IO.File]::ReadAllText($Fichier)
+    $fin = "`r`n"
+    if ($texte -notmatch "`r`n" -and ($texte -match "`n" -or $SousLinux)) { $fin = "`n" }
+    $debut = ''
+    if ($texte.Length -gt 0 -and -not $texte.EndsWith("`n")) { $debut = $fin }
+    [System.IO.File]::AppendAllText($Fichier, $debut + $fin + ($Lignes -join $fin) + $fin, (New-Object System.Text.UTF8Encoding($false)))
+}
+
 function Lire-Env([string]$Fichier, [string]$Nom) {
     # Comme Docker Compose : si une variable figure plusieurs fois, c'est la DERNIÈRE ligne qui compte.
     $valeur = ''
@@ -617,7 +628,22 @@ Aligner-ExceptionsProxy $EnvNouveau
 if ($PSBoundParameters.ContainsKey('DossierSauvegardes') -and -not (Lire-Env $EnvNouveau 'DOSSIER_SAUVEGARDES')) {
     $ouVisible = 'visible dans Windows'
     if ($SousLinux) { $ouVisible = 'visible sur l''ordinateur' }   # 2.0.3
-    Add-Content -LiteralPath $EnvNouveau -Value "`r`n# Ajouté par mettre-a-jour.ps1 : copie des sauvegardes $ouVisible`r`nDOSSIER_SAUVEGARDES=$DossierSauvegardes" -Encoding UTF8
+    Ajouter-Env $EnvNouveau @("# Ajouté par mettre-a-jour.ps1 : copie des sauvegardes $ouVisible", "DOSSIER_SAUVEGARDES=$DossierSauvegardes")
+}
+# 2.0.4 (lot 3) : système de l'ordinateur (nom et manifeste des sauvegardes). Écrit ou corrigé à chaque mise à jour :
+# un .env venu d'un autre ordinateur (migration) prend ainsi le bon système.
+$SystemeIci = 'windows'
+if ($SousLinux) { $SystemeIci = 'linux' }
+if ((Lire-Env $EnvNouveau 'JED_SYSTEME') -ne $SystemeIci) {
+    $TexteEnv = [System.IO.File]::ReadAllText($EnvNouveau)
+    if ($TexteEnv -match '(?m)^\s*JED_SYSTEME\s*=') {
+        # Ligne présente avec un autre système : seule cette ligne change (fins de ligne gardées).
+        $TexteEnv = [regex]::Replace($TexteEnv, '(?m)^\s*JED_SYSTEME\s*=[^\r\n]*', "JED_SYSTEME=$SystemeIci")
+        [System.IO.File]::WriteAllText($EnvNouveau, $TexteEnv, (New-Object System.Text.UTF8Encoding($false)))
+    } else {
+        Ajouter-Env $EnvNouveau @("# Ajouté par mettre-a-jour.ps1 : système de l'ordinateur (nom des sauvegardes)", "JED_SYSTEME=$SystemeIci")
+    }
+    Proteger-Fichier $EnvNouveau
 }
 # 2.0.0 (lot 7) : Argos fait partie de l'installation standard. La ligne COMPOSE_PROFILES le démarre avec J-ed ;
 # elle n'est ajoutée que si elle manque. Laissée vide (« COMPOSE_PROFILES= »), elle désactive Argos : respecté.
@@ -627,7 +653,8 @@ if ($LigneProfils.Count -gt 1) {
     Avertir "Attention : la ligne COMPOSE_PROFILES figure $($LigneProfils.Count) fois dans .env ; seule la dernière compte (COMPOSE_PROFILES=$Profils). Gardez-en une seule."
 }
 if ($LigneProfils.Count -eq 0) {
-    Add-Content -LiteralPath $EnvNouveau -Value "`r`n# Ajouté par mettre-a-jour.ps1 : Argos (traduction hors ligne) démarre avec J-ed. Pour ne pas le démarrer`r`n# (poste à mémoire limitée), laissez la ligne vide : COMPOSE_PROFILES=`r`nCOMPOSE_PROFILES=argos" -Encoding UTF8
+    Ajouter-Env $EnvNouveau @('# Ajouté par mettre-a-jour.ps1 : Argos (traduction hors ligne) démarre avec J-ed. Pour ne pas le démarrer',
+        '# (poste à mémoire limitée), laissez la ligne vide : COMPOSE_PROFILES=', 'COMPOSE_PROFILES=argos')
     Dire 'Argos fait désormais partie de l''installation standard : ligne COMPOSE_PROFILES=argos ajoutée au nouveau .env.'
     $Profils = 'argos'
 } elseif ($Profils -notmatch '(^|,)\s*(argos|hors-ligne)\s*(,|$)') {

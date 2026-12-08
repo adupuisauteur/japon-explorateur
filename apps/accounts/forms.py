@@ -5,7 +5,8 @@ from django.contrib.auth.forms import UserCreationForm
 from apps.core.forms import BootstrapMixin
 from apps.core.models import AppSettings
 
-from .models import User
+from .models import ReglageSession, User
+from .sessions import CHOIX_INACTIVITE
 
 
 class FirstRunForm(BootstrapMixin, UserCreationForm):
@@ -73,3 +74,31 @@ class ProfileForm(BootstrapMixin, forms.ModelForm):
         from apps.catalog.models import Catalogue
 
         self.fields["preferred_sources"].choices = [(c.code, c.name) for c in Catalogue.objects.all() if c.is_searchable]
+
+
+class ReglageSessionForm(BootstrapMixin, forms.Form):
+    """2.0.4 (lot 2 bis, D11 et D12) : règle particulière d'un compte ; « comme l'installation » par défaut."""
+
+    sessions = forms.ChoiceField(label="Sessions", choices=ReglageSession.SESSIONS, required=False)
+    inactivite_reseau = forms.TypedChoiceField(
+        label="Déconnexion sans activité (postes du réseau local)", required=False, coerce=int, empty_value=None,
+        choices=[("", "Comme l'installation")] + [(str(v), t) for v, t in CHOIX_INACTIVITE],
+        help_text="Jamais sur l'ordinateur où J-ed est installé.")
+
+    def __init__(self, *args, user=None, **kwargs):
+        self.user = user
+        existant = ReglageSession.objects.filter(user=user).first()
+        if existant and not kwargs.get("initial"):
+            kwargs["initial"] = {"sessions": existant.sessions,
+                                 "inactivite_reseau": "" if existant.inactivite_reseau is None
+                                 else str(existant.inactivite_reseau)}
+        super().__init__(*args, **kwargs)
+
+    def save(self):
+        sessions = self.cleaned_data.get("sessions") or ""
+        inactivite = self.cleaned_data.get("inactivite_reseau")
+        if not sessions and inactivite is None:
+            ReglageSession.objects.filter(user=self.user).delete()  # « comme l'installation » : aucune ligne
+            return
+        ReglageSession.objects.update_or_create(user=self.user, defaults={"sessions": sessions,
+                                                                         "inactivite_reseau": inactivite})

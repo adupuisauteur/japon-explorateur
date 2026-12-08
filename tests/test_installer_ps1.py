@@ -98,6 +98,7 @@ class InstallerRunTests(SimpleTestCase):
         self.assertEqual((v["COMPOSE_PROJECT_NAME"], v["WEB_PORT"]), ("jed-2", str(self.port)))
         self.assertEqual(v["DOSSIER_SAUVEGARDES"], str(self.tmp / "sauvegardes"))
         self.assertEqual(v["COMPOSE_PROFILES"], "argos")
+        self.assertEqual(v["JED_SYSTEME"], "linux", "2.0.4 (lot 3) : système, pour le nom des sauvegardes")
         self.assertEqual(v["HTTPS_PROXY"], "http://proxy.exemple:3128")
         self.assertIn("ollama", v["NO_PROXY"])
         self.assertEqual(len(v["DJANGO_SECRET_KEY"]), 64)
@@ -190,6 +191,15 @@ class InstallerLinuxTests(InstallerRunTests):
     test_build_failure_gives_code_3_and_starts_nothing = None
     test_jed_that_does_not_answer_gives_code_5 = None
     test_without_argos = None
+
+    def test_env_has_linux_line_endings(self):
+        """2.0.4-rc4 (R17, recette du 08/12) : sous Linux, le .env était écrit en fins de ligne Windows ; une commande
+        faite à la main (sed « …argos$ ») ne trouvait pas la ligne COMPOSE_PROFILES."""
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        brut = (self.dest / ".env").read_bytes()
+        self.assertNotIn(b"\r", brut)
+        self.assertIn(b"\nCOMPOSE_PROFILES=argos\n", brut)
 
     def proxy_vu(self, commande):
         lignes = (self.tmp / "proxy.log").read_text().splitlines()

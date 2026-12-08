@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Mes sessions ouvertes{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Mes sessions ouvertes</h1>
+  <p>Les navigateurs où votre compte est connecté. Si vous en voyez un que vous ne reconnaissez pas, fermez-le et changez votre mot de passe (Mon compte).</p></div></div>
+<div class="card-soft" style="max-width:820px">
+  {% include "accounts/_sessions_table.html" %}
+  <form method="post" class="mb-3">{% csrf_token %}<button class="btn btn-outline-danger" name="fermer_autres" value="1"><i class="bi bi-x-circle"></i> Fermer les autres sessions</button></form>
+  <p class="small text-muted mb-0">
+    {% if multiples %}Votre compte peut être connecté à plusieurs endroits à la fois.
+    {% else %}Une seule session à la fois : une nouvelle connexion de votre compte ferme la précédente, même dans un autre navigateur du même ordinateur.{% endif %}
+    {% if inactivite %}Depuis un autre ordinateur du réseau local, la session se ferme après {{ inactivite }} sans activité (avertissement 5 minutes avant).{% endif %}
+    Aucun mot de passe ni jeton n'est affiché ici.</p>
+</div>
+{% endblock %}

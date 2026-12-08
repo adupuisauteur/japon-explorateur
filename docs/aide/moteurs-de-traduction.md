@@ -15,14 +15,18 @@ Le deuxième moteur n'est jamais utilisé d'office : il vous est seulement propo
 | **DeepL** | Service en ligne (clé personnelle) | Selon votre offre (gratuite limitée, ou payante) | Japonais moderne, bonne qualité courante |
 | **Google Traduction** (Basic) | Service en ligne (clé personnelle) | Au caractère | Alternative à DeepL |
 | **IA en ligne** (OpenAI, Anthropic, Gemini…) | Service en ligne (clé personnelle) | Au nombre de mots envoyés et reçus | Textes difficiles, contexte, japonais ancien |
-| **IA locale** (Ollama) | Sur votre ordinateur | Gratuit | Résumés, essais ; plus lente et moins précise qu'une IA en ligne |
+| **IA locale** (Ollama) | Sur votre ordinateur | Gratuit | Résumés ; traductions soignées de quelques textes, à relire ; plus lente et moins précise qu'une IA en ligne |
 
-Argos et l'IA locale s'installent dans **Moteurs locaux** : voir [Argos et IA locale](aide:moteurs-locaux).
+Argos et l'IA locale s'installent dans **Moteurs locaux** : voir [Argos et IA locale](aide:moteurs-locaux), qui explique
+aussi comment traduire avec l'IA locale (moteur « Intelligence artificielle », fournisseur « IA locale ») et quand
+préférer Argos ou une IA.
 
 ## Clés et conditions
 
 - Chaque clé est **personnelle**, enregistrée chiffrée, jamais affichée en entier. **Tester** vérifie la clé et lit
   le quota restant quand le service le permet.
+- **Gardez une copie de vos clés en lieu sûr** : J-ed ne peut pas les réafficher. Une clé **« À ressaisir »** vient
+  d'une sauvegarde faite sur une autre installation : voir [Les fonctions IA et vos clés](aide:fonctions-ia).
 - La première fois qu'un texte part vers un service, J-ed résume ses **conditions d'utilisation des textes envoyés**
   (conservation, usage pour l'entraînement) et vous demande d'en prendre connaissance.
 - **Projets confidentiels** : seuls les moteurs qui travaillent sur votre ordinateur sont permis.

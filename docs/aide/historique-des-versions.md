@@ -5,6 +5,45 @@ ordre: 20
 public: admin
 resume: Évolutions et améliorations de J-ed, version par version.
 ---
+## Version 2.0.4 (8 décembre 2026)
+
+Montrer J-ed aux autres ordinateurs de la maison ou du bureau, le passer sur un autre ordinateur, et savoir où votre
+compte est connecté. Vos données sont gardées : la mise à jour ajoute seulement les réglages des sessions.
+
+- **Montrer J-ed sur le réseau local** (assistant J-ed, Opérations de maintenance) : les autres ordinateurs du réseau
+  ouvrent J-ed par une adresse comme `https://nom-du-pc.local:8443`, en connexion chiffrée, chaque personne avec son
+  propre compte. L'assistant règle le pare-feu de Windows (avec votre accord) et pose sur le Bureau le certificat et
+  un mode d'emploi pour les autres ordinateurs ; « Revenir au mode local » referme. Une seule installation ouverte au
+  réseau à la fois (aide « Montrer J-ed depuis un autre PC »).
+- **Mes sessions ouvertes** (menu à votre nom) : où votre compte est connecté ; fermer une session, ou toutes les
+  autres. **Par défaut, une seule session par compte** : se connecter ailleurs ferme la session précédente, qui le
+  dit à sa prochaine page.
+- **Attention, même sur un seul ordinateur** : ouvrir J-ed avec le même compte dans un **deuxième navigateur** (par
+  exemple Firefox après Edge) ferme la session du premier. Si vous travaillez ainsi, l'administrateur peut autoriser
+  plusieurs sessions (Paramètres, pour tous, ou dans la fiche d'un compte).
+- **Depuis un autre ordinateur du réseau**, une session se ferme après 30 minutes sans activité (réglable dans les
+  Paramètres), avec un avertissement 5 minutes avant et un bouton « Rester connecté ». Jamais sur l'ordinateur où
+  J-ed est installé.
+- **Passer J-ed sur un autre ordinateur** : « Exporter l'installation » prépare un dossier (clé USB, disque externe)
+  avec une sauvegarde vérifiée, les deux clés secrètes protégées par un mot de passe et, si vous le voulez, la
+  traduction hors ligne et les modèles d'IA locale. Sur l'autre ordinateur, « Importer une installation » contrôle
+  chaque fichier et recrée J-ed à l'identique, clés d'API comprises, IA locale aussi si l'ancienne installation s'en
+  servait. De Windows vers Linux aussi, et l'inverse (aide « Passer J-ed sur un autre ordinateur »).
+- **Prévenir avant un changement d'ordinateur** (Administration → Sauvegardes) : chaque compte qui a des clés d'API
+  reçoit une notification l'invitant à en garder une copie.
+- **Clés d'API « à ressaisir »** : une clé qui ne peut pas être lue après une restauration (par exemple sur un autre
+  ordinateur) n'est jamais effacée ; elle porte l'étiquette « À ressaisir » et son titulaire est prévenu. Sur le même
+  ordinateur, l'assistant propose de reprendre la clé de chiffrement de l'installation d'origine : rien à ressaisir.
+- **Activer l'IA locale** : l'aide « Moteurs locaux » le montre pas à pas, sous Windows et sous Linux. Sous Linux,
+  le fichier de réglages `.env` est maintenant écrit comme les autres fichiers Linux : il se modifie sans surprise
+  avec les outils habituels.
+- **Plus sûr après un changement d'ordinateur** : l'historique des installations et les vérifications distinguent
+  ce qui vient de l'ancien ordinateur ; vous êtes prévenu des bonnes clés d'API à ressaisir ; le navigateur ne
+  remplit plus de lui-même les champs de clé avec un mot de passe mémorisé.
+- **Nom des sauvegardes** : il dit la version de J-ed et le système (par exemple
+  `sauvegarde-20261204-101500-full-2.0.4-windows.tar`) ; avant une restauration, l'assistant affiche d'où vient la
+  sauvegarde.
+
 ## Version 2.0.3 (2 décembre 2026)
 
 J-ed **sous Linux** (Ubuntu), avec les mêmes garde-fous que sous Windows. Aucun changement de vos données.

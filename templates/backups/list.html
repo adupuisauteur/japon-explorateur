@@ -13,6 +13,15 @@
     <dt>Copie externe</dt><dd>{% if external_host %}dossier de l'ordinateur <code>{{ external_host }}</code>{% elif external %}<code>{{ external }}</code> <span class="text-warning-emphasis">(dans Docker : pour la voir dans Windows, ajoutez <code>DOSSIER_SAUVEGARDES=…</code> dans <code>.env</code> puis redémarrez)</span>{% else %}<span class="text-warning-emphasis">non configurée — ajoutez <code>DOSSIER_SAUVEGARDES=…</code> dans <code>.env</code></span>{% endif %}</dd>
     <dt>Secrets</dt><dd>Non inclus : conservez séparément <code>DJANGO_SECRET_KEY</code> et <code>AI_KEYS_ENCRYPTION_KEY</code>.</dd>
   </dl></div>
+<div class="card-soft mb-3">
+  <h2 class="h6"><i class="bi bi-truck"></i> Prévenir avant un changement d'ordinateur</h2>
+  <p class="small mb-2">{% if comptes_cles %}{{ comptes_cles }} compte{{ comptes_cles|pluralize }} {{ comptes_cles|pluralize:"a,ont" }} des clés d'API (IA, DeepL, Google). Chacun reçoit une notification lui demandant d'en garder une copie : il faudra peut-être les ressaisir sur le nouvel ordinateur. Les clés ne sont jamais montrées.{% else %}Aucun compte n'a de clé d'API : personne à prévenir.{% endif %}
+    Voir l'aide « <a href="{% url 'help:page' 'changer-d-ordinateur' %}">Passer J-ed sur un autre ordinateur</a> ».</p>
+  {% if comptes_cles %}<form method="post" action="{% url 'backups:warn_users' %}" class="d-flex flex-wrap gap-2 align-items-center">{% csrf_token %}
+    <label class="small" for="date_prevue">Date prévue (facultatif)</label>
+    <input id="date_prevue" name="date_prevue" class="form-control form-control-sm" style="max-width:220px" placeholder="par exemple : 15 janvier" maxlength="40">{# 2.0.4-rc3 (R8) : un exemple qui ne ressemble pas à une date remplie #}
+    <button class="btn btn-sm btn-outline-primary">Prévenir {{ comptes_cles|pluralize:"ce compte,ces comptes" }}</button></form>{% endif %}
+</div>
 <div class="table-responsive"><table class="table align-middle">
 <thead><tr><th>Date</th><th>Type</th><th>Taille</th><th>Méthode</th><th>Statut</th><th>Vérifiée</th><th></th></tr></thead><tbody>
 {% for j in jobs %}<tr>

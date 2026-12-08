@@ -16,8 +16,11 @@ from .services import create_backup, restore_backup, verify_backup
 
 @admin_required
 def backup_list(request):
+    from apps.ai.cles import comptes_avec_cles
+
     return render(request, "backups/list.html", {
         "jobs": BackupJob.objects.all()[:50], "settings_obj": AppSettings.get(),
+        "comptes_cles": len(comptes_avec_cles()),
         "backup_dir": settings.BACKUP_DIR, "external": settings.BACKUP_EXTERNAL_DIR,
         "external_host": settings.BACKUP_EXTERNAL_HOST_DIR,
     })
@@ -65,11 +68,25 @@ def backup_restore(request, pk):
                                 "rien n'a été modifié.")
         return redirect("backups:list")
     try:
-        log = restore_backup(job.path)
+        log = restore_backup(job.path, marquer_cles=True)  # 2.0.4 : pas de redémarrage ici
     except Exception as exc:
         messages.error(request, f"Restauration impossible ({exc.__class__.__name__} : {exc}). "
                                 f"Sauvegarde de sécurité : {safety.path}")
         return redirect("backups:list")
     messages.success(request, " ".join(log) + f" Une sauvegarde de sécurité a été créée avant restauration : {safety.path}. "
                                               "Reconnectez-vous si nécessaire.")
+    return redirect("backups:list")
+
+
+@admin_required
+@require_POST
+def backup_warn_users(request):
+    """2.0.4 (lot 3) : prévenir les titulaires de clés d'API avant un changement d'ordinateur."""
+    from apps.ai.cles import prevenir_migration, texte_prevenus
+
+    date_prevue = request.POST.get("date_prevue", "").strip()[:40]
+    bilan = {}
+    n = prevenir_migration(date_prevue, bilan)
+    log_action(request, "backup.warn_users", None, f"{n} compte(s) prévenu(s) avant un changement d'ordinateur")
+    messages.success(request, texte_prevenus(n, bilan.get("deja", 0)))  # 2.0.4-rc3 (R9)
     return redirect("backups:list")

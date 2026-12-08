@@ -14,6 +14,11 @@ exports et un manifeste d'empreintes.
 - **Copie hors de Docker** : avec `DOSSIER_SAUVEGARDES=C:\chemin\vers\sauvegardes` dans `.env`, chaque sauvegarde est
   copiée dans ce dossier de Windows. Le script de mise à jour le règle pour vous.
 - J-ed ne supprime **jamais** ces copies : faites le ménage vous-même si la place manque.
+- **Nom des fichiers** (2.0.4) : date, type, version de J-ed et système, par exemple
+  `sauvegarde-20261203-061000-full-2.0.4-windows.tar`. Le système apparaît après la mise à jour en 2.0.4. Les
+  anciennes sauvegardes gardent leur nom ; l'assistant lit leur origine dans leur contenu.
+- **Changer d'ordinateur** : le cadre « Prévenir avant un changement d'ordinateur » demande aux titulaires de clés d'API d'en garder une
+  copie. Toute la démarche est dans [Passer J-ed sur un autre ordinateur](aide:changer-d-ordinateur).
 
 ## Restaurer
 
@@ -22,3 +27,28 @@ remplacés ; les plus récents sont conservés. J-ed crée d'abord une **sauvega
 `RESTAURER`. Tout ce qui a été saisi après la sauvegarde restaurée est perdu.
 
 Le **guide d'installation** décrit aussi la restauration en ligne de commande, quand J-ed ne démarre plus.
+
+## Clés d'API après une restauration
+
+Les clés d'API (IA, DeepL, Google) sont chiffrées avec la clé `AI_KEYS_ENCRYPTION_KEY` du fichier `.env`, qui n'est
+**jamais** dans la sauvegarde. Chaque sauvegarde en note seulement une **empreinte**, qui permet de la reconnaître
+sans la révéler.
+
+| Situation | Clés d'API |
+| --- | --- |
+| Mise à jour (assistant, menu ou script) | Gardées : le `.env` est repris |
+| Restauration dans la même installation | Gardées : même clé de chiffrement |
+| Restauration dans une autre installation du même ordinateur | Gardées si vous acceptez la reprise de la clé proposée par l'assistant ou le menu |
+| Restauration sur un autre ordinateur | « À ressaisir », sauf si vous recopiez la ligne `AI_KEYS_ENCRYPTION_KEY` de l'ancienne installation |
+
+Une clé illisible ici n'est **jamais effacée** : elle est marquée **« À ressaisir »** au démarrage de J-ed, n'est
+plus proposée, et **son titulaire est prévenu** par une notification. Pour la rendre de nouveau utilisable sans
+rien ressaisir :
+
+1. ouvrez le fichier `.env` de l'ancienne installation et copiez la ligne qui commence par `AI_KEYS_ENCRYPTION_KEY=` ;
+2. dans le fichier `.env` de cette installation, remplacez la ligne qui commence de la même façon ;
+3. dans l'assistant ou le menu, choisissez **Arrêter** puis **Démarrer** (un simple redémarrage ne relit pas le
+   fichier `.env`).
+
+Au démarrage, J-ed relit les clés : celles qui redeviennent lisibles sont de nouveau utilisables (« Non testée »).
+La page [État de l'installation](aide:etat-de-l-installation) et « Vérifier » comptent les clés à ressaisir.

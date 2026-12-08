@@ -1,5 +1,144 @@
 # Historique des versions
 
+## 2.0.4 — 8 décembre 2026
+
+**J-ed sur le réseau local, sur un autre ordinateur, et des sessions maîtrisées.** « Montrer J-ed sur le réseau
+local » ouvre J-ed aux autres ordinateurs de la maison ou du bureau, en HTTPS (relais Caddy, certificat et mode
+d'emploi pour les autres ordinateurs, pare-feu de Windows réglé avec votre accord), jusqu'à « Revenir au mode local ».
+« Mes sessions ouvertes » montre où un compte est connecté ; une seule session par compte par défaut ; déconnexion
+après un temps sans activité depuis le réseau, jamais sur l'ordinateur de J-ed. « Exporter / Importer l'installation »
+passe J-ed sur un autre ordinateur, de Windows vers Linux et l'inverse : sauvegarde vérifiée, clés secrètes protégées
+par un mot de passe, traduction hors ligne et IA locale emportées si on le veut, chaque fichier contrôlé à l'arrivée.
+Les clés d'API illisibles après une restauration ailleurs sont « à ressaisir », jamais effacées. Les sauvegardes
+portent la version et le système dans leur nom. Seuls ajouts aux données : les réglages et la liste des sessions.
+Recette des versions candidates du 6 au 8 décembre 2026 sur une machine virtuelle Windows et une machine virtuelle
+Ubuntu derrière un proxy : mises à jour, réseau local dans les deux sens (avec et sans certificat), sessions et
+déconnexion sans activité, **export et import dans les deux sens** (mêmes données, clés d'API lisibles, Argos et IA
+locale sans retéléchargement), dossiers incomplets et mauvais mots de passe refusés, clés « à ressaisir » puis
+reprises, retour au mode local.
+
+- 1229 tests ; Essais GitHub avec le vrai Docker (Ubuntu 26.04 et 24.04, derrière un proxy, depuis la 2.0.2 et la
+  2.0.3 publiées par le menu, export puis import) et sous le vrai Windows PowerShell 5.1.
+
+**Version candidate rc5 (8 décembre 2026)**, d'après la recette de la rc4 (après-midi du 8 décembre) :
+- Traduction → Moteurs : le navigateur ne remplit plus de lui-même les champs « Clé » (DeepL, Google) avec un mot de
+  passe mémorisé ; « Enregistrer » aurait remplacé la clé par ce mot de passe (R24, défaut présent depuis la 2.0.0).
+- Clés d'API « à ressaisir » : une notification non lue du même genre (par exemple venue avec la sauvegarde) ne
+  bloque plus la nouvelle : elle est remise à jour (services, date) et de nouveau montrée. L'avertissement faux de la
+  rc1 (« IA locale (Ollama) … à ressaisir ») est marqué comme lu au démarrage, jamais effacé (R25).
+- « Vérifier » : après une restauration, une sauvegarde faite sur l'installation d'origine n'est plus un
+  « problème » (fichier absent ici) : « Aucune sauvegarde faite ici depuis la restauration », avec le conseil d'en
+  faire une (R26).
+- « Vérifier » avec les tests, dans le conteneur : les tests qui demandent PowerShell sont mis de côté, et ceux de la
+  première configuration ne dépendent plus du réglage Argos de l'installation (R27, tests seulement).
+- Pour une version suivante : R16 et R19 à R23, R28 (aide, menu, textes, affichage).
+
+**Version candidate rc4 (8 décembre 2026)**, d'après la recette du 8 décembre (IA locale absente d'une installation
+importée sous Ubuntu) :
+- « Importer une installation » active les moteurs locaux dont l'ancienne installation se servait (**IA locale**
+  surtout), puis recopie leurs paquets : les modèles d'IA locale emportés étaient sautés (« non utilisés… non
+  copiés »). Le dossier de migration note ces moteurs (`profils` dans `migration.json`) ; un dossier fait par la
+  rc3 reste lisible (R15).
+- Sous Linux, le fichier `.env` est écrit en fins de ligne Linux (installation, lignes ajoutées par la mise à
+  jour) ; une commande faite à la main (`sed`) ne trouvait pas la ligne `COMPOSE_PROFILES` (R17). Un `.env`
+  existant garde ses fins de ligne.
+- Aide « Argos et IA locale » : « Activer l'IA locale » pas à pas, sous Windows et sous Linux ; « Passer J-ed sur
+  un autre ordinateur » dit ce que devient l'IA locale.
+- Traduction → Moteurs locaux, « Installations récentes » : après une restauration (import d'un autre ordinateur), les
+  lignes antérieures portent la mention « Avant la restauration du … : faite sur l'installation d'origine de la
+  sauvegarde » ; elles faisaient croire qu'un modèle d'IA locale était déjà installé ici. Chaque restauration laisse
+  pour cela une trace datée dans le journal des actions (R18, sans changement du modèle de données).
+- Pour une version suivante : une opération « IA locale : ajouter ou retirer » dans l'assistant (R16).
+
+**Version candidate rc3 (7 décembre 2026)**, d'après la suite de la recette du 7 décembre (Windows et Ubuntu, export
+de Windows vers Linux compris) :
+- Réseau local : la sortie complète de Docker va dans un journal `reseau-local-<date>.log` (dossier de
+  l'installation ; bouton « Ouvrir le journal » de la fenêtre) ; à l'écran, un résumé (R2, idée de l'utilisateur).
+- Le moteur « Intelligence artificielle en ligne » s'appelle **« Intelligence artificielle »** : il sert aussi pour
+  l'IA locale, sans Internet (R4, nom choisi par l'utilisateur ; migration de la liste des choix seulement, sans SQL).
+- Moteurs de traduction et projets : quand le fournisseur et le modèle IA sont ignorés (moteur autre que
+  « Intelligence artificielle »), la page le dit au lieu de les effacer sans rien dire (R5).
+- Aide « Argos et IA locale » : traduire avec l'IA locale ; « Argos ou IA ? » (R6, question de l'utilisateur).
+- Remplacer une clé d'API (IA, DeepL, Google) efface la date du « Dernier test », qui était celle d'un essai de
+  l'ancienne clé (R7).
+- « Prévenir avant un changement d'ordinateur » : l'exemple du champ « Date prévue » (« 10/12/2026 », pris pour une
+  date remplie) devient « par exemple : 15 janvier » (R8).
+- « Prévenir » (page des sauvegardes et export) : les comptes déjà prévenus, dont la notification n'est pas encore
+  lue, sont comptés à part, au lieu d'un « 0 compte(s) prévenu(s) » trompeur (R9).
+- « Exporter » et « Importer une installation » écrivent aussi leur journal (`export-<date>.log` dans le dossier de
+  l'installation, `import-<date>.log` dans celui de la nouvelle) : le bouton « Ouvrir le journal » de la fenêtre
+  fonctionne ; à l'écran, le même résumé des lignes de Docker que pour le réseau local (R10).
+- **Correction** : sous Linux, l'origine d'un dossier de migration (« …, le 07/12/2026 à 15:33 ») s'affichait en
+  heure UTC, une heure trop tôt en hiver : PowerShell 7 lit les dates des fichiers JSON comme des heures UTC (R11).
+- Restaurer dans une nouvelle installation, et importer : l'archive choisie doit être de la version qui a fait la
+  sauvegarde, ou plus récente ; elle est contrôlée **avant** de créer l'installation (la dernière version publiée,
+  proposée jusque-là d'office, pouvait être plus ancienne). L'archive de l'assistant, si elle est à côté de son
+  dossier ou dans Téléchargements, est proposée par défaut (R12).
+- Rapport enregistré par « Vérifier la migration » : le dossier personnel (qui contient le nom du compte de
+  l'ordinateur) y est écrit « ~ » sous Linux et « $env:USERPROFILE » sous Windows ; à l'écran, rien ne change (R13).
+- **Correction** (menu Linux) : un dossier glissé depuis Fichiers (entre apostrophes) était refusé à l'import pour une
+  mauvaise raison (« migration.json absent ») ; de même pour le dossier d'un export et pour « Ajouter une
+  installation… » (R14).
+- Aide « Passer J-ed sur un autre ordinateur » et mode d'emploi du dossier de migration : tous les fichiers du dossier
+  sont nécessaires ; un dossier incomplet ou modifié est refusé sans rien créer (demande de l'utilisateur).
+
+**Version candidate rc2 (7 décembre 2026)**, d'après les premiers essais de la recette (Windows et Ubuntu) :
+- **Correction** : l'IA locale (Ollama), qui n'a pas de clé, était comptée comme une clé d'API. À la mise à jour en
+  rc1, son accès passait « à ressaisir », son titulaire en était prévenu à tort, et l'IA locale devenait
+  inutilisable (« fournisseur non configuré »). Elle n'est plus jamais contrôlée ni comptée (ni dans « Vérifier », ni
+  dans « Prévenir ») ; un accès déjà marqué est remis en service au démarrage, sans notification.
+- Sous Linux, le certificat et le mode d'emploi du réseau local sont aussi copiés dans `~/J-ed` (Fichiers → Dossier
+  personnel → J-ed) : un fichier du Bureau d'Ubuntu ne se copiait pas directement vers un autre ordinateur.
+
+**Réseau local, sessions, migration.** J-ed peut être montré aux autres ordinateurs du réseau local (HTTPS par un
+relais Caddy), suit les sessions ouvertes (une seule par compte par défaut), et passe d'un ordinateur à l'autre par
+« Exporter / Importer l'installation ». Décisions D1 à D12 de la note de version (27 novembre et 2 décembre 2026).
+**Données** : migrations seulement additives (`accounts 0002`, `core 0007` ; trois migrations de listes de choix sans
+instruction SQL), avec les valeurs par défaut aussi dans la base, pour que le retour automatique à la 2.0.3 reste
+possible (essai aller-retour fait).
+
+- Lot 1 — **clés d'API « à ressaisir »** (D5) : état `a_ressaisir` des clés des IA et des moteurs de traduction,
+  posé au démarrage (`manage.py verifier_cles_api`, après `migrate`, sans jamais bloquer le démarrage) quand une clé
+  n'est pas lisible avec `AI_KEYS_ENCRYPTION_KEY` ; jamais effacée ; notification « Clés d'API » à chaque titulaire ;
+  « Vérifier » et l'état de l'installation les comptent (à surveiller). Après une restauration, l'assistant et le
+  menu essaient la clé de chiffrement des autres installations de l'ordinateur (`essayer_cle_chiffrement`, par
+  l'entrée standard) et proposent de la reprendre (seule la ligne du `.env` est écrite, copie gardée, puis `up -d`).
+  Empreinte de la clé dans le manifeste des sauvegardes. Correction : la page « Moteurs » présentait DeepL et Google
+  comme des moteurs locaux (`do_not_call_in_templates`).
+- Lot 2 — **mode « réseau local »** (D1 à D4) : service `caddy` (profil `reseau`, image `caddy:2.11-alpine`, port
+  `JED_RESEAU_PORT`, 8443 par défaut ; `tls internal`, autorité gardée dans le volume `caddy-data` ; réseaux privés
+  seulement ; jeton `JED_RESEAU_JETON` ajouté à chaque demande relayée) ; filtre `ReseauLocalMiddleware` (demande
+  venue du réseau = HTTPS, cookies `Secure`, jamais de redirection ni de HSTS : `http://localhost` reste utilisable
+  sur l'ordinateur) ; `Start-ModeReseauJed`, `Open-`/`Close-ModeReseauJed` (retour automatique au mode local en cas
+  d'échec) ; règle d'entrée du pare-feu de Windows (réseaux privés seulement, accord de Windows demandé) ; certificat
+  et mode d'emploi HTML (empreintes SHA-1 et SHA-256) sur le Bureau ; une seule installation ouverte à la fois ;
+  fenêtre (7e bouton de maintenance, rappel orange) et menu (entrée 7, ligne jaune) ; « Vérifier » : relais, adresse
+  IP changée, pare-feu, réseau « public ». Aide « Montrer J-ed depuis un autre PC ».
+- Lot 2 bis — **sessions** (D9 à D12) : tables `SessionOuverte` et `ReglageSession`, réglages `sessions_multiples`
+  (faux) et `inactivite_reseau_minutes` (30) ; une seule session par compte par défaut, **y compris sur le même
+  ordinateur** (un deuxième navigateur ferme la session du premier) ; plusieurs sessions possibles pour tous ou pour
+  un compte ; déconnexion sans activité **seulement pour les sessions venues du réseau**, avertissement 5 minutes
+  avant et « Rester connecté » (les actualisations automatiques, en-tête `X-Jed-Auto`, ne comptent pas) ; page
+  « Mes sessions ouvertes », sessions dans la fiche d'un compte ; fermeture des sessions au changement de mot de
+  passe, à la désactivation, à l'anonymisation et par « Mot de passe oublié » ; sessions hors de la sauvegarde de
+  secours, vidées après une restauration.
+- Lot 3 — **passer J-ed sur un autre ordinateur** (D6, D7) : nom des sauvegardes
+  `sauvegarde-<date>-<type>-<version>-<système>.tar` (`JED_SYSTEME` écrit par l'installation et la mise à jour) ;
+  manifeste avec système et installation ; origine d'une sauvegarde lue dans le `.tar` par l'assistant
+  (`Read-ManifesteSauvegardeJed`) ; « Prévenir les utilisateurs qui ont des clés d'API » (Administration →
+  Sauvegardes, commande `prevenir_migration`) ; **« Exporter l'installation »** (dossier `J-ed-migration-<nom>-<date>` :
+  sauvegarde vérifiée, `cles-secretes.jed` chiffré par mot de passe — PBKDF2-SHA256, AES-256-CBC, HMAC-SHA256 —,
+  paquets Argos et modèles d'IA locale au choix, `migration.json` avec tailles et SHA-256, `LISEZ-MOI.html`) et
+  **« Importer l'installation »** (contrôle de chaque fichier, nouvelle installation, clés reprises, restauration,
+  paquets, vérification de la migration ; refus d'une sauvegarde d'une version plus récente) ; fenêtre et menu
+  (entrées 8 et 9). Aide « Passer J-ed sur un autre ordinateur ».
+- Lot 4 : `VERSION` et images 2.0.4 ; historique (« Quoi de neuf ») ; README ; mode d'emploi du réseau et aide :
+  exceptions du proxy sur l'autre ordinateur (réseau d'entreprise) ; Essais Docker : scénarios « depuis la 2.0.3
+  publiée, mise à jour par le menu » ; deux défauts de l'outil d'essai Windows corrigés (W8, W10).
+- Essais GitHub avec le vrai Docker : E4b (relais Caddy en HTTPS), E7c (retour au mode local), E8 et E8b (clés « à
+  ressaisir » puis reprises), E8c (export puis import, clés d'API toujours utilisables) ; Essais Windows W8 (vraie
+  règle du pare-feu), W9 (origine d'une sauvegarde), W10 (clés chiffrées sous Windows PowerShell 5.1).
+
 ## 2.0.3 — 2 décembre 2026
 
 **J-ed sous Linux (Ubuntu).** Un menu dans le Terminal (`j-ed.sh`), jumeau de la fenêtre de Windows, installe J-ed,

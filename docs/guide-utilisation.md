@@ -1,6 +1,6 @@
 # J-ed — Guide d'utilisation et de réglages
 
-J-ed 2.0.3. Ce guide reprend l'aide intégrée (menu à votre nom → Aide).
+J-ed 2.0.4. Ce guide reprend l'aide intégrée (menu à votre nom → Aide).
 
 # Premiers pas
 
@@ -68,27 +68,44 @@ Les nouveautés de la dernière version.
 Voici ce qui change dans la dernière version. Les versions précédentes sont décrites dans
 l'**Historique des versions** (Administration).
 
-### Version 2.0.3 (2 décembre 2026)
+### Version 2.0.4 (8 décembre 2026)
 
-J-ed **sous Linux** (Ubuntu), avec les mêmes garde-fous que sous Windows. Aucun changement de vos données.
+Montrer J-ed aux autres ordinateurs de la maison ou du bureau, le passer sur un autre ordinateur, et savoir où votre
+compte est connecté. Vos données sont gardées : la mise à jour ajoute seulement les réglages des sessions.
 
-- **L'assistant J-ed sous Linux** : un menu dans le Terminal (`j-ed.sh`), jumeau de la fenêtre de Windows (mêmes
-  fonctions, même ordre) : installer, mettre à jour (mise à jour sûre, retour automatique), vérifier, sauvegarder,
-  restaurer, mot de passe oublié, raccourcis du menu Applications et du Bureau, « Ça ne marche pas » (aide « L'assistant J-ed »).
-- **Les mêmes scripts sous Windows et sous Linux** (PowerShell 7 sous Linux) : une seule logique à entretenir.
-- **Proxy sous Ubuntu** : l'assistant reprend celui des réglages d'Ubuntu et le donne à Docker pendant la
-  construction.
-- **Avant de commencer (Linux)** : un guide pas à pas (fichier `AVANT-DE-COMMENCER-LINUX.html` de l'archive) pour
-  installer Docker Engine, PowerShell puis J-ed sous Ubuntu, même sans rien connaître à Linux.
-- **Plus robuste** : les journaux de Docker ne peuvent plus remplir le disque (taille limitée) ; sous Linux, le
-  fichier de réglages `.env`, qui contient les secrets de l'installation, est réservé à votre compte ; quand Docker
-  n'est pas installé ou ne répond pas, les scripts le disent clairement, sans message d'erreur en anglais.
-- **Sauvegardes d'un système à l'autre** : une sauvegarde faite sous Windows se restaure sous Linux, et inversement
-  (essayé dans les deux sens).
-- **Plus simple au quotidien** : la traduction hors ligne (Argos) fonctionne aussi derrière un proxy ; les raccourcis
-  sont aussi posés sur le Bureau, et celui de l'assistant a sa propre icône ; l'assistant signale tout de suite un
-  mot de passe trop court ; une mise à jour range la nouvelle version dans un dossier au nom de l'installation (sous
-  Windows aussi) ; l'assistant prévient avant d'agir sur un ancien dossier gardé après une mise à jour.
+- **Montrer J-ed sur le réseau local** (assistant J-ed, Opérations de maintenance) : les autres ordinateurs du réseau
+  ouvrent J-ed par une adresse comme `https://nom-du-pc.local:8443`, en connexion chiffrée, chaque personne avec son
+  propre compte. L'assistant règle le pare-feu de Windows (avec votre accord) et pose sur le Bureau le certificat et
+  un mode d'emploi pour les autres ordinateurs ; « Revenir au mode local » referme. Une seule installation ouverte au
+  réseau à la fois (aide « Montrer J-ed depuis un autre PC »).
+- **Mes sessions ouvertes** (menu à votre nom) : où votre compte est connecté ; fermer une session, ou toutes les
+  autres. **Par défaut, une seule session par compte** : se connecter ailleurs ferme la session précédente, qui le
+  dit à sa prochaine page.
+- **Attention, même sur un seul ordinateur** : ouvrir J-ed avec le même compte dans un **deuxième navigateur** (par
+  exemple Firefox après Edge) ferme la session du premier. Si vous travaillez ainsi, l'administrateur peut autoriser
+  plusieurs sessions (Paramètres, pour tous, ou dans la fiche d'un compte).
+- **Depuis un autre ordinateur du réseau**, une session se ferme après 30 minutes sans activité (réglable dans les
+  Paramètres), avec un avertissement 5 minutes avant et un bouton « Rester connecté ». Jamais sur l'ordinateur où
+  J-ed est installé.
+- **Passer J-ed sur un autre ordinateur** : « Exporter l'installation » prépare un dossier (clé USB, disque externe)
+  avec une sauvegarde vérifiée, les deux clés secrètes protégées par un mot de passe et, si vous le voulez, la
+  traduction hors ligne et les modèles d'IA locale. Sur l'autre ordinateur, « Importer une installation » contrôle
+  chaque fichier et recrée J-ed à l'identique, clés d'API comprises, IA locale aussi si l'ancienne installation s'en
+  servait. De Windows vers Linux aussi, et l'inverse (aide « Passer J-ed sur un autre ordinateur »).
+- **Prévenir avant un changement d'ordinateur** (Administration → Sauvegardes) : chaque compte qui a des clés d'API
+  reçoit une notification l'invitant à en garder une copie.
+- **Clés d'API « à ressaisir »** : une clé qui ne peut pas être lue après une restauration (par exemple sur un autre
+  ordinateur) n'est jamais effacée ; elle porte l'étiquette « À ressaisir » et son titulaire est prévenu. Sur le même
+  ordinateur, l'assistant propose de reprendre la clé de chiffrement de l'installation d'origine : rien à ressaisir.
+- **Activer l'IA locale** : l'aide « Moteurs locaux » le montre pas à pas, sous Windows et sous Linux. Sous Linux,
+  le fichier de réglages `.env` est maintenant écrit comme les autres fichiers Linux : il se modifie sans surprise
+  avec les outils habituels.
+- **Plus sûr après un changement d'ordinateur** : l'historique des installations et les vérifications distinguent
+  ce qui vient de l'ancien ordinateur ; vous êtes prévenu des bonnes clés d'API à ressaisir ; le navigateur ne
+  remplit plus de lui-même les champs de clé avec un mot de passe mémorisé.
+- **Nom des sauvegardes** : il dit la version de J-ed et le système (par exemple
+  `sauvegarde-20261204-101500-full-2.0.4-windows.tar`) ; avant une restauration, l'assistant affiche d'où vient la
+  sauvegarde.
 
 ## Les notifications
 
@@ -109,8 +126,60 @@ se met en pause. L'administrateur est aussi prévenu des dysfonctionnements.
 Notifications → **Préférences** : vous activez ou désactivez chaque type (tâche terminée, terminée avec des erreurs,
 en pause). L'administrateur choisit aussi la gravité minimale des fenêtres de dysfonctionnement.
 
+Une notification **« Clés d'API »** est toujours remise, car vous seul pouvez ressaisir vos clés : elle vous
+prévient quand l'une d'elles est « à ressaisir » après une restauration (voir
+[Les fonctions IA et vos clés](#fonctions-ia)).
+
 Si vous n'êtes pas connecté au moment de l'événement, la fenêtre attend votre prochaine visite. Un bouton envoie
 une notification d'essai, pour voir à quoi elle ressemble.
+
+## Mes sessions ouvertes
+
+Voir où votre compte est connecté, fermer les autres sessions, et comprendre les déconnexions automatiques.
+
+Menu à votre nom → **Mes sessions ouvertes**. Chaque ligne est un navigateur où votre compte est connecté : le
+navigateur et le système, « sur l'ordinateur de J-ed » ou « depuis le réseau local » (avec l'adresse de l'autre
+ordinateur), la date de connexion et la dernière activité. La session que vous utilisez porte la mention **cette
+session**. Aucun mot de passe ni jeton n'est affiché.
+
+- **Fermer** : ferme une autre session. Le navigateur concerné revient à la page de connexion.
+- **Fermer les autres sessions** : ne garde que celle-ci. Si vous voyez un navigateur que vous ne reconnaissez pas,
+  fermez-le puis changez votre mot de passe (**Mon compte**) : changer le mot de passe ferme aussi les autres sessions.
+
+### Une seule session à la fois
+
+Par défaut, un compte n'est connecté qu'à **un seul endroit à la fois** : une nouvelle connexion ferme la précédente,
+**même dans un autre navigateur du même ordinateur** (Firefox puis Edge, par exemple). Le navigateur précédent
+revient à la page de connexion, qui affiche : « Votre session a été fermée : ce compte s'est connecté ailleurs. »
+
+C'est pourquoi **chaque personne a son propre compte** : deux personnes qui partageraient un compte se
+déconnecteraient l'une l'autre. L'administrateur peut autoriser plusieurs sessions à la fois, pour toute
+l'installation ou pour un compte (voir plus bas).
+
+### Déconnexion sans activité (autres ordinateurs du réseau)
+
+Quand J-ed est montré sur le réseau local (voir [Montrer J-ed depuis un autre PC](#montrer-j-ed-sur-le-reseau)),
+une session ouverte **depuis un autre ordinateur** se ferme après **30 minutes sans activité** (réglage de
+l'administrateur). **Sur l'ordinateur où J-ed est installé, jamais.**
+
+- **5 minutes avant**, une fenêtre apparaît en bas à droite : « Vous serez déconnecté dans 5 minutes sans activité »,
+  avec le bouton **Rester connecté**. Elle ne s'ajoute pas à la liste de vos notifications.
+- Seuls vos **clics, saisies et changements de page** comptent. Les actualisations automatiques (notifications,
+  suivi d'une tâche) ne comptent pas.
+- Une tâche longue (traduction, export) continue sur le serveur même si la session se ferme : vous retrouvez son
+  résultat en vous reconnectant.
+- Après la fermeture, la page de connexion affiche : « Session fermée après 30 minutes sans activité ».
+
+Une session dure au plus **12 heures** après la connexion, même avec de l'activité.
+
+### Réglages de l'administrateur
+
+- **Administration → Paramètres** : « Plusieurs sessions à la fois par compte » (désactivé par défaut) et
+  « Déconnexion sans activité (postes du réseau local) » : jamais, 15 min, 30 min (par défaut), 1 h, 2 h ou 4 h.
+- **Administration → Comptes**, fiche d'un compte : une règle différente pour ce compte (« Comme l'installation » par
+  défaut), et la liste de ses sessions ouvertes, avec un bouton **Fermer** pour chacune.
+- Désactiver un compte, supprimer ses données personnelles ou changer son mot de passe depuis l'assistant J-ed ferme
+  ses sessions.
 
 ## Signaler un problème
 
@@ -458,14 +527,18 @@ Le deuxième moteur n'est jamais utilisé d'office : il vous est seulement propo
 | **DeepL** | Service en ligne (clé personnelle) | Selon votre offre (gratuite limitée, ou payante) | Japonais moderne, bonne qualité courante |
 | **Google Traduction** (Basic) | Service en ligne (clé personnelle) | Au caractère | Alternative à DeepL |
 | **IA en ligne** (OpenAI, Anthropic, Gemini…) | Service en ligne (clé personnelle) | Au nombre de mots envoyés et reçus | Textes difficiles, contexte, japonais ancien |
-| **IA locale** (Ollama) | Sur votre ordinateur | Gratuit | Résumés, essais ; plus lente et moins précise qu'une IA en ligne |
+| **IA locale** (Ollama) | Sur votre ordinateur | Gratuit | Résumés ; traductions soignées de quelques textes, à relire ; plus lente et moins précise qu'une IA en ligne |
 
-Argos et l'IA locale s'installent dans **Moteurs locaux** : voir [Argos et IA locale](#moteurs-locaux).
+Argos et l'IA locale s'installent dans **Moteurs locaux** : voir [Argos et IA locale](#moteurs-locaux), qui explique
+aussi comment traduire avec l'IA locale (moteur « Intelligence artificielle », fournisseur « IA locale ») et quand
+préférer Argos ou une IA.
 
 ### Clés et conditions
 
 - Chaque clé est **personnelle**, enregistrée chiffrée, jamais affichée en entier. **Tester** vérifie la clé et lit
   le quota restant quand le service le permet.
+- **Gardez une copie de vos clés en lieu sûr** : J-ed ne peut pas les réafficher. Une clé **« À ressaisir »** vient
+  d'une sauvegarde faite sur une autre installation : voir [Les fonctions IA et vos clés](#fonctions-ia).
 - La première fois qu'un texte part vers un service, J-ed résume ses **conditions d'utilisation des textes envoyés**
   (conservation, usage pour l'entraînement) et vous demande d'en prendre connaissance.
 - **Projets confidentiels** : seuls les moteurs qui travaillent sur votre ordinateur sont permis.
@@ -791,6 +864,16 @@ IA → **Fournisseurs** (menu à votre nom → Préférences IA) : saisissez vot
 Gemini, ou un service compatible OpenAI). J-ed ne demande jamais le mot de passe de votre compte ChatGPT, Claude ou
 Google. Les clés sont chiffrées ; elles ne sont jamais affichées en entier ni exportées.
 
+**Gardez une copie de chaque clé en lieu sûr** (par exemple dans un gestionnaire de mots de passe) : J-ed ne pourra
+jamais vous la réafficher, et vous pourriez avoir à la ressaisir si J-ed est restauré à partir d'une sauvegarde sur
+une autre installation, ou passe sur un autre ordinateur. Certains services ne montrent une clé qu'une seule fois, à
+sa création : sans copie, il faudrait en créer une nouvelle.
+
+Une clé marquée **« À ressaisir »** a été enregistrée sur une autre installation de J-ed et ne peut pas être relue
+ici. Elle n'a pas été effacée. Saisissez-la de nouveau, ou demandez à l'administrateur de recopier l'ancienne clé de
+chiffrement ([Sauvegardes et restauration](#sauvegardes)) : elle redeviendra alors utilisable sans rien faire.
+Une notification vous prévient quand cela arrive.
+
 L'IA locale n'a pas de clé : elle se gère dans [Argos et IA locale](#moteurs-locaux).
 
 ### Préférences IA
@@ -852,21 +935,87 @@ l'anglais seul est envisagée dans une prochaine version.
 Une IA qui tourne sur votre ordinateur : gratuite, et rien ne quitte l'ordinateur. Elle fait les **résumés IA**
 et, si vous la choisissez, des traductions par IA. Plus lente qu'une IA en ligne, et de qualité moindre.
 
-**Installer le service** (administrateur) : dans le fichier `.env` de J-ed, la ligne `COMPOSE_PROFILES` doit
-contenir `ollama` :
+**Activer l'IA locale** (administrateur, une seule fois par installation). Une installation **importée** d'un
+autre ordinateur où l'IA locale servait l'a déjà : passez à « Choisir un modèle ».
+
+Le principe : dans le fichier `.env` du dossier de l'installation, la ligne `COMPOSE_PROFILES` doit contenir
+`ollama`, par exemple :
 
 ```
 COMPOSE_PROFILES=argos,ollama
 ```
 
 Une seule ligne `COMPOSE_PROFILES` dans tout le fichier : s'il y en a deux, seule la dernière compte (la
-vérification `verifier-j-ed.ps1` le signale). Puis `docker compose up -d`.
+vérification le signale). Les lignes qui commencent par `#` sont des commentaires : elles ne comptent pas. Ensuite,
+J-ed est relancé avec `docker compose up -d` : la première fois, Docker télécharge l'image d'Ollama (plus d'un Go).
+Les mises à jour gardent ce réglage.
+
+**Sous Windows**, pas à pas :
+
+1. Ouvrez le dossier de l'installation dans l'Explorateur : celui qui contient `docker-compose.yml` et `.env`.
+2. Faites une copie du fichier `.env` (copier, coller : `.env - Copie`) : elle permet de revenir en arrière.
+3. Clic droit sur `.env` → Ouvrir avec → Bloc-notes. Ajoutez `,ollama` au bout de la ligne
+   `COMPOSE_PROFILES=…` (sans espace), enregistrez, fermez.
+4. Dans la barre d'adresse de l'Explorateur, tapez `powershell` puis Entrée : une fenêtre s'ouvre dans ce dossier.
+   Tapez `docker compose up -d`. À la fin, une ligne `…-ollama-1  Started` apparaît.
+
+**Sous Linux**, dans un terminal, une commande à la fois (remplacez `jed-2.0.4` par le dossier de votre installation,
+dans `~/J-ed`) :
+
+1. Aller dans le dossier de l'installation (rien ne s'affiche) :
+   ```
+   cd ~/J-ed/jed-2.0.4
+   ```
+2. Garder une copie du fichier (rien ne s'affiche) :
+   ```
+   cp .env .env.avant-ollama
+   ```
+3. Ajouter `,ollama` au bout de la ligne, **une seule fois** (rien ne s'affiche) :
+   ```
+   sed -i 's/^COMPOSE_PROFILES=\([^\r]*\)/COMPOSE_PROFILES=\1,ollama/' .env
+   ```
+4. Vérifier : une seule ligne, qui se termine par `,ollama` (par exemple `COMPOSE_PROFILES=argos,ollama`) :
+   ```
+   grep '^COMPOSE_PROFILES' .env
+   ```
+5. Relancer J-ed. À la fin, une ligne `…-ollama-1  Started` apparaît :
+   ```
+   docker compose up -d
+   ```
+
+On peut aussi ouvrir `.env` avec l'éditeur de texte (dans Fichiers, Ctrl+H affiche les fichiers cachés), jamais en
+`sudo`. En cas de doute, remettez la copie à la place du fichier et relancez `docker compose up -d`.
+
+Enfin, **Vérifier** (assistant J-ed ou menu Linux, 6) : la ligne « IA locale » doit dire « service Ollama démarré ».
 
 **Choisir un modèle** : section « IA locale », la liste indique la taille de chaque modèle et la mémoire nécessaire.
 Cochez « télécharger … depuis Internet », puis **Installer**. Le téléchargement est suivi (pourcentage) et reprend
 s'il est coupé. À la fin, un **résumé d'essai** vérifie que tout marche.
 
 Ensuite : Traduction → Moteurs → **Résumés IA** → « IA locale » et le modèle installé.
+
+**Traduire avec l'IA locale** : Traduction → Moteurs, choisissez les trois réglages ensemble, puis Enregistrer :
+
+1. Moteur (par défaut, ou deuxième moteur) : **Intelligence artificielle** ;
+2. Fournisseur IA : **IA locale (Ollama, sur cet ordinateur)** ;
+3. Modèle IA : le modèle installé.
+
+Le fournisseur et le modèle ne servent qu'avec le moteur « Intelligence artificielle » : avec un autre moteur,
+J-ed ne les garde pas, et le dit. Avec l'IA locale, ce moteur fonctionne sans Internet : rien ne quitte
+l'ordinateur.
+
+### Argos ou IA ?
+
+- **Argos** : rapide, même sur un ordinateur modeste, et sans invention. Quand il se trompe, le français est
+  maladroit et l'erreur se voit. C'est le bon choix pour comprendre vite de quoi parle une notice, et pour traduire
+  en quantité (file de nuit).
+- **Une IA** (locale ou en ligne) traduit directement du japonais au français et tient mieux compte du contexte ;
+  elle sait aussi résumer. Mais elle peut écrire une phrase fluide et **fausse**, ou ajouter un détail absent du
+  texte : relisez toujours une traduction par IA en la comparant au texte japonais. L'IA locale est lente sans carte
+  graphique (souvent plusieurs dizaines de secondes par notice) et un petit modèle reste inégal en japonais,
+  surtout ancien.
+- En pratique : Argos par défaut ; une IA pour les quelques textes importants, en vérifiant le résultat. Pour juger
+  sur vos propres données, traduisez la même notice avec les deux et comparez.
 
 **Mémoire** : un modèle moyen occupe environ 4 Go pendant un résumé, puis quitte la mémoire après 5 minutes sans
 demande. Argos et l'IA locale ne tiennent pas toujours ensemble en mémoire : J-ed évite de les faire travailler en
@@ -894,6 +1043,10 @@ compétente.
 
 Chaque clé d'IA ou de DeepL est **personnelle** : un chercheur saisit la sienne ; elle n'est jamais visible des
 autres comptes, administrateur compris.
+
+**Sessions** (2.0.4) : la fiche d'un compte montre ses sessions ouvertes (bouton **Fermer**) et permet une règle
+particulière (sessions, déconnexion sans activité depuis le réseau local). Voir
+[Mes sessions ouvertes](#sessions-ouvertes).
 
 ## État de l'installation et réglages
 
@@ -951,6 +1104,11 @@ exports et un manifeste d'empreintes.
 - **Copie hors de Docker** : avec `DOSSIER_SAUVEGARDES=C:\chemin\vers\sauvegardes` dans `.env`, chaque sauvegarde est
   copiée dans ce dossier de Windows. Le script de mise à jour le règle pour vous.
 - J-ed ne supprime **jamais** ces copies : faites le ménage vous-même si la place manque.
+- **Nom des fichiers** (2.0.4) : date, type, version de J-ed et système, par exemple
+  `sauvegarde-20261203-061000-full-2.0.4-windows.tar`. Le système apparaît après la mise à jour en 2.0.4. Les
+  anciennes sauvegardes gardent leur nom ; l'assistant lit leur origine dans leur contenu.
+- **Changer d'ordinateur** : le cadre « Prévenir avant un changement d'ordinateur » demande aux titulaires de clés d'API d'en garder une
+  copie. Toute la démarche est dans [Passer J-ed sur un autre ordinateur](#changer-d-ordinateur).
 
 ### Restaurer
 
@@ -959,6 +1117,31 @@ remplacés ; les plus récents sont conservés. J-ed crée d'abord une **sauvega
 `RESTAURER`. Tout ce qui a été saisi après la sauvegarde restaurée est perdu.
 
 Le **guide d'installation** décrit aussi la restauration en ligne de commande, quand J-ed ne démarre plus.
+
+### Clés d'API après une restauration
+
+Les clés d'API (IA, DeepL, Google) sont chiffrées avec la clé `AI_KEYS_ENCRYPTION_KEY` du fichier `.env`, qui n'est
+**jamais** dans la sauvegarde. Chaque sauvegarde en note seulement une **empreinte**, qui permet de la reconnaître
+sans la révéler.
+
+| Situation | Clés d'API |
+| --- | --- |
+| Mise à jour (assistant, menu ou script) | Gardées : le `.env` est repris |
+| Restauration dans la même installation | Gardées : même clé de chiffrement |
+| Restauration dans une autre installation du même ordinateur | Gardées si vous acceptez la reprise de la clé proposée par l'assistant ou le menu |
+| Restauration sur un autre ordinateur | « À ressaisir », sauf si vous recopiez la ligne `AI_KEYS_ENCRYPTION_KEY` de l'ancienne installation |
+
+Une clé illisible ici n'est **jamais effacée** : elle est marquée **« À ressaisir »** au démarrage de J-ed, n'est
+plus proposée, et **son titulaire est prévenu** par une notification. Pour la rendre de nouveau utilisable sans
+rien ressaisir :
+
+1. ouvrez le fichier `.env` de l'ancienne installation et copiez la ligne qui commence par `AI_KEYS_ENCRYPTION_KEY=` ;
+2. dans le fichier `.env` de cette installation, remplacez la ligne qui commence de la même façon ;
+3. dans l'assistant ou le menu, choisissez **Arrêter** puis **Démarrer** (un simple redémarrage ne relit pas le
+   fichier `.env`).
+
+Au démarrage, J-ed relit les clés : celles qui redeviennent lisibles sont de nouveau utilisables (« Non testée »).
+La page [État de l'installation](#etat-de-l-installation) et « Vérifier » comptent les clés à ressaisir.
 
 ## Dysfonctionnements
 
@@ -1096,8 +1279,10 @@ jeu d'essai** (notices fictives ; voir [Essayer J-ed](#essayer-j-ed)).
 - **Créer une sauvegarde** : sauvegarde vérifiée, copiée dans le dossier des sauvegardes.
 - **Restaurer une sauvegarde** : de préférence **dans une nouvelle installation** (rien d'existant n'est touché ;
   c'est la façon sûre d'essayer une sauvegarde). Dans une installation existante, sa base est remplacée : il faut
-  taper `RESTAURER`, et J-ed fait d'abord une sauvegarde de sécurité. Dans une nouvelle installation, les clés
-  d'API des IA ne sont pas reprises : saisissez-les de nouveau.
+  taper `RESTAURER`, et J-ed fait d'abord une sauvegarde de sécurité. Si la sauvegarde vient d'une **autre
+  installation de cet ordinateur**, l'assistant le reconnaît et propose de **reprendre sa clé de chiffrement**
+  (Oui conseillé) : les clés d'API des utilisateurs restent alors utilisables, personne n'a rien à ressaisir. Une
+  copie de l'ancien fichier `.env` est gardée à côté de lui. Voir [Sauvegardes et restauration](#sauvegardes).
 - **Mot de passe oublié** : choisissez le compte, tapez deux fois le nouveau mot de passe (10 caractères au moins).
   Il n'est écrit nulle part. Si le compte était bloqué par trop d'essais, attendez 15 minutes.
 - **Vérifier la migration** : après un passage sur un autre ordinateur.
@@ -1105,6 +1290,11 @@ jeu d'essai** (notices fictives ; voir [Essayer J-ed](#essayer-j-ed)).
   que l'on peut cocher toutes les deux : **faire d'abord une sauvegarde** (conseillé) et **réinitialisation
   complète** (efface aussi les paquets de langues Argos de l'essai, et ses images si aucune autre installation ne
   s'en sert ; l'essai reste alors arrêté : **Démarrer** le reconstruit).
+- **Montrer J-ed sur le réseau local** (ou **Revenir au mode local**, quand c'est déjà fait) : les autres
+  ordinateurs de la maison ou du bureau ouvrent J-ed en HTTPS, chacun avec son propre compte. Voir
+  [Montrer J-ed depuis un autre PC](#montrer-j-ed-sur-le-reseau).
+- **Exporter l'installation** et **Importer une installation** : passer J-ed sur un autre ordinateur (dossier de
+  migration, mot de passe conseillé). Voir [Passer J-ed sur un autre ordinateur](#changer-d-ordinateur).
 
 ### Derrière un proxy
 
@@ -1374,7 +1564,8 @@ powershell -ExecutionPolicy Bypass -File .\verifier-j-ed.ps1
 
 1. **Dossier et `.env`** : version, nom de l'installation, mots de passe renseignés, dossier des sauvegardes, lignes en
    double.
-2. **Docker et conteneurs** : les conteneurs attendus sont en service (Argos, et l'IA locale si elle est prévue).
+2. **Docker et conteneurs** : les conteneurs attendus sont en service (Argos, et l'IA locale si elle est prévue),
+   et le mode réseau local (voir [Montrer J-ed depuis un autre PC](#montrer-j-ed-sur-le-reseau)).
 3. **Adresse** : les pages répondent.
 4. **Fonctions de l'application** : chaque fonction est essayée avec des **données fictives**, sans modifier votre
    base.
@@ -1405,6 +1596,239 @@ Elle crée une **base temporaire** remplie de 50 000 notices fictives, mesure, p
 quelques minutes). Sur vos propres données, elle ne fait que des recherches en lecture seule. Le résultat donne,
 pour chaque mesure, la durée en millisecondes et le nombre de requêtes à la base. Option `--notices 10000` pour un
 essai plus court.
+
+## Montrer J-ed depuis un autre PC
+
+Ouvrir J-ed depuis les autres ordinateurs de la maison ou du bureau, en HTTPS, puis revenir au mode local.
+
+Par défaut, J-ed n'est joignable que depuis l'ordinateur où il est installé (**mode local**). Le **mode réseau local**
+le montre aux autres ordinateurs du même réseau (même box, même Wi-Fi) : chacun l'ouvre dans son navigateur, en
+**HTTPS**, par le port **8443**. Rien n'est ouvert vers Internet : J-ed refuse toute adresse qui n'est pas celle d'un
+réseau local.
+
+- **Plusieurs ordinateurs** peuvent ouvrir J-ed en même temps.
+- **Une personne, un compte** : chaque personne se connecte avec son propre compte J-ed (créé par l'administrateur,
+  voir [Comptes et rôles](#comptes-et-roles)). Ne partagez pas un compte : ses clés d'API, sa bibliothèque et
+  son historique sont personnels, et un compte n'est connecté qu'à un seul endroit à la fois (voir
+  [Mes sessions ouvertes](#sessions-ouvertes)). Depuis un autre ordinateur, la session se ferme après
+  30 minutes sans activité.
+- **Un seul port réseau** pour l'ordinateur : une seule installation peut être montrée à la fois. Si une autre l'est
+  déjà, l'assistant propose de la remettre d'abord en mode local.
+
+### Montrer J-ed sur le réseau local
+
+Sur l'ordinateur où J-ed est installé, dans l'assistant J-ed : choisissez l'installation dans la liste, puis
+**Opérations de maintenance → Montrer J-ed sur le réseau local** (sous Linux : menu 10, puis 7).
+
+1. Choisissez l'**adresse IP** de l'ordinateur à donner aux autres, s'il en a plusieurs (Wi-Fi et câble, par
+   exemple). Les adresses par le **nom de l'ordinateur** sont toujours proposées en plus.
+2. Cliquez sur **Montrer sur le réseau**. J-ed redémarre (une à deux minutes) avec son relais HTTPS.
+3. **Pare-feu de Windows** : la première fois, l'assistant crée la règle « J-ed – réseau local (port 8443) »,
+   réservée aux réseaux **privés**. Windows demande votre accord : répondez **Oui**.
+4. La fenêtre finale donne les **adresses** à taper sur les autres ordinateurs (bouton **Copier l'adresse**). Sur le
+   **Bureau**, l'assistant a posé le **certificat** (`J-ed-certificat-reseau-….crt`) et son **mode d'emploi**
+   (`J-ed-reseau-LISEZ-MOI-….html`). Sous Ubuntu, les deux fichiers sont aussi dans **Fichiers → Dossier
+   personnel → J-ed** : c'est de là qu'ils se copient le plus facilement vers un autre ordinateur ou une clé USB
+   (un fichier du Bureau d'Ubuntu ne se copie pas toujours directement).
+
+Un rappel orange (une ligne jaune sous Linux) reste affiché à l'accueil de l'assistant tant que J-ed est montré sur
+le réseau.
+
+### Sur chaque autre ordinateur
+
+1. Copiez-y le certificat et le mode d'emploi (clé USB, dossier partagé…).
+2. Ouvrez le mode d'emploi et suivez-le : il explique comment **importer le certificat**, une seule fois, pour
+   Windows (Edge, Chrome), Firefox et Ubuntu. Sans ce certificat, le navigateur affiche « Votre connexion n'est pas
+   privée ». Le mode d'emploi donne aussi l'**empreinte** du certificat, pour vérifier que c'est le bon.
+3. Tapez l'une des adresses (par exemple `https://nom-du-pc.local:8443`), puis connectez-vous avec **votre** compte.
+
+Le certificat ne change pas tant que l'installation existe : il reste valable après une mise à jour de J-ed, après
+un retour au mode local et si vous montrez J-ed de nouveau plus tard.
+
+### Revenir au mode local
+
+**Opérations de maintenance → Revenir au mode local** (le même bouton change de nom quand J-ed est montré). Les
+autres ordinateurs ne peuvent plus ouvrir J-ed ; sur l'ordinateur de J-ed, rien ne change. Rien n'est effacé. La
+règle du pare-feu est gardée : plus rien n'écoute sur ce port.
+
+### Si l'adresse IP change
+
+Une box redémarrée peut donner une autre adresse IP à l'ordinateur. Les adresses par le nom de l'ordinateur marchent
+encore ; pour l'adresse en chiffres : **Opérations de maintenance → Revenir au mode local → Mettre à jour les
+adresses**. J-ed reste montré sur le réseau, avec la nouvelle adresse. **Vérifier** (et le rappel de l'accueil)
+signalent ce changement.
+
+### Ce que dit « Vérifier »
+
+[Vérifier l'installation](#verifier-l-installation) ajoute des lignes au chapitre « Docker et conteneurs » :
+
+| Ligne | Ce qu'elle veut dire |
+| --- | --- |
+| Réseau local : mode local | J-ed n'est joignable que depuis cet ordinateur (normal) |
+| Réseau local : ouvert aux autres ordinateurs | Le relais HTTPS répond ; les adresses sont rappelées |
+| Réseau local : relais arrêté | Les autres ordinateurs ne joignent pas J-ed : démarrez J-ed (`docker compose up -d`) |
+| Adresse IP | L'ordinateur n'a plus l'adresse donnée aux autres : mettez à jour les adresses |
+| Pare-feu de Windows | La règle « J-ed – réseau local (port 8443) » manque : mettez à jour les adresses, elle est recréée |
+| Type de réseau | Le réseau est « public » dans Windows : son pare-feu bloque J-ed (voir ci-dessous) |
+
+### Réseau « public » ou « privé »
+
+Windows classe chaque réseau en **public** (café, gare, hôtel : l'ordinateur s'y cache) ou **privé** (maison,
+bureau). Sur un réseau public, le pare-feu bloque J-ed, et c'est voulu. Si c'est votre réseau de la maison ou du
+bureau : **Paramètres → Réseau et Internet**, choisissez le réseau (Wi-Fi ou Ethernet), puis **Type de profil
+réseau : Privé**. L'assistant ne change jamais ce réglage lui-même. Sur un réseau d'entreprise, demandez au service
+informatique d'autoriser le port 8443.
+
+Sous Ubuntu, si le pare-feu ufw est actif, autorisez le port : `sudo ufw allow 8443/tcp`.
+
+### Si l'autre ordinateur passe par un proxy
+
+Sur un réseau d'entreprise ou d'école, le navigateur passe souvent par un **proxy**, qui ne sait pas joindre les
+ordinateurs de votre réseau : l'autre ordinateur affiche alors une page d'erreur du proxy, ou attend sans fin, alors
+que « Vérifier » ne signale rien. Sur **l'autre ordinateur**, ajoutez l'adresse de J-ed aux exceptions du proxy, par
+exemple `192.168.1.20;*.local` (l'adresse en chiffres, puis les noms en `.local`) :
+
+- **Windows** : Paramètres → Réseau et Internet → Proxy → « Configuration manuelle du proxy » (bouton Configurer ou
+  Modifier, selon la version de Windows) ; zone des adresses pour lesquelles le proxy n'est pas utilisé (entrées
+  séparées par des points-virgules) ; Enregistrer.
+- **Ubuntu** : Paramètres → Réseau → Proxy réseau → « Hôtes à ignorer » (entrées séparées par des virgules).
+- **Firefox réglé à part** : Paramètres → Général → Paramètres réseau → « Paramètres… » → « Pas de proxy pour ».
+
+Fermez puis rouvrez le navigateur. Le mode d'emploi posé sur le Bureau le rappelle (« Si ça ne marche pas »).
+
+## Passer J-ed sur un autre ordinateur
+
+Déménager J-ed (données, comptes, clés d'API) sur un nouvel ordinateur, Windows ou Linux, sans rien perdre.
+
+Cette page explique comment passer J-ed d'un ordinateur à un autre : de Windows à Windows, de Windows à Linux, ou
+l'inverse. On ne copie pas les dossiers de Docker : on fait une **sauvegarde** sur l'ancien ordinateur, puis on la
+**restaure** dans une **nouvelle installation** sur le nouveau. L'ancien ordinateur n'est jamais modifié : gardez-le
+tel quel tant que tout n'est pas vérifié sur le nouveau.
+
+**Ce qui suit la sauvegarde** : les notices, la bibliothèque, les dossiers, les traductions, les comptes et leurs
+réglages, les fichiers importés et les exports.
+
+**Ce qui ne la suit pas** :
+- les **deux clés secrètes** du fichier `.env` (`DJANGO_SECRET_KEY` et `AI_KEYS_ENCRYPTION_KEY`) : l'étape 5 les
+  recopie ;
+- les **paquets de traduction Argos** et les **modèles d'IA locale** : « Exporter » peut les emporter ; sinon, ils se
+  retéléchargent sur le nouvel ordinateur (Traduction → Moteurs → Moteurs locaux).
+
+### Le plus simple : « Exporter » puis « Importer »
+
+1. Sur l'ancien ordinateur, dans l'assistant J-ed : choisissez l'installation, puis **Opérations de maintenance →
+   Exporter l'installation** (menu Linux : 10, puis 8). Choisissez où créer le dossier de migration (clé USB, disque
+   externe), les paquets à emporter, et **un mot de passe** (conseillé). Les comptes qui ont des clés d'API peuvent
+   être prévenus au passage. Rien n'est modifié ni effacé sur l'ancien ordinateur.
+2. Copiez le dossier `J-ed-migration-…` **entier** sur le nouvel ordinateur, **tel quel** : n'en retirez, ne renommez
+   et ne modifiez **aucun fichier**, pas même le mode d'emploi. Chaque fichier compte (voir plus bas).
+3. Sur le nouvel ordinateur, après avoir installé Docker et l'assistant (guide « Avant de commencer ») :
+   **Opérations de maintenance → Importer une installation** (menu Linux : 10, puis 9), choisissez le dossier, tapez
+   le mot de passe. L'assistant contrôle chaque fichier, crée une **nouvelle installation**, y reprend les deux clés
+   secrètes, restaure la sauvegarde, recopie les paquets, puis vérifie la migration. Si l'ancienne installation se
+   servait de l'**IA locale**, la nouvelle l'a aussi : l'import l'active, puis recopie ses modèles s'ils ont été
+   emportés (sinon, ils sont à retélécharger).
+4. Connectez-vous avec votre compte habituel : personne n'a de clé d'API à ressaisir.
+
+Le dossier de migration contient une sauvegarde neuve et vérifiée, les deux clés secrètes du `.env` (chiffrées par le
+mot de passe s'il y en a un), les paquets choisis, la liste des fichiers avec leurs empreintes (`migration.json` :
+l'import refuse un fichier abîmé ou modifié) et un mode d'emploi (`LISEZ-MOI.html`).
+
+**Tous ces fichiers sont nécessaires.** À l'import, l'assistant contrôle chacun des fichiers listés dans
+`migration.json` (nom, taille, empreinte) : s'il en manque un (« Fichier manquant »), ou si l'un a changé
+(« Fichier abîmé ou modifié »), le dossier est refusé et **rien n'est créé**. Il suffit alors de recopier le dossier
+complet depuis l'ancien ordinateur (ou de refaire l'export). Sur une clé USB, attendez la fin de la copie et
+« éjectez » la clé avant de la retirer : une copie interrompue donne un fichier abîmé.
+
+**Sans le mot de passe,
+l'import est impossible** : notez-le. Sans mot de passe, les clés secrètes sont lisibles dans le dossier : gardez-le
+en lieu sûr, et effacez-le une fois la migration vérifiée. La sauvegarde elle-même n'est pas chiffrée, comme toutes
+les sauvegardes de J-ed.
+
+L'import refuse une sauvegarde faite par une version de J-ed plus récente que la nouvelle installation : installez la
+même version, ou une plus récente. L'assistant le vérifie **avant** de créer la nouvelle installation, et propose
+l'archive de sa propre version quand elle est à côté de lui (ou dans Téléchargements) : la dernière version publiée
+sur GitHub peut être plus ancienne que celle de l'ancien ordinateur.
+
+### Pas à pas, sans « Exporter / Importer »
+
+Les mêmes étapes, à la main, avec les outils habituels.
+
+### 1. Prévenir les utilisateurs
+
+**Administration → Sauvegardes → Prévenir avant un changement d'ordinateur** (date facultative). Chaque compte qui a
+des clés d'API (IA, DeepL, Google) reçoit une notification : garder une copie de ses clés, au cas où il faudrait les
+ressaisir. Les clés ne sont jamais montrées.
+
+### 2. Faire une sauvegarde sur l'ancien ordinateur
+
+Dans l'assistant J-ed : choisissez l'installation, puis **Opérations de maintenance → Créer une sauvegarde** (sous
+Linux, dans le menu : 10, puis 1).
+Le nom du fichier dit d'où il vient, par exemple `sauvegarde-20261203-061000-full-2.0.4-windows.tar` : date, version
+de J-ed, système.
+
+### 3. Copier la sauvegarde sur le nouvel ordinateur
+
+Clé USB, disque externe ou dossier partagé. Copiez **un seul fichier**, le `.tar` de l'étape 2.
+
+### 4. Installer J-ed sur le nouvel ordinateur
+
+Suivez le guide « Avant de commencer » (Windows ou Linux), puis faites une **nouvelle installation** avec l'assistant
+ou le menu. Prenez la même version de J-ed que l'ancien ordinateur, ou une plus récente : une sauvegarde d'une version
+plus ancienne est mise à niveau au démarrage, jamais l'inverse.
+
+À la fin de l'installation, **ne créez pas de compte** dans J-ed : la sauvegarde apporte vos comptes. Fermez
+simplement la fenêtre de fin d'installation.
+
+### 5. Recopier les deux clés secrètes
+
+À faire **avant** la restauration : les clés d'API restent alors lisibles et personne n'a rien à ressaisir.
+
+1. Sur l'ancien ordinateur, ouvrez le fichier `.env` du dossier de l'installation (sous Windows : clic droit →
+   Ouvrir avec → Bloc-notes ; sous Linux : l'éditeur de texte, en affichant les fichiers cachés).
+2. Recopiez les deux lignes `DJANGO_SECRET_KEY=…` et `AI_KEYS_ENCRYPTION_KEY=…` (dans un fichier texte sur la clé
+   USB, par exemple ; effacez-le ensuite : ce sont des secrets).
+3. Sur le nouvel ordinateur, ouvrez le `.env` de la nouvelle installation et **remplacez** ces deux lignes par
+   celles de l'ancien. Ne touchez à aucune autre ligne (en particulier `POSTGRES_PASSWORD` et
+   `COMPOSE_PROJECT_NAME`).
+4. Dans l'assistant ou le menu : **Arrêter**, puis **Démarrer** (un simple redémarrage ne relit pas le `.env`).
+
+### 6. Restaurer la sauvegarde
+
+**Opérations de maintenance → Restaurer une sauvegarde** (menu Linux : 10, puis 3), choisissez le fichier, puis
+**dans l'installation choisie** : la nouvelle installation de l'étape 4 (sa base, encore vide, est remplacée).
+L'assistant affiche l'origine de la sauvegarde (version de J-ed, système, installation, date), puis demande de taper
+`RESTAURER`. Connectez-vous ensuite avec votre compte habituel.
+
+### 7. Vérifier
+
+- **Opérations de maintenance → Vérifier la migration** (menu Linux : 10, puis 5) : nombre de notices, d'entrées de la bibliothèque, de
+  dossiers, de comptes. Comparez avec l'ancien ordinateur.
+- **Vérifier** : chaque fonction est essayée ; la ligne « Clés d'API » doit être sans clé à ressaisir.
+- Réinstallez les paquets Argos dont vous avez besoin (Traduction → Moteurs → Moteurs locaux).
+- Si l'ancienne installation se servait de l'IA locale, activez-la dans la nouvelle, puis réinstallez ses modèles :
+  voir [Moteurs locaux](#moteurs-locaux), « Activer l'IA locale ».
+
+Gardez l'ancien ordinateur et sa sauvegarde jusqu'à ce que tout soit vérifié.
+
+### Et si l'étape 5 a été oubliée ?
+
+Rien n'est perdu. Les clés d'API, illisibles avec une autre clé de chiffrement, sont marquées **« à ressaisir »** :
+J-ed ne les propose plus et prévient chaque titulaire. Deux solutions :
+- recopier la ligne `AI_KEYS_ENCRYPTION_KEY` de l'ancien ordinateur dans le `.env`, puis **Arrêter** et
+  **Démarrer** : les clés redeviennent utilisables toutes seules ;
+- ou chaque utilisateur ressaisit ses clés dans ses réglages (IA → Fournisseurs, Traduction → Moteurs).
+
+Sans la ligne `DJANGO_SECRET_KEY`, il suffit de se reconnecter.
+
+### Windows vers Linux, et l'inverse
+
+Le format de la sauvegarde est le même sous les deux systèmes : elle est faite dans le conteneur de J-ed, qui tourne
+toujours sous Linux. Les essais de la recette 2.0.3 ont réussi dans les deux sens. Deux précautions :
+- en recopiant les deux lignes, ne recopiez pas d'espace ni de guillemet en trop ;
+- sous Linux, le fichier `.env` est réservé à votre compte : ouvrez-le avec votre compte, jamais en `sudo`.
+
+Voir aussi [Sauvegardes](#sauvegardes) et [L'assistant J-ed](#assistant-j-ed).
 
 ## Dépannage après une mise à jour
 
@@ -1583,6 +2007,45 @@ Les mots de J-ed, en une phrase chacun.
 ## Historique des versions
 
 Évolutions et améliorations de J-ed, version par version.
+
+### Version 2.0.4 (8 décembre 2026)
+
+Montrer J-ed aux autres ordinateurs de la maison ou du bureau, le passer sur un autre ordinateur, et savoir où votre
+compte est connecté. Vos données sont gardées : la mise à jour ajoute seulement les réglages des sessions.
+
+- **Montrer J-ed sur le réseau local** (assistant J-ed, Opérations de maintenance) : les autres ordinateurs du réseau
+  ouvrent J-ed par une adresse comme `https://nom-du-pc.local:8443`, en connexion chiffrée, chaque personne avec son
+  propre compte. L'assistant règle le pare-feu de Windows (avec votre accord) et pose sur le Bureau le certificat et
+  un mode d'emploi pour les autres ordinateurs ; « Revenir au mode local » referme. Une seule installation ouverte au
+  réseau à la fois (aide « Montrer J-ed depuis un autre PC »).
+- **Mes sessions ouvertes** (menu à votre nom) : où votre compte est connecté ; fermer une session, ou toutes les
+  autres. **Par défaut, une seule session par compte** : se connecter ailleurs ferme la session précédente, qui le
+  dit à sa prochaine page.
+- **Attention, même sur un seul ordinateur** : ouvrir J-ed avec le même compte dans un **deuxième navigateur** (par
+  exemple Firefox après Edge) ferme la session du premier. Si vous travaillez ainsi, l'administrateur peut autoriser
+  plusieurs sessions (Paramètres, pour tous, ou dans la fiche d'un compte).
+- **Depuis un autre ordinateur du réseau**, une session se ferme après 30 minutes sans activité (réglable dans les
+  Paramètres), avec un avertissement 5 minutes avant et un bouton « Rester connecté ». Jamais sur l'ordinateur où
+  J-ed est installé.
+- **Passer J-ed sur un autre ordinateur** : « Exporter l'installation » prépare un dossier (clé USB, disque externe)
+  avec une sauvegarde vérifiée, les deux clés secrètes protégées par un mot de passe et, si vous le voulez, la
+  traduction hors ligne et les modèles d'IA locale. Sur l'autre ordinateur, « Importer une installation » contrôle
+  chaque fichier et recrée J-ed à l'identique, clés d'API comprises, IA locale aussi si l'ancienne installation s'en
+  servait. De Windows vers Linux aussi, et l'inverse (aide « Passer J-ed sur un autre ordinateur »).
+- **Prévenir avant un changement d'ordinateur** (Administration → Sauvegardes) : chaque compte qui a des clés d'API
+  reçoit une notification l'invitant à en garder une copie.
+- **Clés d'API « à ressaisir »** : une clé qui ne peut pas être lue après une restauration (par exemple sur un autre
+  ordinateur) n'est jamais effacée ; elle porte l'étiquette « À ressaisir » et son titulaire est prévenu. Sur le même
+  ordinateur, l'assistant propose de reprendre la clé de chiffrement de l'installation d'origine : rien à ressaisir.
+- **Activer l'IA locale** : l'aide « Moteurs locaux » le montre pas à pas, sous Windows et sous Linux. Sous Linux,
+  le fichier de réglages `.env` est maintenant écrit comme les autres fichiers Linux : il se modifie sans surprise
+  avec les outils habituels.
+- **Plus sûr après un changement d'ordinateur** : l'historique des installations et les vérifications distinguent
+  ce qui vient de l'ancien ordinateur ; vous êtes prévenu des bonnes clés d'API à ressaisir ; le navigateur ne
+  remplit plus de lui-même les champs de clé avec un mot de passe mémorisé.
+- **Nom des sauvegardes** : il dit la version de J-ed et le système (par exemple
+  `sauvegarde-20261204-101500-full-2.0.4-windows.tar`) ; avant une restauration, l'assistant affiche d'où vient la
+  sauvegarde.
 
 ### Version 2.0.3 (2 décembre 2026)
 

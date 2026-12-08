@@ -12,6 +12,7 @@ from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from apps.ai.cles import GARDER_CLE
 from apps.ai.crypto import encrypt_secret, encryption_available
 from apps.ai.models import PROVIDERS as AI_PROVIDERS
 from apps.ai.models import AIProviderCredential
@@ -22,7 +23,7 @@ from apps.core.permissions import researcher_required
 from ..engines.base import TranslationEngineError
 from ..engines.registry import ENGINE_CLASSES, get_engine
 from .. import argos_packages, terms
-from ..forms import EngineSettingForm, PreferenceForm
+from ..forms import EngineSettingForm, PreferenceForm, message_ia_ignoree
 from ..journal import record_translation_error
 from ..models import SETTING_ENGINES, EngineSetting
 
@@ -97,6 +98,10 @@ def engine_save(request, code):
         messages.info(request, f"Clé {label} effacée du serveur.")
         return redirect("translation:engines")
     if action == "test":
+        if setting.status == "a_ressaisir":  # 2.0.4 (lot 1) : clé illisible ici, jamais écrasée par un test
+            messages.warning(request, f"La clé {label} ne peut pas être relue sur cette installation : "
+                                      "saisissez-la de nouveau.")
+            return redirect("translation:engines")
         engine = get_engine(code, user)
         try:
             message = engine.test()
@@ -125,6 +130,7 @@ def engine_save(request, code):
             return redirect("translation:engines")
         setting.status = "untested"
         setting.quota_info = {}
+        setting.last_tested_at = None  # 2.0.4-rc3 (R7) : la date d'un essai de l'ancienne clé ne vaut pas pour la nouvelle
     if "plan" in form.cleaned_data:
         if form.cleaned_data["plan"] != setting.plan:
             setting.status = "untested" if setting.has_key else setting.status
@@ -135,7 +141,7 @@ def engine_save(request, code):
     log_action(request, "translation.engine_saved", setting,
                f"{label} : {'clé enregistrée (chiffrée), ' if key else ''}actif={setting.enabled}")
     messages.success(request, f"Réglage {label} enregistré." + (" Clé chiffrée ; elle ne sera plus affichée. "
-                                                                "Testez la connexion." if key else "")
+                                                                "Testez la connexion. " + GARDER_CLE if key else "")
                      + " Aucune traduction n'a été lancée.")
     return redirect("translation:engines")
 
@@ -150,6 +156,8 @@ def preferences_save(request):
         log_action(request, "translation.preferences", pref,
                    f"Moteur par défaut : {pref.default_engine or '—'} ; deuxième : {pref.second_engine or '—'}")
         messages.success(request, "Choix des moteurs enregistré. Aucune traduction n'a été lancée.")
+        for label in form.ia_ignoree:  # 2.0.4-rc3 (R5) : le choix disparaissait sans explication
+            messages.warning(request, message_ia_ignoree(label))
     else:
         messages.error(request, "Choix non enregistré : "
                        + "; ".join(e for errs in form.errors.values() for e in errs))

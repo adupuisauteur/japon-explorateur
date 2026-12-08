@@ -185,6 +185,39 @@ class UpdateScriptRunTests(SimpleTestCase):
         env = (self.destination() / ".env").read_text(encoding="utf-8-sig")
         self.assertIn("\nCOMPOSE_PROFILES=argos\n", env)
         self.assertIn("ligne COMPOSE_PROFILES=argos ajoutée", result.stdout)
+        self.assertIn("\nJED_SYSTEME=linux\n", env, "2.0.4 (lot 3) : système ajouté au .env repris")
+        self.assertEqual(env.count("JED_SYSTEME="), 1)
+        self.assertNotIn("\r", (self.destination() / ".env").read_bytes().decode("utf-8"),
+                         "2.0.4-rc4 (R17) : lignes ajoutées avec les fins de ligne du fichier")
+
+    def test_added_lines_keep_the_line_endings_of_the_file(self):
+        """2.0.4-rc4 (R17) : Add-Content mêlait « \\r\\n » et « \\n » ; un .env en fins de ligne Windows les garde."""
+        import re
+        fonction = re.search(r"function Ajouter-Env.*?\r?\n}\r?\n", SCRIPT.read_text(encoding="utf-8-sig"), flags=re.S).group(0)
+        for depart, sous_linux, attendu in (
+                (b"A=1\r\nB=2\r\n", "$true", b"A=1\r\nB=2\r\n\r\n# note\r\nC=3\r\n"),
+                (b"A=1\nB=2", "$true", b"A=1\nB=2\n\n# note\nC=3\n"),
+                (b"A=1\nB=2\n", "$false", b"A=1\nB=2\n\n# note\nC=3\n"),
+                (b"", "$false", b"\r\n# note\r\nC=3\r\n")):
+            with self.subTest(depart=depart, sous_linux=sous_linux):
+                f = self.tmp / "essai.env"
+                f.write_bytes(depart)
+                r = subprocess.run([PWSH, "-NoProfile", "-NonInteractive", "-Command",
+                                    f"$SousLinux = {sous_linux}; {fonction}; Ajouter-Env '{f}' @('# note', 'C=3')"],
+                                   capture_output=True, text=True, timeout=60)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(f.read_bytes(), attendu)
+
+    def test_system_line_of_another_computer_is_corrected(self):
+        """2.0.4 (lot 3) : un .env venu d'un ordinateur Windows (migration) prend le système de celui-ci."""
+        # (fins de ligne LF : le faux docker ne lit pas les CRLF)
+        self.write_env(f"COMPOSE_PROJECT_NAME=jed-essai\nWEB_PORT=8000\nJED_SYSTEME=windows\n"
+                       f"POSTGRES_PASSWORD={SECRET_FICTIF}\n")
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        brut = (self.destination() / ".env").read_bytes().decode("utf-8-sig")
+        self.assertIn("\nJED_SYSTEME=linux\nPOSTGRES_PASSWORD=", brut, "seule la ligne change, fins de ligne gardées")
+        self.assertEqual(brut.count("JED_SYSTEME="), 1)
 
     def test_existing_profiles_line_is_respected(self):
         for line, message in (("COMPOSE_PROFILES=hors-ligne", ""), ("COMPOSE_PROFILES=", "Argos reste désactivé")):

@@ -22,3 +22,7 @@ compétente.
 
 Chaque clé d'IA ou de DeepL est **personnelle** : un chercheur saisit la sienne ; elle n'est jamais visible des
 autres comptes, administrateur compris.
+
+**Sessions** (2.0.4) : la fiche d'un compte montre ses sessions ouvertes (bouton **Fermer**) et permet une règle
+particulière (sessions, déconnexion sans activité depuis le réseau local). Voir
+[Mes sessions ouvertes](aide:sessions-ouvertes).

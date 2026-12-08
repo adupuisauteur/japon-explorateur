@@ -34,7 +34,10 @@ FUNCTIONS = [
 class AIProviderCredential(models.Model):
     """Clé API d'un utilisateur. Chiffrée au repos ; jamais renvoyée au navigateur."""
 
-    STATUS = [("untested", "Non testée"), ("ok", "Connexion réussie"), ("error", "Erreur"), ("revoked", "Révoquée")]
+    # 2.0.4 (D5) : « À ressaisir » = clé chiffrée avec une autre clé de chiffrement (sauvegarde restaurée sur une
+    # autre installation) ; gardée telle quelle, jamais effacée, plus proposée tant qu'elle reste illisible.
+    STATUS = [("untested", "Non testée"), ("ok", "Connexion réussie"), ("error", "Erreur"), ("revoked", "Révoquée"),
+              ("a_ressaisir", "À ressaisir")]
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="ai_credentials", on_delete=models.CASCADE)
     provider = models.CharField(max_length=30, choices=PROVIDERS)
@@ -55,7 +58,7 @@ class AIProviderCredential(models.Model):
 
     @property
     def is_configured(self):
-        return bool(self.encrypted_key) and self.status != "revoked"
+        return bool(self.encrypted_key) and self.status not in ("revoked", "a_ressaisir")
 
 
 class AIPreferenceProfile(models.Model):

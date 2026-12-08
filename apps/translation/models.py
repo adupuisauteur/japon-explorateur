@@ -29,7 +29,9 @@ ENGINES = [
     ("deepl", "DeepL"),
     ("google_basic", "Google Traduction (Basic)"),
     ("argos", "Argos Translate (local)"),
-    ("ai", "Intelligence artificielle en ligne"),
+    # 2.0.4-rc3 (R4, recette du 07/12 ; nom choisi par l'utilisateur) : sans « en ligne », qui faisait croire à une
+    # connexion obligatoire ; c'est le fournisseur (en ligne, ou IA locale) qui dit où le texte est traité.
+    ("ai", "Intelligence artificielle"),
 ]
 #: Moteurs dont la clé ou le réglage est géré dans le module (les clés IA restent dans IA → Fournisseurs).
 SETTING_ENGINES = [e for e in ENGINES if e[0] != "ai"]
@@ -156,7 +158,9 @@ class EngineChoiceMixin(models.Model):
 class EngineSetting(models.Model):
     """Réglage d'un moteur (DeepL, Google, Argos) pour un utilisateur. Clé chiffrée, jamais renvoyée au navigateur."""
 
-    STATUS = [("untested", "Non testé"), ("ok", "Test réussi"), ("error", "Erreur"), ("revoked", "Clé effacée")]
+    # 2.0.4 (D5) : « À ressaisir », comme pour les clés des IA (apps.ai.cles).
+    STATUS = [("untested", "Non testé"), ("ok", "Test réussi"), ("error", "Erreur"), ("revoked", "Clé effacée"),
+              ("a_ressaisir", "À ressaisir")]
     PLANS = [("free", "Offre gratuite"), ("pro", "Offre payante")]
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="translation_engines", on_delete=models.CASCADE)
@@ -181,7 +185,7 @@ class EngineSetting(models.Model):
 
     @property
     def has_key(self):
-        return bool(self.encrypted_key) and self.status != "revoked"
+        return bool(self.encrypted_key) and self.status not in ("revoked", "a_ressaisir")
 
 
 class TranslationPreference(EngineChoiceMixin):

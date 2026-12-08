@@ -1,0 +1,33 @@
+# J-ed 2.0.4 (lot 2) — relais HTTPS du mode « réseau local » (service « caddy », profil « reseau »).
+#
+# Il sert à montrer J-ed depuis un autre ordinateur du réseau local. Jamais ouvert à Internet.
+# - Les adresses (nom de l'ordinateur, adresse IP, localhost) viennent de JED_RESEAU_ADRESSES, écrit dans le .env par
+#   l'assistant ou le menu (« Montrer J-ed sur le réseau local »).
+# - Certificats faits par Caddy lui-même (autorité locale, gardée dans le volume caddy-data) : rien n'est demandé à
+#   Internet. Le certificat racine est copié sur le Bureau, pour l'importer sur l'autre ordinateur.
+# - Seules les connexions venues d'un réseau privé (box, entreprise) sont acceptées ; les autres sont coupées.
+# - Chaque demande relayée porte le jeton JED_RESEAU_JETON : J-ed sait ainsi qu'elle vient du réseau, et en HTTPS.
+#   Un en-tête du même nom envoyé par le navigateur est remplacé.
+
+{
+	# Pas d'interface d'administration, pas d'écoute HTTP (port 80), pas d'installation du certificat dans le conteneur.
+	admin off
+	auto_https disable_redirects
+	local_certs
+	skip_install_trust
+	# Un navigateur qui ouvre une adresse IP (https://192.168.1.20:8443) n'indique aucun nom (SNI) ; et, derrière
+	# Docker, Caddy ne voit pas l'adresse sur laquelle il est appelé. Ce réglage lui dit quel certificat présenter :
+	# celui de l'adresse IP choisie (JED_RESEAU_SNI). Constat des Essais Docker du 02/12 (« tlsv1 alert internal error »).
+	default_sni {$JED_RESEAU_SNI:localhost}
+}
+
+{$JED_RESEAU_ADRESSES:https://localhost:8443} {
+	tls internal
+
+	@hors_reseau_prive not remote_ip private_ranges
+	abort @hors_reseau_prive
+
+	reverse_proxy web:8000 {
+		header_up X-Jed-Reseau {$JED_RESEAU_JETON:absent}
+	}
+}

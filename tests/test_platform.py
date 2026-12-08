@@ -39,6 +39,11 @@ class PlatformTests(AppTestCase):
                 r.get_absolute_url(), c.get_absolute_url(), "/recherche/historique/", "/recherche/enregistrees/",
                 "/comptes/mon-compte/", "/comptes/utilisateurs/", "/bibliotheque/corrections/", "/notices/corbeille/",
                 "/hors-ligne/"]
+        # 2.0.4 (lot 2 bis, D10) : une seule session par compte par défaut ; ce test ouvre trois navigateurs du même
+        # compte (bureau, mobile, puis self.client) : plusieurs sessions permises ici.
+        from apps.core.models import AppSettings
+
+        AppSettings.objects.update_or_create(pk=1, defaults={"sessions_multiples": True})
         for ua in ("Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0", MOBILE_UA):
             client = Client(HTTP_USER_AGENT=ua)
             client.force_login(self.admin)

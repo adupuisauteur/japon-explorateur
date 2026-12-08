@@ -277,6 +277,9 @@ class InvitationTests(ClientMixin, AppTestCase):
         self.assertEqual(A.memory_warning(None), "")
 
 
+# 2.0.4-rc5 (R27, recette du 08/12) : ces tests supposent Argos installé ; dans le conteneur d'une installation faite
+# sans Argos (« Vérifier » avec les tests), COMPOSE_PROFILES le disait absent et la case n'était pas proposée.
+@override_settings(ARGOS_SERVICE_INSTALLE=True)
 class FirstRunTests(ClientMixin, AppTestCase):
     def setUp(self):
         super().setUp()

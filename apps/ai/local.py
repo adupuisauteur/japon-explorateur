@@ -87,7 +87,8 @@ def credential_for(user):
     """Accès à l'IA locale pour cet utilisateur (aucune clé : le service local n'en demande pas)."""
     cred, _ = AIProviderCredential.objects.get_or_create(
         user=user, provider=PROVIDER, defaults={"encrypted_key": NO_KEY, "status": "ok"})
-    if cred.encrypted_key != NO_KEY:
+    # 2.0.4-rc2 : aussi un accès marqué « à ressaisir » par la 2.0.4-rc1 (l'IA locale n'a pas de clé).
+    if cred.encrypted_key != NO_KEY or cred.status == "a_ressaisir":
         cred.encrypted_key, cred.status = NO_KEY, "ok"
         cred.save(update_fields=["encrypted_key", "status"])
     return cred

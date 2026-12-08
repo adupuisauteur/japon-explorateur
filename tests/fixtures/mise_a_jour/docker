@@ -25,6 +25,10 @@ case "$*" in
       echo "permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock" >&2; exit 1
     fi
     exit "${FAKE_DOCKER_INFO:-0}" ;;
+  "info --format {{.MemTotal}}|{{.NCPU}}|{{.ServerVersion}}")
+    # 2.0.4 (lot 2b) : verifier-j-ed.ps1 (mémoire, cœurs, version de Docker), pour aller jusqu'au chapitre 2.
+    [ "${FAKE_DOCKER_INFO:-0}" != 0 ] && exit 1
+    echo "8589934592|4|29.9.3"; exit 0 ;;
   "compose ls -a --format json")
     # 2.0.2 (assistant) : projets Compose connus de Docker, au format JSON de « docker compose ls ».
     printf '%s\n' "${FAKE_COMPOSE_LS:-[]}"; exit "${FAKE_COMPOSE_LS_CODE:-0}" ;;
@@ -48,14 +52,50 @@ case "$*" in
     echo "Base restaurée."
     # 2.0.2-rc5 (R17) : ligne technique réelle de restore_backup, traduite par l'assistant.
     [ -n "${FAKE_RESTORE_TEXTE:-}" ] && echo "$FAKE_RESTORE_TEXTE"
+    # 2.0.4 (lot 1) : bilan des clés d'API (FAKE_CLES = « total illisibles », absent : J-ed plus ancien).
+    if [ -n "${FAKE_CLES:-}" ]; then
+      set -- $FAKE_CLES
+      echo "Clés d'API : $2 clé(s) sur $1 ne sont pas lisibles ici (sauvegarde faite sur une autre installation)."
+      echo "JED-CLES total=$1 illisibles=$2"
+    fi
+    exit 0 ;;
+  "compose exec -T web python manage.py essayer_cle_chiffrement")
+    # 2.0.4 (lot 1) : les clés essayées arrivent sur l'entrée standard ; gardées à part pour le vérifier. Seule
+    # FAKE_CLE_BONNE relit les FAKE_CLES_TOTAL clés d'API.
+    rang=0; : > "${FAKE_DOCKER_LOG%/*}/cles-recues"
+    while IFS= read -r cle; do
+      [ -z "$cle" ] && continue
+      echo "$cle" >> "${FAKE_DOCKER_LOG%/*}/cles-recues"
+      if [ "$cle" = "${FAKE_CLE_BONNE:-}" ]; then n="${FAKE_CLES_TOTAL:-2}"; else n=0; fi
+      echo "JED-CLE-CANDIDATE $rang $n ${FAKE_CLES_TOTAL:-2}"; rang=$((rang + 1))
+    done
     exit 0 ;;
   "compose restart") exit 0 ;;
+  # 2.0.4 (lot 3b) : exporter / importer l'installation.
+  "compose restart "*) exit 0 ;;
+  "compose exec -T web python manage.py prevenir_migration"*)
+    if [ -n "${FAKE_PREVENIR_TEXTE:-}" ]; then printf '%b\n' "$FAKE_PREVENIR_TEXTE"; else
+    echo "2 compte(s) prévenu(s)."; echo "JED-PREVENUS n=2 deja=0"; fi; exit "${FAKE_PREVENIR:-0}" ;;
+  "compose --profile "*" run --rm --no-deps --user root --volume "*)
+    # Conteneur temporaire qui copie un volume vers une archive (tar -cf) ou l'inverse (tar -xf).
+    hote=$(printf '%s' "$*" | sed -n 's/.* --volume \(.*\):\/migration .*/\1/p')
+    case "$*" in
+      *"tar -cf /migration/"*)
+        f=$(printf '%s' "$*" | sed -n 's/.*tar -cf \/migration\/\([^ ]*\).*/\1/p')
+        [ "${FAKE_RUN:-0}" = 0 ] && printf 'paquets-fictifs' > "$hote/$f" ;;
+      *"tar -xf /migration/"*)
+        f=$(printf '%s' "$*" | sed -n 's/.*tar -xf \/migration\/\([^ ]*\).*/\1/p')
+        [ -f "$hote/$f" ] && cp "$hote/$f" "${FAKE_DOCKER_LOG%/*}/importe-$f" ;;
+    esac
+    exit "${FAKE_RUN:-0}" ;;
   "volume ls -q")
     for v in ${FAKE_VOLUMES:-}; do echo "$v"; done; exit 0 ;;
   "volume ls --format {{.Name}}")
     for v in ${FAKE_VOLUMES:-}; do echo "$v"; done; exit 0 ;;
   "compose ps --services --status running")
-    printf 'db\nredis\nweb\nworker\nbeat\n'; [ "${FAKE_ARGOS:-0}" = 1 ] && echo argos; exit 0 ;;
+    printf 'db\nredis\nweb\nworker\nbeat\n'; [ "${FAKE_ARGOS:-0}" = 1 ] && echo argos
+    [ "${FAKE_CADDY:-0}" = 1 ] && echo caddy   # 2.0.4 (lot 2b) : relais du mode réseau en service
+    exit 0 ;;
   "compose exec -T web python manage.py backup --verify")
     # Réponses telles que les lit Windows PowerShell 5.1 avec la page de code 850 (constat du 15 novembre 2026)
     if [ "${FAKE_BACKUP:-ok}" = "accents-abimes" ]; then
@@ -135,6 +175,14 @@ case "$*" in
         fi ;;
     esac
     echo "curl: (7) Failed to connect to localhost port 8000: Connection refused" >&2; exit 7 ;;
+  "compose exec -T web curl -fsk -o /dev/null --max-time 10 --connect-to localhost:"*":caddy:"*" https://localhost:"*"/sante/")
+    # 2.0.4 (lot 2) : le relais HTTPS du mode réseau répond-il ? (FAKE_RELAIS=ko : jamais)
+    [ "${FAKE_RELAIS:-ok}" = ko ] && { echo "curl: (7) Failed to connect to caddy" >&2; exit 7; }
+    exit 0 ;;
+  "compose cp caddy:/data/caddy/pki/authorities/local/root.crt "*)
+    # 2.0.4 (lot 2) : certificat racine fictif de l'autorité locale de Caddy.
+    shift 3; printf -- '-----BEGIN CERTIFICATE-----\nFICTIF\n-----END CERTIFICATE-----\n' > "$1"; exit 0 ;;
+  "compose --profile reseau rm -s -f caddy") exit 0 ;;
   "compose exec -T web python manage.py etat_installation --json")
     niveau=ok; [ "${FAKE_ETAT:-ok}" = ko ] && niveau=error
     echo "{\"version\": \"$(cat VERSION)\", \"etat\": \"warning\", \"controles\": [{\"cle\": \"base\", \"libelle\": \"Base de données et migrations\", \"niveau\": \"$niveau\", \"resume\": \"À jour\", \"details\": []}]}"

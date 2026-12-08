@@ -37,4 +37,13 @@ class Command(BaseCommand):
                                ) from exc
         for line in log:
             self.stdout.write(self.style.SUCCESS(line))
-        self.stdout.write("Pensez à réintroduire DJANGO_SECRET_KEY et AI_KEYS_ENCRYPTION_KEY d'origine.")
+        # 2.0.4 : l'ancienne consigne générale (« Pensez à réintroduire DJANGO_SECRET_KEY et AI_KEYS_ENCRYPTION_KEY
+        # d'origine ») est remplacée par le bilan des clés d'API, dans le journal ci-dessus, et par cette phrase.
+        self.stdout.write("Si la sauvegarde vient d'une autre installation, reconnectez-vous après le redémarrage.")
+        if not options["files_only"]:
+            # Repère lu par l'assistant et le menu (reprise de l'ancienne clé de chiffrement) ; seulement des nombres.
+            from apps.backups.services import bilan_cles_restauration
+
+            _lignes, bilan = bilan_cles_restauration(marquer=False)
+            if bilan is not None and not bilan.cle_absente:
+                self.stdout.write(f"JED-CLES total={bilan.total} illisibles={len(bilan.illisibles)}")

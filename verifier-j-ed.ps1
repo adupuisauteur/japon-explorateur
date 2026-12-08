@@ -338,6 +338,105 @@ if ($publie.Code -ne 0) {
     Noter 'warning' 'Port publié' "$($publie.Texte) : J-ed est peut-être accessible depuis le réseau"
 }
 
+# 2.0.4 (lot 2) : mode « réseau local » (relais HTTPS Caddy, profil « reseau », un seul port : 8443).
+# JED_ESSAI_ADRESSES_IP, JED_ESSAI_PAREFEU et JED_ESSAI_PROFILS_RESEAU : réservés aux tests (comme l'assistant).
+function Lire-IpsIci {
+    # Adresses IPv4 de cet ordinateur, avec leur carte réseau (liste vide si on ne sait pas les lire).
+    $l = New-Object System.Collections.Generic.List[object]
+    if ($env:JED_ESSAI_ADRESSES_IP) {
+        foreach ($m in ("$env:JED_ESSAI_ADRESSES_IP" -split ';')) {
+            if ($m -match '^\s*([\d.]+)\s*=\s*(.+?)\s*$') { $l.Add([pscustomobject]@{ Adresse = $Matches[1]; Carte = $Matches[2] }) }
+        }
+    } elseif ($SousLinux) {
+        if (Get-Command ip -ErrorAction SilentlyContinue) {
+            foreach ($x in @(& ip -4 -o addr show 2>$null)) {
+                if ("$x" -match '^\d+:\s+(\S+)\s+inet\s+([\d.]+)/') { $l.Add([pscustomobject]@{ Adresse = $Matches[2]; Carte = $Matches[1] }) }
+            }
+        }
+    } elseif (Get-Command Get-NetIPAddress -ErrorAction SilentlyContinue) {
+        foreach ($a in @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue)) {
+            $l.Add([pscustomobject]@{ Adresse = "$($a.IPAddress)"; Carte = "$($a.InterfaceAlias)" })
+        }
+    }
+    return $l.ToArray()
+}
+function Lire-ProfilsReseau {
+    # Type de chaque réseau (Windows) : carte → Public, Private, DomainAuthenticated.
+    $t = @{}
+    if ($env:JED_ESSAI_PROFILS_RESEAU) {
+        foreach ($m in ("$env:JED_ESSAI_PROFILS_RESEAU" -split ';')) { if ($m -match '^\s*(.+?)\s*=\s*(\S+)\s*$') { $t[$Matches[1]] = $Matches[2] } }
+    } elseif (-not $SousLinux -and (Get-Command Get-NetConnectionProfile -ErrorAction SilentlyContinue)) {
+        foreach ($p in @(Get-NetConnectionProfile -ErrorAction SilentlyContinue)) { $t["$($p.InterfaceAlias)"] = "$($p.NetworkCategory)" }
+    }
+    return $t
+}
+function Lire-RegleParefeu([string]$Nom, [string]$PortRegle) {
+    # $true : règle active pour ce port (réseaux privés) ; $false : absente ; $null : pas de pare-feu de Windows ici.
+    if ($env:JED_ESSAI_PAREFEU) { return ("$env:JED_ESSAI_PAREFEU" -eq 'present') }
+    if ($SousLinux -or -not (Get-Command Get-NetFirewallRule -ErrorAction SilentlyContinue)) { return $null }
+    foreach ($g in @(Get-NetFirewallRule -DisplayName $Nom -ErrorAction SilentlyContinue)) {
+        if ("$($g.Enabled)" -ne 'True' -or "$($g.Direction)" -ne 'Inbound' -or "$($g.Action)" -ne 'Allow') { continue }
+        if ("$($g.Profile)" -notmatch 'Private|Any') { continue }
+        $f = $g | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue
+        if ($f -and "$($f.Protocol)" -eq 'TCP' -and (@($f.LocalPort) -contains $PortRegle)) { return $true }
+    }
+    return $false
+}
+$ConseilReseau = 'Assistant J-ed, Opérations de maintenance : « Revenir au mode local », puis « Mettre à jour les adresses ».'
+$ReseauActif = ((Lire-Env 'JED_RESEAU').ToLower() -eq 'true')
+$ReseauProfil = [bool]($Profils -match '(^|,)\s*reseau\s*(,|$)')
+$PortReseau = Lire-Env 'JED_RESEAU_PORT'
+if ($PortReseau -notmatch '^\d+$') { $PortReseau = '8443' }
+if (-not $ReseauActif -and -not $ReseauProfil) {
+    if ($services -contains 'caddy') {
+        Noter 'warning' 'Réseau local' 'le relais (caddy) tourne encore alors que le fichier .env est en mode local' @(
+            'Pour l''arrêter : docker compose --profile reseau rm -s -f caddy')
+    } else {
+        Noter 'ok' 'Réseau local' 'mode local : J-ed n''est joignable que depuis cet ordinateur'
+    }
+} elseif ($ReseauActif -ne $ReseauProfil) {
+    Noter 'warning' 'Réseau local' 'réglage à moitié fait dans .env : JED_RESEAU=true et le profil « reseau » de COMPOSE_PROFILES vont ensemble' @(
+        'Assistant J-ed, Opérations de maintenance : « Montrer J-ed sur le réseau local » (ou « Revenir au mode local ») remet tout d''aplomb.')
+} else {
+    $AdressesReseau = @((Lire-Env 'JED_RESEAU_ADRESSES') -split '[,\s]+' | Where-Object { $_ -and $_ -notmatch '^https://localhost[:/]' })
+    if ($services -notcontains 'caddy') {
+        Noter 'warning' 'Réseau local' 'ouvert dans .env, mais le relais (caddy) est arrêté : les autres ordinateurs ne joignent pas J-ed' @(
+            'Démarrez-le : docker compose up -d', 'Détail : docker compose logs --tail 100 caddy')
+    } else {
+        $relais = Docker-Ici @('compose', 'exec', '-T', 'web', 'curl', '-fsk', '-o', '/dev/null', '--max-time', '10',
+            '--connect-to', "localhost:${PortReseau}:caddy:${PortReseau}", "https://localhost:${PortReseau}/sante/")
+        if ($relais.Code -eq 0) {
+            Noter 'ok' 'Réseau local' ("ouvert aux autres ordinateurs : " + ($AdressesReseau -join ' ou ')) @(
+                'Chaque personne se connecte avec son propre compte J-ed.')
+        } else {
+            Noter 'warning' 'Réseau local' 'le relais (caddy) tourne, mais ne répond pas en HTTPS' @('Détail : docker compose logs --tail 100 caddy')
+        }
+    }
+    $IpsIci = @(Lire-IpsIci)
+    $Sni = Lire-Env 'JED_RESEAU_SNI'
+    if ($Sni -match '^\d{1,3}(\.\d{1,3}){3}$' -and $IpsIci.Count -gt 0 -and (@($IpsIci | ForEach-Object { $_.Adresse }) -notcontains $Sni)) {
+        Noter 'warning' 'Adresse IP' "cet ordinateur n'a plus l'adresse $Sni donnée aux autres ordinateurs (box redémarrée, autre réseau ?)" @(
+            'Les adresses par le nom de l''ordinateur marchent encore.', "Pour mettre à jour : $ConseilReseau")
+    }
+    $NomRegle = "J-ed – réseau local (port $PortReseau)"
+    $Regle = Lire-RegleParefeu $NomRegle $PortReseau
+    if ($Regle -eq $true) {
+        Noter 'ok' 'Pare-feu de Windows' "règle « $NomRegle » présente (réseaux privés seulement)"
+    } elseif ($Regle -eq $false) {
+        Noter 'warning' 'Pare-feu de Windows' "la règle « $NomRegle » manque : les autres ordinateurs ne joignent pas J-ed" @(
+            "Pour la créer (Windows demande son accord) : $ConseilReseau")
+    }
+    $ProfilsReseau = Lire-ProfilsReseau
+    $IpsDonnees = @($AdressesReseau | ForEach-Object { if ($_ -match '^https://(\d{1,3}(\.\d{1,3}){3}):') { $Matches[1] } })
+    foreach ($x in $IpsIci) {
+        if ($IpsDonnees -notcontains $x.Adresse) { continue }
+        if ($ProfilsReseau[$x.Carte] -eq 'Public') {
+            Noter 'warning' 'Type de réseau' "le réseau « $($x.Carte) » est de type « public » : le pare-feu de Windows y bloque J-ed (c'est voulu)" @(
+                'Si c''est le réseau de votre maison ou de votre bureau : Paramètres, Réseau et Internet, ce réseau, Type de profil réseau : Privé.')
+        }
+    }
+}
+
 $volumes = Docker-Ici @('volume', 'ls', '--format', '{{.Name}}')
 $manquantsV = @(@("${Projet}_db-data", "${Projet}_app-data") | Where-Object { ($volumes.Texte -split "`n") -notcontains $_ })
 if ($manquantsV.Count) {

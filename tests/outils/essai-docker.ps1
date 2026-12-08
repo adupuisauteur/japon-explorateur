@@ -19,11 +19,12 @@
       E10 réinitialisation de cette installation d'essai : base vide ;
       E11 menu texte (j-ed.sh) : les installations sont listées, en marche.
 
-    Scénario « depuis-2.0.2 » (-Scenario depuis-2.0.2), comme sur la machine de l'utilisateur :
-      D1  la 2.0.2 publiée est téléchargée depuis sa page de version GitHub (empreinte contrôlée) ;
+    Scénarios « depuis-2.0.2 » et « depuis-2.0.3 » (-Scenario depuis-2.0.3), comme sur la machine de l'utilisateur :
+      D1  la version publiée est téléchargée depuis sa page de version GitHub (empreinte contrôlée) ;
       D2  elle est installée par SON installer-j-ed.ps1, avec un compte et le jeu d'essai fictifs ;
-      D3  elle est mise à jour en 2.0.3 PAR LE MENU (j-ed.sh), réponses données comme au clavier ;
-      D4  nouvelle version en service, mêmes notices, .env réservé au compte, journaux limités, « Vérifier ».
+      D3  elle est mise à jour dans la version du dépôt PAR LE MENU (j-ed.sh), réponses données comme au clavier ;
+      D4  nouvelle version en service, mêmes notices, .env réservé au compte, journaux limités, système de
+          l'ordinateur écrit dans le .env (2.0.4), « Vérifier ».
 
     Avec -Proxy (scénario « proxy ») : les installations reçoivent ce proxy (comme le menu le fait), et rien
     d'autre ne le connaît (le terminal n'a pas de proxy, comme dans la recette). L'accès direct à Internet doit
@@ -36,7 +37,7 @@
     Dossier de travail (installations, sauvegardes, archives, journaux).
 
 .PARAMETER Scenario
-    complet (par défaut : E1 à E11) ou depuis-2.0.2 (D1 à D4).
+    complet (par défaut : E1 à E11), depuis-2.0.2 ou depuis-2.0.3 (D1 à D4).
 
 .PARAMETER Proxy
     Adresse du proxy d'essai (http://adresse:port) ; vide : aucun proxy.
@@ -52,7 +53,7 @@
 param(
     [string]$Dossier,
     [int]$Port = 8061,
-    [ValidateSet('complet', 'depuis-2.0.2')][string]$Scenario = 'complet',
+    [ValidateSet('complet', 'depuis-2.0.2', 'depuis-2.0.3')][string]$Scenario = 'complet',
     [string]$Proxy = '',
     [switch]$ProxyDansUbuntu,
     [switch]$MachineDEssai
@@ -159,6 +160,46 @@ function New-DonneesEssai([string]$Ici) {
     return $n
 }
 
+function New-ClesEssai([string]$Ici) {
+    # 2.0.4 (lot 1) : deux clés d'API fictives (IA et DeepL) du compte fictif, chiffrées par J-ed lui-même.
+    $r = Docker-Dans $Ici @('compose', 'exec', '-T', 'web', 'python', 'manage.py', 'shell', '-c',
+        ("from apps.accounts.models import User; from apps.ai.crypto import encrypt_secret; " +
+         "from apps.ai.models import AIProviderCredential; from apps.translation.models import EngineSetting; " +
+         "u = User.objects.get(username='admin-essai'); " +
+         "AIProviderCredential.objects.create(user=u, provider='openai', status='untested', encrypted_key=encrypt_secret('sk-fictif-essai-docker-0000')); " +
+         "EngineSetting.objects.create(user=u, engine='deepl', plan='free', status='untested', encrypted_key=encrypt_secret('deepl-fictif-essai-docker:fx')); " +
+         "print('CLES=' + 'creees')"))
+    Verifier ($r.Code -eq 0 -and $r.Texte -match 'CLES=creees') 'deux clés d''API fictives enregistrées'
+}
+
+function Get-EtatCles([string]$Ici) {
+    # 2.0.4 (lot 1) : bilan des clés d'API (lecture seule) et nombre de notifications « clés d'API ».
+    $r = Docker-Dans $Ici @('compose', 'exec', '-T', 'web', 'python', 'manage.py', 'verifier_cles_api', '--compter', '--json')
+    $etat = $null
+    foreach ($l in ($r.Texte -split "`n")) { if ($l.Trim().StartsWith('{')) { try { $etat = $l | ConvertFrom-Json } catch { $etat = $null } } }
+    $n = Docker-Dans $Ici @('compose', 'exec', '-T', 'web', 'python', 'manage.py', 'shell', '-c',
+        'from apps.notifications.models import Notification; print("NOTES=%d" % Notification.objects.filter(event_type="api_keys").count())')
+    $notes = -1
+    if ($n.Texte -match 'NOTES=(\d+)') { $notes = [int]$Matches[1] }
+    if (-not $etat) { Write-Host $r.Texte; return [pscustomobject]@{ total = -1; illisibles = -1; a_ressaisir = -1; Notes = $notes } }
+    $etat | Add-Member -NotePropertyName Notes -NotePropertyValue $notes
+    Write-Host "  Clés d'API : $($etat.total) en tout, $($etat.illisibles) illisible(s), $($etat.a_ressaisir) à ressaisir ; $notes notification(s)"
+    return $etat
+}
+
+function Test-ReseauHttps([string]$Ip, [int]$PortReseau, [string]$Cert, [string]$Quand) {
+    # 2.0.4 (lot 2) : J-ed répond en HTTPS sur l'adresse IP de la machine, avec le certificat copié (comme l'autre PC).
+    $code = "$(& curl --noproxy '*' -sS -m 20 --cacert $Cert -o /dev/null -w '%{http_code}' "https://${Ip}:$PortReseau/sante/" 2>&1)"
+    Verifier ($code -eq '200') "$Quand : https://${Ip}:$PortReseau répond, certificat de J-ed reconnu (HTTP $code)"
+}
+
+function Get-SortieVerification {
+    # 2.0.4 (lot 2b) : ce qu'a affiché le dernier verifier-j-ed.ps1 lancé par Lancer (son journal).
+    $j = Get-ChildItem -LiteralPath $Journaux -Filter 'verifier-j-ed-*.txt' -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if (-not $j) { return '' }
+    return [System.IO.File]::ReadAllText($j.FullName)
+}
+
 function Test-SanteArgos([string]$Ici, [string]$Quand) {
     # Docker juge-t-il le conteneur Argos en bonne santé ? (son contrôle interroge 127.0.0.1 dans le conteneur)
     $id = ((Docker-Dans $Ici @('compose', 'ps', '-q', 'argos')).Texte -split "`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
@@ -254,9 +295,10 @@ if ($Proxy) {
     }
 }
 
-# --- Scénario « depuis-2.0.2 » : la version publiée, mise à jour par le menu -------------------------------------
-if ($Scenario -eq 'depuis-2.0.2') {
-    $Ancienne = '2.0.2'
+# --- Scénarios « depuis-2.0.2 » et « depuis-2.0.3 » : la version publiée, mise à jour par le menu ----------------
+# 2.0.4 (lot 4) : aussi depuis la 2.0.3 publiée, le chemin de mise à jour de l'utilisateur pour la 2.0.4.
+if ($Scenario -like 'depuis-*') {
+    $Ancienne = $Scenario.Substring('depuis-'.Length)
     Etape "D1 Télécharger la $Ancienne publiée (page de version GitHub)"
     $zip = [System.IO.Path]::Combine($Archives, "japon-explorateur-$Ancienne.zip")
     $adresse = "https://github.com/adupuisauteur/japon-explorateur/releases/download/$Ancienne/japon-explorateur-$Ancienne.zip"
@@ -280,7 +322,8 @@ if ($Scenario -eq 'depuis-2.0.2') {
     $script:Installations.Add($A)
     # La 2.0.2 ne donne pas le proxy à la commande docker (ajouté en 2.0.3, lot 0) : comme l'utilisateur sur sa
     # machine le 26/11, le proxy est « exporté » pour cette seule installation. La mise à jour (D3) se fait sans.
-    if ($Proxy) { foreach ($nom in @('HTTP_PROXY', 'HTTPS_PROXY')) { [Environment]::SetEnvironmentVariable($nom, $Proxy) } }
+    # La 2.0.3 le fait elle-même : rien n'est exporté pour elle.
+    if ($Proxy -and $Ancienne -eq '2.0.2') { foreach ($nom in @('HTTP_PROXY', 'HTTPS_PROXY')) { [Environment]::SetEnvironmentVariable($nom, $Proxy) } }
     $code = Lancer $installateur.FullName @('-Archive', $zip, '-Empreinte', "$zip.sha256", '-Destination', $A,
         '-Nom', 'jed-essai-ci', '-Port', "$Port", '-DossierSauvegardes', $SauvA, '-SansArgos' + (Get-ArgumentsProxy))
     foreach ($nom in @('HTTP_PROXY', 'HTTPS_PROXY')) { [Environment]::SetEnvironmentVariable($nom, $null) }
@@ -329,6 +372,9 @@ if ($Scenario -eq 'depuis-2.0.2') {
     Verifier (Test-Path -LiteralPath ([System.IO.Path]::Combine($A, '.env'))) 'l''ancien dossier est gardé'
     Test-Protections $B 'après la mise à jour par le menu'
     Test-ProxyEnv $B 'après la mise à jour par le menu'
+    # 2.0.4 (lot 3) : la mise à jour ajoute la ligne JED_SYSTEME (nom des sauvegardes), absente des versions publiées.
+    $lignesSysteme = @(Get-Content -LiteralPath ([System.IO.Path]::Combine($B, '.env')) | Where-Object { $_ -match '^JED_SYSTEME=' })
+    Verifier ($lignesSysteme.Count -eq 1 -and $lignesSysteme[0] -eq 'JED_SYSTEME=linux') "système de l'ordinateur écrit dans le .env ($($lignesSysteme -join ', '))"
     $code = Lancer ([System.IO.Path]::Combine($B, 'verifier-j-ed.ps1')) @('-Dossier', $B)
     Verifier ($code -eq 0) "« Vérifier » sans problème (code $code, attendu 0)"
     $menu = "0`n" | & bash ([System.IO.Path]::Combine($B, 'j-ed.sh')) 2>&1 | ForEach-Object { "$_" }
@@ -360,13 +406,15 @@ Test-ProxyEnv $A 'après l''installation'
 if ($AvecArgos) { Test-SanteArgos $A 'après l''installation' }
 
 # --- E2 Compte et jeu d'essai --------------------------------------------------------------------------------
-Etape 'E2 Compte administrateur fictif et jeu d''essai'
+Etape 'E2 Compte administrateur fictif, jeu d''essai et deux clés d''API fictives'
 $Notices = New-DonneesEssai $A
+New-ClesEssai $A
 
 # --- E3 Vérification ----------------------------------------------------------------------------------------
 Etape 'E3 Vérification (verifier-j-ed.ps1)'
 $code = Lancer ([System.IO.Path]::Combine($Racine, 'verifier-j-ed.ps1')) @('-Dossier', $A)
 Verifier ($code -eq 0) "vérification sans problème (code $code, attendu 0)"
+Verifier ((Get-SortieVerification) -match '\[OK\] Réseau local : mode local') 'Vérifier : ligne « Réseau local : mode local »'
 
 # --- E4 Sauvegarde ------------------------------------------------------------------------------------------
 Etape 'E4 Sauvegarde (module de l''assistant)'
@@ -375,6 +423,66 @@ Verifier ([bool]$s.Ok) "sauvegarde faite : $($s.Message)"
 $Tar = Get-ChildItem -LiteralPath $SauvA -Filter 'sauvegarde-*.tar' -File -ErrorAction SilentlyContinue |
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
 Verifier ($null -ne $Tar) 'sauvegarde copiée dans le dossier des sauvegardes'
+# 2.0.4 (lot 3) : nom avec la version et le système ; origine lue dans le manifeste, comme l'assistant.
+if ($Tar) {
+    Verifier ($Tar.Name -match '^sauvegarde-\d{8}-\d{6}-full-[0-9][0-9.]*(rc\d+)?-linux\.tar$') "nom de la sauvegarde avec version et système : $($Tar.Name)"
+    $Origine = Get-OrigineSauvegardeJed $Tar.FullName
+    Verifier ($Origine.Lu -and $Origine.Systeme -eq 'linux' -and $Origine.Installation -eq 'jed-essai-ci') "origine lue dans la sauvegarde : $($Origine.Texte)"
+}
+
+# --- E4b Mode « réseau local » (2.0.4, lot 2) ---------------------------------------------------------------
+# Ouvert avant les mises à jour : E5 à E7 vérifient aussi qu'il survit au retour automatique et à la mise à jour.
+Etape 'E4b Mode « réseau local » : ouverture (module de l''assistant)'
+$ReseauOuvert = $false
+$adr = Get-AdressesOrdinateurJed
+$IpReseau = "$(@($adr.Ips | ForEach-Object { $_.Adresse }) | Select-Object -First 1)"
+Verifier ([bool]$IpReseau) "adresse IP privée de la machine trouvée : $IpReseau ; nom : $($adr.Nom)"
+if ($IpReseau) {
+    $BureauEssai = [System.IO.Path]::Combine($Dossier, 'bureau-essai')
+    New-Item -ItemType Directory -Force -Path $BureauEssai | Out-Null
+    # 2.0.4 (lot 2b) : tout le parcours de l'assistant (Start-ModeReseauJed) : ouverture, pare-feu, mode d'emploi.
+    $o = Start-ModeReseauJed -Installation (Get-InstallationJed $A) -Nom $adr.Nom -Ip @($adr.Ips)[0] -Port 8443 `
+        -DossierCertificat $BureauEssai -SurLigne { param($l) Write-Host "  $l" } -SurEtape { param($t) Write-Host "  == $t" }
+    Verifier ([bool]$o.Ok) "mode réseau ouvert : $($o.Message)"
+    $CertReseau = "$($o.Certificat)"
+    Verifier ($CertReseau -and (Test-Path -LiteralPath $CertReseau)) "certificat copié : $CertReseau"
+    Verifier ($o.Message -match 'sudo ufw allow 8443/tcp') 'pare-feu : conseil pour Ubuntu (ufw)'
+    $LisezMoi = "$($o.LisezMoi)"
+    Verifier ($LisezMoi -and (Test-Path -LiteralPath $LisezMoi)) "mode d'emploi posé à côté du certificat : $LisezMoi"
+    if ($LisezMoi -and (Test-Path -LiteralPath $LisezMoi) -and $CertReseau) {
+        $html = [System.IO.File]::ReadAllText($LisezMoi)
+        $empreinte = Get-EmpreintesCertificatJed $CertReseau
+        Verifier ($null -ne $empreinte -and $html.Contains($empreinte.Sha256)) "mode d'emploi : empreinte SHA-256 du vrai certificat de Caddy ($($empreinte.Sha256))"
+        Verifier ($html.Contains("https://${IpReseau}:8443")) "mode d'emploi : adresse https://${IpReseau}:8443"
+    }
+    if ($o.Ok -and $CertReseau) {
+        $ReseauOuvert = $true
+        Test-ReseauHttps $IpReseau 8443 $CertReseau 'à l''ouverture'
+        if ($adr.Nom) {
+            # Par le nom de l'ordinateur (le navigateur envoie alors ce nom : SNI) ; nom résolu ici par --resolve.
+            $parNom = "$(& curl --noproxy '*' -sS -m 20 --cacert $CertReseau --resolve "$($adr.Nom):8443:$IpReseau" -o /dev/null -w '%{http_code}' "https://$($adr.Nom):8443/sante/" 2>&1)"
+            Verifier ($parNom -eq '200') "par le nom de l'ordinateur : https://$($adr.Nom):8443 répond, certificat reconnu (HTTP $parNom)"
+        }
+        $entetes = (& curl --noproxy '*' -sS -m 20 --cacert $CertReseau -D - -o /dev/null "https://${IpReseau}:8443/comptes/connexion/" 2>&1) -join "`n"
+        Verifier ($entetes -match '(?im)^set-cookie:\s*csrftoken=[^\r\n]*;\s*Secure') 'depuis le réseau : cookie protégé (Secure)'
+        Verifier ($entetes -notmatch '(?im)^strict-transport-security') 'depuis le réseau : pas de HSTS'
+        $local = (& curl --noproxy '*' -sS -m 20 -D - -o /dev/null "http://127.0.0.1:$Port/comptes/connexion/" 2>&1) -join "`n"
+        Verifier (($local -match '(?m)^HTTP/\S+ 200') -and ($local -notmatch '(?im)^location:') -and
+            ($local -notmatch '(?im)^set-cookie:\s*csrftoken=[^\r\n]*;\s*Secure')) 'sur l''ordinateur : http://127.0.0.1 reste utilisable (pas de redirection, cookie ordinaire)'
+        & curl --noproxy '*' -sS -m 20 --cacert $CertReseau --resolve "inconnu.exemple:8443:$IpReseau" -o /dev/null 'https://inconnu.exemple:8443/' 2>&1 | Out-Null
+        Verifier ($LASTEXITCODE -ne 0) 'adresse inconnue refusée par le relais'
+        $global:LASTEXITCODE = 0
+        $faux = "$(& curl --noproxy '*' -sS -m 20 -o /dev/null -w '%{http_code}' -H 'X-Forwarded-Proto: https' -H 'X-Jed-Reseau: absent' "http://127.0.0.1:$Port/sante/" 2>&1)"
+        Verifier ($faux -eq '200') "en-têtes forgés sur l'ordinateur : sans effet (HTTP $faux)"
+        Test-Protections $A 'avec le mode réseau'
+        # 2.0.4 (lot 2b) : « Vérifier » avec le mode ouvert.
+        $code = Lancer ([System.IO.Path]::Combine($Racine, 'verifier-j-ed.ps1')) @('-Dossier', $A)
+        $sortie = Get-SortieVerification
+        Verifier ($sortie -match '\[OK\] Réseau local : ouvert aux autres ordinateurs') "Vérifier, mode ouvert : relais HTTPS reconnu (code $code)"
+        Verifier ($sortie -notmatch '\[À surveiller\] Adresse IP') 'Vérifier, mode ouvert : adresse IP inchangée'
+        Verifier ($code -eq 0) "Vérifier, mode ouvert : aucun problème (code $code, attendu 0)"
+    }
+}
 
 # --- E5 à E7 Mises à jour -----------------------------------------------------------------------------------
 $MettreAJour = [System.IO.Path]::Combine($Racine, 'mettre-a-jour.ps1')
@@ -387,6 +495,10 @@ Etape 'E6 Mise à jour « démarrage impossible » (retour automatique)'
 $code = Lancer $MettreAJour @('-Archive', $Demarrage, '-Actuel', $A, '-DossierSauvegardes', $SauvA, '-Oui', '-DelaiControle', '120')
 Verifier ($code -eq 4) "retour automatique à l'ancienne version (code $code, attendu 4)"
 Verifier (Test-Sante $A) 'l''ancienne version répond après le retour'
+if ($ReseauOuvert) {
+    Verifier (Wait-RelaisReseauJed $A 8443 -Secondes 90) 'mode réseau : le relais répond après le retour automatique'
+    Test-ReseauHttps $IpReseau 8443 $CertReseau 'après le retour automatique'
+}
 Verifier ((Get-NombreNotices $A) -eq $Notices) "mêmes notices après le retour ($Notices)"
 
 Etape 'E7 Mise à jour réussie'
@@ -399,6 +511,25 @@ Verifier ((Get-NombreNotices $B) -eq $Notices) "mêmes notices après la mise à
 Test-Protections $B 'après la mise à jour'
 Test-ProxyEnv $B 'après la mise à jour'
 if ($AvecArgos) { Test-SanteArgos $B 'après la mise à jour' }
+# 2.0.4 (lot 1) : la mise à jour reprend le .env, donc la clé de chiffrement : rien à ressaisir.
+$k = Get-EtatCles $B
+Verifier ($k.total -eq 2 -and $k.illisibles -eq 0 -and $k.a_ressaisir -eq 0) 'après la mise à jour, les clés d''API restent lisibles (rien à ressaisir)'
+# 2.0.4 (lot 2) : le mode réseau reste ouvert après la mise à jour, avec le même certificat ; puis retour au mode local.
+if ($ReseauOuvert) {
+    Verifier ((Get-EtatReseauJed (Get-InstallationJed $B)).Ouvert) 'mode réseau toujours ouvert après la mise à jour'
+    Verifier (Wait-RelaisReseauJed $B 8443 -Secondes 90) 'le relais répond après la mise à jour'
+    Test-ReseauHttps $IpReseau 8443 $CertReseau 'après la mise à jour (même certificat)'
+
+    Etape 'E7c Mode « réseau local » : retour au mode local'
+    $c = Close-ModeReseauJed (Get-InstallationJed $B) -SurLigne { param($l) Write-Host "  $l" }
+    Verifier ([bool]$c.Ok) "retour au mode local : $($c.Message)"
+    $etatB = Get-EtatReseauJed (Get-InstallationJed $B)
+    Verifier ((-not $etatB.Ouvert) -and (-not $etatB.Incoherent)) '.env remis en mode local'
+    & curl --noproxy '*' -sS -m 10 --cacert $CertReseau -o /dev/null "https://${IpReseau}:8443/sante/" 2>&1 | Out-Null
+    Verifier ($LASTEXITCODE -ne 0) 'plus rien ne répond sur le port 8443'
+    $global:LASTEXITCODE = 0
+    Verifier (Test-Sante $B) 'J-ed répond toujours sur l''ordinateur'
+}
 
 # --- E8 Restauration dans une nouvelle installation ------------------------------------------------------------
 Etape 'E8 Restauration de la sauvegarde dans une nouvelle installation'
@@ -411,10 +542,28 @@ $code = Lancer ([System.IO.Path]::Combine($Racine, 'installer-j-ed.ps1')) @('-Ar
     '-Nom', 'jed-essai-ci-copie', '-Port', "$($Port + 1)", '-DossierSauvegardes', $SauvC, '-SansArgos' + (Get-ArgumentsProxy))
 Verifier ($code -eq 0) "seconde installation réussie (code $code, attendu 0)"
 if ($code -eq 0 -and $Tar) {
-    $x = Invoke-RestaurationJed (Get-InstallationJed $C) $Tar.FullName -SurLigne { param($l) Write-Host "  $l" }
+    # 2.0.4 (lot 1) : la reprise de la clé d'origine est proposée (installation trouvée par J-ed lui-même) ; elle est
+    # refusée ici pour voir les clés « à ressaisir », puis faite à la main en E8b.
+    $script:OrigineProposee = ''
+    $x = Invoke-RestaurationJed (Get-InstallationJed $C) $Tar.FullName -SurLigne { param($l) Write-Host "  $l" } `
+        -SurReprise { param($o) $script:OrigineProposee = $o.Nom; return $false } -Installations @((Get-InstallationJed $B))
     Verifier ([bool]$x.Ok) "sauvegarde restaurée : $($x.Message)"
     Verifier (Test-Sante $C) 'la copie répond après la restauration'
     Verifier ((Get-NombreNotices $C) -eq $Notices) "mêmes notices dans la copie ($Notices)"
+    Verifier ($script:OrigineProposee -eq 'jed-essai-ci') "installation d'origine reconnue pour la reprise de la clé ($script:OrigineProposee)"
+    $k = Get-EtatCles $C
+    Verifier ($k.total -eq 2 -and $k.a_ressaisir -eq 2) 'reprise refusée : les 2 clés d''API sont « à ressaisir », jamais effacées'
+    Verifier ($k.Notes -eq 1) 'leur titulaire est prévenu par une notification (une seule)'
+
+    Etape 'E8b Reprise de la clé de chiffrement d''origine (.env, puis « up -d »)'
+    $copieEnv = Set-CleChiffrementEnvJed ([System.IO.Path]::Combine($C, '.env')) (Get-CleChiffrementJed $B)
+    Verifier (Test-Path -LiteralPath $copieEnv) 'copie de l''ancien .env gardée'
+    $u = Docker-Dans $C @('compose', 'up', '-d')
+    Verifier ($u.Code -eq 0) 'J-ed recréé avec la clé reprise'
+    Verifier (Test-Sante $C) 'la copie répond'
+    $k = Get-EtatCles $C
+    Verifier ($k.total -eq 2 -and $k.illisibles -eq 0 -and $k.a_ressaisir -eq 0) 'les 2 clés d''API sont de nouveau utilisables, sans rien ressaisir'
+    Test-Protections $C 'après la reprise de la clé'
 
     # --- E9 Vérification après migration -------------------------------------------------------------------
     Etape 'E9 Vérification après migration (verifier-migration.ps1)'
@@ -428,6 +577,53 @@ if ($code -eq 0 -and $Tar) {
     Verifier (Test-Sante $C 300) 'l''essai réinitialisé répond'
     Verifier ((Get-NombreNotices $C) -eq 0) 'base vide après la réinitialisation'
     Verifier ((Get-NombreNotices $B) -eq $Notices) "l'autre installation n'est pas touchée ($Notices notices)"
+}
+
+# --- E8c Exporter puis importer l'installation (2.0.4, lot 3b) -----------------------------------------------
+Etape 'E8c Exporter « jed-essai-ci » (mot de passe) puis l''importer dans une nouvelle installation'
+$Export = [System.IO.Path]::Combine($Dossier, 'migration')
+New-Item -ItemType Directory -Force -Path $Export | Out-Null
+$EnvB = (Get-FileHash -LiteralPath ([System.IO.Path]::Combine($B, '.env')) -Algorithm SHA256).Hash
+$MotEssai = 'mot-de-passe-essai-ci-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+$ex = Export-InstallationJed -Installation (Get-InstallationJed $B) -Destination $Export -MotDePasse $MotEssai -AvecArgos:$AvecArgos `
+    -Prevenir -SurLigne { param($l) Write-Host "  $l" } -SurEtape { param($t) Write-Host "  == $t" }
+Verifier ([bool]$ex.Ok) "dossier de migration fait : $($ex.Dossier)"
+Verifier ($ex.Prevenus -eq 1) "le titulaire des clés d'API fictives est prévenu ($($ex.Prevenus))"
+Verifier ((Get-FileHash -LiteralPath ([System.IO.Path]::Combine($B, '.env')) -Algorithm SHA256).Hash -eq $EnvB) 'l''installation exportée n''est pas modifiée (.env identique)'
+# 2.0.4-rc3 (R10) : journal de l'export dans le dossier de l'installation.
+Verifier ($ex.Journal -and (Test-Path -LiteralPath $ex.Journal) -and (Split-Path -Parent $ex.Journal) -eq $B) "journal de l'export : $($ex.Journal)" 
+if ($ex.Ok) {
+    $lec = Read-DossierMigrationJed $ex.Dossier
+    Verifier ([bool]$lec.Ok) "dossier contrôlé : $($lec.Texte)"
+    $brut = [System.IO.File]::ReadAllText($lec.Cles)
+    Verifier (-not $brut.Contains((Get-CleChiffrementJed $B))) 'clés secrètes illisibles sans le mot de passe'
+    Verifier (-not (Read-ClesMigrationJed $lec 'mauvais-mot-de-passe').Ok) 'mauvais mot de passe refusé'
+    $cles = Read-ClesMigrationJed $lec $MotEssai
+    Verifier ([bool]$cles.Ok) 'clés secrètes relues avec le bon mot de passe'
+    if ($AvecArgos) { Verifier ($lec.Paquets.ContainsKey('argos')) 'paquets Argos dans le dossier' }
+    $D = [System.IO.Path]::Combine($Dossier, "jed-essai-ci-import-$Version")
+    $SauvD = [System.IO.Path]::Combine($Dossier, 'sauvegardes-jed-essai-ci-import')
+    New-Item -ItemType Directory -Force -Path $SauvD | Out-Null
+    & chmod o+rwx $SauvD
+    $script:Installations.Add($D)
+    $argsD = @('-Archive', $Normale, '-Destination', $D, '-Nom', 'jed-essai-ci-import', '-Port', "$($Port + 2)", '-DossierSauvegardes', $SauvD)
+    if (-not $AvecArgos) { $argsD += '-SansArgos' }
+    $code = Lancer ([System.IO.Path]::Combine($Racine, 'installer-j-ed.ps1')) ($argsD + (Get-ArgumentsProxy))
+    Verifier ($code -eq 0) "nouvelle installation pour l'import (code $code, attendu 0)"
+    if ($code -eq 0 -and $cles.Ok) {
+        $im = Import-InstallationJed -Installation (Get-InstallationJed $D) -Lecture $lec -Cles $cles `
+            -ScriptMigration ([System.IO.Path]::Combine($Racine, 'verifier-migration.ps1')) -SurLigne { param($l) Write-Host "  $l" } -SurEtape { param($t) Write-Host "  == $t" }
+        Verifier ([bool]$im.Ok) "import fait : $($im.Message)"
+        Verifier ($im.Journal -and (Test-Path -LiteralPath $im.Journal)) "journal de l'import : $($im.Journal)"   # 2.0.4-rc3 (R10)
+        Verifier ($im.Message -match 'Vérification de la migration : rien à signaler') 'vérification de la migration sans problème'
+        Verifier (Test-Sante $D) 'l''installation importée répond'
+        Verifier ((Get-NombreNotices $D) -eq $Notices) "mêmes notices après l'import ($Notices)"
+        $k = Get-EtatCles $D
+        Verifier ($k.total -eq 2 -and $k.illisibles -eq 0 -and $k.a_ressaisir -eq 0) 'les 2 clés d''API restent utilisables : rien à ressaisir'
+        Verifier ((Get-CleChiffrementJed $D) -eq (Get-CleChiffrementJed $B)) 'clé de chiffrement reprise'
+        Test-Protections $D 'après l''import'
+        Verifier ((Get-NombreNotices $B) -eq $Notices) "l'installation exportée n'est pas touchée ($Notices notices)"
+    }
 }
 
 # --- E11 Menu texte ----------------------------------------------------------------------------------------

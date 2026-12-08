@@ -10,7 +10,7 @@ from apps.core.audit import log_action
 from apps.core.permissions import researcher_required
 
 from .. import projects as P
-from ..forms import ProjectForm
+from ..forms import ProjectForm, message_ia_ignoree
 from ..models import TranslationProject
 from ..permissions import (can_edit_project, can_view_project, can_view_project_metadata, projects_metadata_only_for,
                            projects_with_content_for, require)
@@ -51,6 +51,8 @@ def project_create(request):
         log_action(request, "translation.project_created", project,
                    f"Projet « {project.title} »{' (confidentiel)' if project.confidential else ''}")
         messages.success(request, "Projet créé. Ajoutez maintenant un document.")
+        for label in form.ia_ignoree:  # 2.0.4-rc3 (R5)
+            messages.warning(request, message_ia_ignoree(label))
         return redirect("translation:project_detail", pk=project.pk)
     return render(request, "translation/project_form.html", {"form": form, "project": None})
 
@@ -63,6 +65,8 @@ def project_edit(request, pk):
         form.save()
         log_action(request, "translation.project_updated", project, f"Projet « {project.title} »")
         messages.success(request, "Projet enregistré.")
+        for label in form.ia_ignoree:  # 2.0.4-rc3 (R5)
+            messages.warning(request, message_ia_ignoree(label))
         return redirect("translation:project_detail", pk=project.pk)
     return render(request, "translation/project_form.html", {"form": form, "project": project})
 

@@ -20,6 +20,13 @@ environ.Env.read_env(BASE_DIR / ".env", overwrite=False)
 
 # Numéro de version unique : fichier VERSION à la racine (application, rapports, archive livrée).
 APP_VERSION = (BASE_DIR / "VERSION").read_text(encoding="utf-8").strip()
+# 2.0.4 (lot 3) : système de l'ordinateur (« windows » ou « linux »), écrit dans le .env par l'installation et la mise
+# à jour (le conteneur tourne toujours sous Linux et ne peut pas le savoir), et nom de l'installation. Ils figurent
+# dans le nom et le manifeste des sauvegardes. Vide pour une installation pas encore mise à jour.
+JED_SYSTEME = env("JED_SYSTEME", default="").strip().lower()
+if JED_SYSTEME not in ("windows", "linux"):
+    JED_SYSTEME = ""
+JED_INSTALLATION = env("COMPOSE_PROJECT_CHECK", default="").strip()
 # 2.0.0 : nom affiché de l'application. Les noms techniques (projet Docker, images, volumes, dépôt) ne changent pas.
 APP_NAME = "J-ed"
 # 2.0.1 (lot 0) : licence et code source. J-ed est sous GNU AGPL v3.0 ou toute version ultérieure. L'article 13 de
@@ -82,6 +89,8 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # 2.0.4 (lot 2) : en premier, pour que tout le reste voie une demande venue du réseau comme HTTPS.
+    "apps.core.middleware.ReseauLocalMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -89,6 +98,8 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    # 2.0.4 (lot 2 bis) : sessions ouvertes, « une seule session », déconnexion sans activité depuis le réseau.
+    "apps.accounts.sessions.SessionsMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "apps.core.middleware.ContentSecurityPolicyMiddleware",
     "apps.core.middleware.FirstRunMiddleware",
@@ -343,6 +354,33 @@ if SECURE_HTTPS and not SETUP_TOKEN and not DEBUG and not TESTING and not _BOOTS
         "SECURE_HTTPS=true exige SETUP_TOKEN dans .env (protège l'assistant de première configuration). "
         "Générez-le avec « python manage.py generate_secrets »."
     )
+
+# 2.0.4 (lot 2, décision A du 02/12) : mode « réseau local », pour montrer J-ed depuis un autre ordinateur.
+# Différent de SECURE_HTTPS (serveur public, tout en HTTPS) : sur l'ordinateur lui-même, http://localhost reste
+# utilisable (pas de redirection, pas de HSTS) ; depuis le réseau, tout passe en HTTPS par le relais Caddy, qui
+# ajoute à chaque demande le jeton JED_RESEAU_JETON. Seule une demande qui porte ce jeton est traitée comme HTTPS et
+# « venue du réseau » (apps.core.middleware.ReseauLocalMiddleware) ; ses cookies sont alors protégés (Secure).
+JED_RESEAU = env.bool("JED_RESEAU", default=False)
+JED_RESEAU_JETON = env("JED_RESEAU_JETON", default="")
+JED_RESEAU_ADRESSES = env("JED_RESEAU_ADRESSES", default="")
+if JED_RESEAU and not DEBUG and not TESTING and not _BOOTSTRAP_COMMAND:
+    if len(JED_RESEAU_JETON) < 24:
+        raise ImproperlyConfigured(
+            "JED_RESEAU=true exige JED_RESEAU_JETON (24 caractères au moins) dans .env. Ouvrez le mode réseau par "
+            "l'assistant J-ed ou le menu (Opérations de maintenance), qui l'écrit lui-même."
+        )
+    if not SETUP_TOKEN:
+        raise ImproperlyConfigured(
+            "JED_RESEAU=true exige SETUP_TOKEN dans .env (protège l'assistant de première configuration). "
+            "Ouvrez le mode réseau par l'assistant J-ed ou le menu, qui l'écrit lui-même."
+        )
+if JED_RESEAU:
+    from config.reseau import hotes_et_origines
+
+    _hotes, _origines = hotes_et_origines(JED_RESEAU_ADRESSES)
+    ALLOWED_HOSTS += [h for h in _hotes if h not in ALLOWED_HOSTS]
+    CSRF_TRUSTED_ORIGINS += [o for o in _origines if o not in CSRF_TRUSTED_ORIGINS]
+
 if SECURE_HTTPS:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SECURE_SSL_REDIRECT = True

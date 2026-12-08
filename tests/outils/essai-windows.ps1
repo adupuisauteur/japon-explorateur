@@ -209,4 +209,96 @@ try {
     Verifier ($r.Code -eq 1 -and (Test-SansException $r.Lignes)) "mise à jour sans Docker : code $($r.Code) (attendu 1), aucune exception"
 } finally { $env:PATH = $cheminAvant }
 
+# --- W8 Mode réseau local : pare-feu et types de réseau de Windows (2.0.4, lot 2b) ---------------------------
+# Machine jetable de GitHub (en administrateur) : la VRAIE règle du pare-feu est créée, sur un port d'essai (18443)
+# pour ne jamais ressembler à celle d'une vraie installation.
+Etape 'W8 Mode réseau local : règle du pare-feu de Windows, types de réseau, certificat, « Vérifier »'
+$PortEssai = 18443
+try {
+    $pf = Get-PareFeuReseauJed $PortEssai
+    Verifier ($pf.Gere -and -not $pf.Presente) "pare-feu de Windows lu : règle « $($pf.Nom) » absente au départ"
+    if (Test-AdministrateurJed) {
+        $c = Set-PareFeuReseauJed $PortEssai
+        Verifier ($c.Ok -and $c.Creee) "règle créée : $($c.Message)"
+        $regle = @(Get-NetFirewallRule -DisplayName $pf.Nom -ErrorAction SilentlyContinue)
+        $filtre = $null
+        if ($regle.Count -eq 1) { $filtre = $regle[0] | Get-NetFirewallPortFilter }
+        Verifier ($regle.Count -eq 1 -and "$($regle[0].Profile)" -eq 'Private' -and "$($regle[0].Direction)" -eq 'Inbound' -and
+            "$($regle[0].Action)" -eq 'Allow' -and "$($filtre.Protocol)" -eq 'TCP' -and "$($filtre.LocalPort)" -eq "$PortEssai") `
+            "règle conforme : entrée, TCP $PortEssai, réseaux privés seulement, nom avec son tiret « – » intact"
+        $d = Set-PareFeuReseauJed $PortEssai
+        Verifier ($d.Ok -and -not $d.Creee -and $d.Message -match 'existe déjà') 'deuxième fois : rien n''est recréé'
+    } else {
+        Write-Host '::notice::W8 : pas en administrateur, création de la règle non essayée (fenêtre de Windows impossible ici).'
+    }
+    $profils = Get-ProfilsReseauJed
+    $profils.Keys | ForEach-Object { Write-Host "    réseau « $_ » : $($profils[$_])" }
+    $adr = Get-AdressesOrdinateurJed
+    $adr.Ips | ForEach-Object { Write-Host "    adresse $($_.Adresse) (carte « $($_.Carte) »)" }
+    $avis = @(Get-AvisReseauJed -Cartes @($profils.Keys) -Port $PortEssai)
+    Verifier $true "types de réseau, adresses et avertissements lus sans exception ($($profils.Count) réseau(x), $($avis.Count) avertissement(s))"
+    # Certificat : un certificat racine de Windows, écrit en PEM comme celui de Caddy ; empreintes lues par .NET Framework.
+    # 2.0.4 (Essais du 04/12) : pas « $racine », qui est le même nom que $Racine (dossier du dépôt) pour PowerShell.
+    $certRacine = Get-ChildItem Cert:\LocalMachine\Root | Select-Object -First 1
+    $cert = [System.IO.Path]::Combine($Dossier, 'J-ed-certificat-reseau-jed-essai-win.crt')
+    [System.IO.File]::WriteAllText($cert, "-----BEGIN CERTIFICATE-----`n" + [Convert]::ToBase64String($certRacine.RawData, 'InsertLineBreaks') + "`n-----END CERTIFICATE-----`n")
+    $e = Get-EmpreintesCertificatJed $cert
+    Verifier ($null -ne $e -and $e.Sha1 -eq $certRacine.Thumbprint) "empreinte SHA-1 du certificat lue comme Windows l'affiche ($($e.Sha1))"
+    $lisez = New-LisezMoiReseauJed -Certificat $cert -Adresses @("https://pc-essai.local:$PortEssai") -NomInstallation 'jed-essai-win' -Port $PortEssai
+    $html = [System.IO.File]::ReadAllText($lisez)
+    Verifier ($html.Contains($e.Sha256) -and $html.Contains('Autorités de certification racines de confiance')) "mode d'emploi écrit en UTF-8 : $lisez"
+} catch { Verifier $false "W8 : $($_.Exception.Message)" }
+# « Vérifier » d'une installation arrêtée, déclarée ouverte au réseau : relais arrêté, règle du pare-feu lue.
+try {
+    $ipEssai = "$(@(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -notlike '127.*' } | Select-Object -First 1).IPAddress)"
+    Add-Content -LiteralPath ([System.IO.Path]::Combine($Install, '.env')) -Encoding UTF8 -Value @(
+        'JED_RESEAU=true', 'COMPOSE_PROFILES=reseau', "JED_RESEAU_PORT=$PortEssai",
+        "JED_RESEAU_ADRESSES=https://pc-essai.local:$PortEssai, https://${ipEssai}:$PortEssai, https://localhost:$PortEssai",
+        "JED_RESEAU_SNI=$ipEssai")
+    $r = Lancer-CommeAssistant (New-ArgumentsVerificationJed -Script ([System.IO.Path]::Combine($Install, 'verifier-j-ed.ps1')) -Dossier $Install) 'verifier-reseau'
+    Verifier (Test-SansException $r.Lignes) '« Vérifier », mode réseau : aucune exception de PowerShell'
+    $texte = $r.Lignes -join "`n"
+    # 2.0.4 (Essais du 04/12) : la ligne s'appelle « Docker Desktop » sous Windows ; sans ce mot, un Docker arrêté
+    # sur la machine de GitHub faisait échouer ces contrôles au lieu de les sauter.
+    if ($texte -match '== 2\. Docker' -and $texte -notmatch '\[Problème\] Docker( Desktop)? :') {
+        Verifier ($texte -match 'Réseau local : ouvert dans \.env, mais le relais \(caddy\) est arrêté') '« Vérifier » : relais arrêté signalé'
+        if (Test-AdministrateurJed) {
+            Verifier ($texte -match "\[OK\] Pare-feu de Windows : règle « J-ed – réseau local \(port $PortEssai\) » présente") '« Vérifier » : règle du pare-feu reconnue'
+        }
+        Verifier ($texte -notmatch '\[À surveiller\] Adresse IP') '« Vérifier » : adresse IP inchangée'
+    } else {
+        Write-Host '::notice::W8 : Docker ne répond pas ici, les lignes du réseau local de « Vérifier » ne sont pas atteintes.'
+    }
+} catch { Verifier $false "W8, « Vérifier » : $($_.Exception.Message)" }
+
+# --- W9 Origine d'une sauvegarde (2.0.4, lot 3) ------------------------------------------------------------
+# Lecture du manifeste par Windows PowerShell 5.1, dans une archive faite par le tar de Windows (bsdtar).
+Etape 'W9 Origine d''une sauvegarde lue par l''assistant (manifeste dans le .tar)'
+try {
+    $dossierTar = [System.IO.Path]::Combine($Dossier, 'sauvegarde-essai')
+    New-Item -ItemType Directory -Force -Path $dossierTar | Out-Null
+    [System.IO.File]::WriteAllBytes([System.IO.Path]::Combine($dossierTar, 'database.dump'), (New-Object byte[] 1048593))
+    [System.IO.File]::WriteAllText([System.IO.Path]::Combine($dossierTar, 'manifest.json'),
+        '{"application_version": "2.0.4", "systeme": "windows", "installation": "jed-essai-win", "created_at": "2026-12-03T05:10:00+00:00"}')
+    $tarEssai = [System.IO.Path]::Combine($Dossier, 'sauvegarde-20261203-061000-full-2.0.4-windows.tar')
+    & tar.exe -cf $tarEssai -C $dossierTar database.dump manifest.json
+    Verifier ($LASTEXITCODE -eq 0) 'archive .tar faite par le tar de Windows'
+    $o = Get-OrigineSauvegardeJed $tarEssai
+    Verifier ($o.Lu -and $o.Version -eq '2.0.4' -and $o.Systeme -eq 'windows' -and $o.Installation -eq 'jed-essai-win') "origine lue : $($o.Texte)"
+} catch { Verifier $false "W9 : $($_.Exception.Message)" }
+
+# --- W10 Clés secrètes d'un dossier de migration (2.0.4, lot 3b) -------------------------------------------
+# Windows PowerShell 5.1 (.NET Framework) : chiffrement par mot de passe (PBKDF2-SHA256, AES, HMAC), et lecture d'un
+# fichier chiffré sous Linux (tests/fixtures/migration, clés fictives).
+Etape 'W10 Clés secrètes d''un dossier de migration : chiffrées par mot de passe, relues sous Windows PowerShell 5.1'
+try {
+    $j = Protect-TexteMotDePasseJed "DJANGO_SECRET_KEY=fictive`nAI_KEYS_ENCRYPTION_KEY=fictive=`n" 'mot-de-passe-essai-windows'
+    $u = Unprotect-TexteMotDePasseJed $j 'mot-de-passe-essai-windows'
+    Verifier ($u.Ok -and $u.Texte.Contains('AI_KEYS_ENCRYPTION_KEY=fictive=')) 'chiffré puis relu avec le bon mot de passe'
+    Verifier ((Unprotect-TexteMotDePasseJed $j 'mauvais').Message -eq 'Mot de passe incorrect.') 'mauvais mot de passe reconnu'
+    $fixture = [System.IO.File]::ReadAllText([System.IO.Path]::Combine($Racine, 'tests', 'fixtures', 'migration', 'cles-secretes.jed'))
+    $v = Unprotect-TexteMotDePasseJed $fixture 'mot-de-passe-fictif-des-tests'
+    Verifier ($v.Ok -and $v.Texte.Contains('AI_KEYS_ENCRYPTION_KEY=hifh3TxoJnRl9jVI7BqIrVRJ7e1DNU-dF_kCws0JKLw=')) 'fichier chiffré sous Linux relu sous Windows'
+} catch { Verifier $false "W10 : $($_.Exception.Message)" }
+
 Terminer

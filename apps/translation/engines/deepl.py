@@ -80,6 +80,9 @@ class DeepLEngine(TranslationEngine):
 
     def status(self):
         s = self.setting
+        if s is not None and s.encrypted_key and s.status == "a_ressaisir":  # 2.0.4 (lot 1)
+            return EngineStatus(False, "À ressaisir", "Clé DeepL enregistrée sur une autre installation de J-ed : "
+                                "illisible ici. Saisissez-la de nouveau ci-dessous.", level="warning")
         if s is None or not s.has_key:
             return EngineStatus(False, "Non configuré", "Clé DeepL à saisir.")
         if not s.enabled:

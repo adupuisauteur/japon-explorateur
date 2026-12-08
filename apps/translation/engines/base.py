@@ -63,6 +63,10 @@ class EngineStatus:
 
 
 class TranslationEngine:
+    # 2.0.4 (lot 1, défaut trouvé en 2.0.3) : la page « Moteurs » lit les attributs de la classe (online,
+    # glossary_support). Sans ceci, le gabarit appelait la classe (erreur silencieuse) : DeepL et Google étaient
+    # présentés comme « Moteur local : aucun texte ne quitte votre ordinateur ».
+    do_not_call_in_templates = True
     code = ""
     label = ""
     online = True

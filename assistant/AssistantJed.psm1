@@ -1354,6 +1354,44 @@ function Get-DossierTelechargementsJed {
     return Join-CheminJed (Join-CheminJed $profil 'Downloads') 'J-ed'
 }
 
+function Test-ArchivePourSauvegardeJed([string]$VersionArchive, [string]$VersionSauvegarde) {
+    <# 2.0.4-rc3 (R12, recette du 07/12) : une nouvelle installation faite pour restaurer (ou importer) une sauvegarde
+       doit être de la même version que celle qui a fait la sauvegarde, ou plus récente : la restauration refuse une
+       sauvegarde d'une version plus récente. Renvoie '' si l'archive convient (ou si une version est inconnue),
+       sinon l'explication, donnée AVANT de créer l'installation. #>
+    if (-not $VersionArchive -or -not $VersionSauvegarde) { return '' }
+    $c = Compare-VersionJed $VersionArchive $VersionSauvegarde
+    if ($null -eq $c -or $c -ge 0) { return '' }
+    return ("Cette archive est J-ed $VersionArchive, plus ancienne que la sauvegarde (faite par J-ed $VersionSauvegarde) : " +
+        "elle ne pourrait pas la restaurer. Prenez l'archive de la même version que l'ancien ordinateur, ou d'une version plus récente.")
+}
+
+function Find-ArchiveAssistantJed([string]$Racine) {
+    <# 2.0.4-rc3 (R12) : l'archive .zip, avec son .sha256 à côté, de la même version que cet assistant ($Racine : son
+       dossier, qui contient VERSION). Cherchée dans le dossier qui contient $Racine, le dossier au-dessus, et
+       Téléchargements (et son sous-dossier J-ed). Renvoie Archive, Empreinte, Version, ou $null. #>
+    $vf = Join-CheminJed $Racine 'VERSION'
+    if (-not $Racine -or -not (Test-Path -LiteralPath $vf -PathType Leaf)) { return $null }
+    $version = ([System.IO.File]::ReadAllText($vf)).Trim()
+    $dossiers = New-Object System.Collections.Generic.List[string]
+    $p1 = Split-Path -Parent $Racine
+    if ($p1) { $dossiers.Add($p1); $p2 = Split-Path -Parent $p1; if ($p2) { $dossiers.Add($p2) } }
+    try { $t = Get-DossierTelechargementsJed; $dossiers.Add($t); $dossiers.Add((Split-Path -Parent $t)) } catch { }
+    foreach ($d in @($dossiers | Select-Object -Unique)) {
+        if (-not $d -or -not (Test-Path -LiteralPath $d -PathType Container)) { continue }
+        $zips = @(Get-ChildItem -LiteralPath $d -Filter "japon-explorateur-$version*.zip" -File -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending)
+        foreach ($z in $zips) {
+            $e = Find-FichierEmpreinteJed $z.FullName
+            if (-not $e) { continue }
+            $v = $null
+            try { $v = Get-VersionArchiveJed $z.FullName } catch { }
+            if ($v -eq $version) { return [pscustomobject]@{ Archive = $z.FullName; Empreinte = $e; Version = $v } }
+        }
+    }
+    return $null
+}
+
 function Save-DerniereVersionJed {
     <# Télécharge l'archive et son .sha256 dans le dossier donné (par défaut Téléchargements\J-ed), puis contrôle
        l'empreinte. Un fichier du même nom dans ce dossier est remplacé par le nouveau téléchargement. #>
@@ -1582,15 +1620,825 @@ function Set-MotDePasseJed {
     return [pscustomobject]@{ Ok = ($r.Code -eq 0); Message = $texte }
 }
 
+# --- Mode « réseau local » (2.0.4, lot 2) ------------------------------------------------------------------
+# Montrer J-ed depuis un autre ordinateur du réseau local, en HTTPS, par le relais Caddy (profil « reseau » de
+# docker-compose.yml). Ouvert et refermé depuis les Opérations de maintenance de la fenêtre et du menu. Le .env reçoit
+# JED_RESEAU, JED_RESEAU_ADRESSES, JED_RESEAU_JETON, JED_RESEAU_PORT et le profil ; au retour au mode local, seules
+# ces lignes sont retirées (un autre réglage changé entre-temps n'est jamais perdu).
+
+$script:ClesReseauJed = @('JED_RESEAU', 'JED_RESEAU_ADRESSES', 'JED_RESEAU_JETON', 'JED_RESEAU_PORT', 'JED_RESEAU_SNI')
+
+function New-JetonJed([int]$Longueur = 32) {
+    <# Jeton aléatoire (lettres et chiffres), tiré par le générateur cryptographique. #>
+    $alphabet = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+    $octets = New-Object byte[] ($Longueur)
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($octets) } finally { $rng.Dispose() }
+    return -join ($octets | ForEach-Object { $alphabet[$_ % $alphabet.Length] })
+}
+
+function Set-LignesEnvJed {
+    <# 2.0.4 : remplace (ou ajoute à la fin) des lignes « CLÉ=valeur » du .env et retire d'autres clés ; tout le reste
+       est gardé tel quel, encodage et fins de ligne compris. Une copie « .env.<Suffixe>-AAAAMMJJ-HHMMSS » est faite
+       avant (600 sous Linux, comme le .env). Renvoie le chemin de la copie. #>
+    param([string]$Fichier, [System.Collections.IDictionary]$Valeurs = @{}, [string[]]$Retirer = @(),
+          [string]$Suffixe = 'avant', [string]$Commentaire = '')
+    $octets = [System.IO.File]::ReadAllBytes($Fichier)
+    $bom = ($octets.Length -ge 3 -and $octets[0] -eq 0xEF -and $octets[1] -eq 0xBB -and $octets[2] -eq 0xBF)
+    $texte = [System.Text.Encoding]::UTF8.GetString($octets)
+    if ($bom) { $texte = $texte.Substring(1) }
+    $fin = "`n"
+    if ($texte -match "`r`n") { $fin = "`r`n" }
+    $faites = @{}
+    $lignes = New-Object System.Collections.Generic.List[string]
+    foreach ($l in ($texte -split "`r?`n")) {
+        if ($l -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=') {
+            $cle = $Matches[1]
+            if ($Retirer -contains $cle) { continue }
+            if ($Valeurs.Contains($cle)) {
+                if (-not $faites.ContainsKey($cle)) { $lignes.Add("$cle=$($Valeurs[$cle])"); $faites[$cle] = $true }
+                continue
+            }
+        }
+        $lignes.Add($l)
+    }
+    while ($lignes.Count -gt 0 -and $lignes[$lignes.Count - 1] -eq '') { $lignes.RemoveAt($lignes.Count - 1) }
+    $ajout = @($Valeurs.Keys | Where-Object { -not $faites.ContainsKey($_) })
+    if ($ajout.Count -gt 0) {
+        $lignes.Add('')
+        if ($Commentaire) { $lignes.Add("# $Commentaire") }
+        foreach ($cle in $ajout) { $lignes.Add("$cle=$($Valeurs[$cle])") }
+    }
+    $copie = "$Fichier.$Suffixe-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+    Copy-Item -LiteralPath $Fichier -Destination $copie
+    [System.IO.File]::WriteAllText($Fichier, (($lignes -join $fin) + $fin), (New-Object System.Text.UTF8Encoding($bom)))
+    Protect-FichierSecretJed $copie
+    Protect-FichierSecretJed $Fichier
+    return $copie
+}
+
+function Get-ProfilsJed([string]$Valeur, [string]$Ajouter = '', [string]$Retirer = '') {
+    <# Valeur de COMPOSE_PROFILES avec un profil en plus ou en moins (ordre gardé, sans doublon). #>
+    $liste = New-Object System.Collections.Generic.List[string]
+    foreach ($p in ("$Valeur" -split ',')) {
+        $p = $p.Trim()
+        if ($p -and $p -ne $Retirer -and -not $liste.Contains($p)) { $liste.Add($p) }
+    }
+    if ($Ajouter -and -not $liste.Contains($Ajouter)) { $liste.Add($Ajouter) }
+    return ($liste -join ',')
+}
+
+function Get-EtatReseauJed($Installation) {
+    <# Mode réseau d'une installation, d'après son .env : Ouvert, Adresses (https://…, sans localhost), Port,
+       Incoherent (une moitié des réglages seulement : par exemple le profil sans JED_RESEAU). #>
+    $etat = [pscustomobject]@{ Ouvert = $false; Adresses = @(); Port = 8443; Incoherent = $false }
+    $f = Join-CheminJed $Installation.Dossier '.env'
+    if (-not $Installation.Dossier -or -not (Test-Path -LiteralPath $f)) { return $etat }
+    $e = Read-EnvJed $f
+    $actif = ("$($e['JED_RESEAU'])".Trim().ToLower() -eq 'true')
+    $profil = @("$($e['COMPOSE_PROFILES'])" -split ',' | ForEach-Object { $_.Trim() }) -contains 'reseau'
+    if ("$($e['JED_RESEAU_PORT'])" -match '^\d+$') { $etat.Port = [int]$e['JED_RESEAU_PORT'] }
+    $etat.Adresses = @("$($e['JED_RESEAU_ADRESSES'])" -split '[,\s]+' | Where-Object { $_ -and $_ -notmatch '^https://localhost[:/]' })
+    $etat.Ouvert = ($actif -and $profil)
+    $etat.Incoherent = ($actif -ne $profil)
+    return $etat
+}
+
+function Test-IpPriveeJed([string]$Ip) {
+    <# Vrai pour une adresse IPv4 d'un réseau privé (10/8, 172.16/12, 192.168/16) : celles que Caddy accepte. #>
+    if ($Ip -notmatch '^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$') { return $false }
+    $a = [int]$Matches[1]; $b = [int]$Matches[2]
+    return ($a -eq 10 -or ($a -eq 172 -and $b -ge 16 -and $b -le 31) -or ($a -eq 192 -and $b -eq 168))
+}
+
+function Get-AdressesOrdinateurJed {
+    <# Nom de l'ordinateur et adresses IPv4 de ses cartes réseau réelles (réseaux privés seulement ; cartes virtuelles
+       de WSL, Hyper-V, Docker, VirtualBox, VMware et VPN écartées). Renvoie Nom ('' si le nom ne convient pas à une
+       adresse) et Ips (objets Adresse, Carte).
+       JED_ESSAI_NOM_ORDINATEUR et JED_ESSAI_ADRESSES_IP (« 192.168.1.20=eth0;10.0.0.5=wlan0 ») : réservés aux tests. #>
+    $nom = "$env:JED_ESSAI_NOM_ORDINATEUR"
+    if (-not $nom) { $nom = [System.Net.Dns]::GetHostName() }
+    $nom = "$nom".Trim().ToLower()
+    if ($nom -notmatch '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$') { $nom = '' }
+    $ips = New-Object System.Collections.Generic.List[object]
+    $virtuelles = 'vEthernet|Hyper-V|WSL|Docker|VirtualBox|VMware|Loopback|TAP-|VPN|Tailscale|WireGuard|ZeroTier|Bluetooth'
+    if ($env:JED_ESSAI_ADRESSES_IP) {
+        foreach ($morceau in ("$env:JED_ESSAI_ADRESSES_IP" -split ';')) {
+            if ($morceau -match '^\s*([\d.]+)\s*=\s*(.+?)\s*$') { $ips.Add([pscustomobject]@{ Adresse = $Matches[1]; Carte = $Matches[2] }) }
+        }
+    } elseif ($script:SousLinux) {
+        $ErrorActionPreference = 'Continue'
+        $sortie = @(& ip -4 -o addr show scope global 2>$null)
+        $global:LASTEXITCODE = 0
+        foreach ($l in $sortie) {
+            if ("$l" -match '^\d+:\s+(\S+)\s+inet\s+([\d.]+)/\d+') {
+                $carte = $Matches[1]; $ip = $Matches[2]
+                if ($carte -match '^(docker|br-|veth|virbr|lxc|lxd|cni|flannel|tailscale|wg|tun|tap|zt)') { continue }
+                $ips.Add([pscustomobject]@{ Adresse = $ip; Carte = $carte })
+            }
+        }
+    } else {
+        $cartes = @{}
+        foreach ($c in @(Get-NetAdapter -ErrorAction SilentlyContinue)) { $cartes[[int]$c.ifIndex] = $c }
+        foreach ($a in @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue)) {
+            $c = $cartes[[int]$a.InterfaceIndex]
+            if (-not $c -or "$($c.Status)" -ne 'Up' -or $c.Virtual) { continue }
+            if ("$($c.Name) $($c.InterfaceDescription)" -match $virtuelles) { continue }
+            if ("$($a.AddressState)" -and "$($a.AddressState)" -ne 'Preferred') { continue }
+            $ips.Add([pscustomobject]@{ Adresse = "$($a.IPAddress)"; Carte = "$($c.Name)" })
+        }
+    }
+    $gardees = @($ips | Where-Object { Test-IpPriveeJed $_.Adresse })
+    return [pscustomobject]@{ Nom = $nom; Ips = $gardees }
+}
+
+function Get-AdressesReseauJed([string]$Nom, [string[]]$Ips, [int]$Port = 8443) {
+    <# Adresses que le relais accepte (et que son certificat couvre) : nom.local, nom, chaque adresse IP, et localhost
+       (contrôles faits sur l'ordinateur lui-même). #>
+    $liste = New-Object System.Collections.Generic.List[string]
+    if ($Nom) { $liste.Add("https://$Nom.local:$Port"); $liste.Add("https://${Nom}:$Port") }
+    foreach ($ip in @($Ips)) { if ($ip -and -not $liste.Contains("https://${ip}:$Port")) { $liste.Add("https://${ip}:$Port") } }
+    $liste.Add("https://localhost:$Port")
+    return @($liste)
+}
+
+function Wait-RelaisReseauJed {
+    <# Attend que le relais réponde en HTTPS (au plus $Secondes) : demande /sante/ faite depuis le conteneur « web »
+       vers Caddy, sous le nom localhost (certificat non vérifié ici : c'est un contrôle de marche). #>
+    param([string]$Dossier, [int]$Port = 8443, [int]$Secondes = 90, [scriptblock]$SurAttente)
+    $fin = (Get-Date).AddSeconds($Secondes)
+    do {
+        $r = Invoke-DockerJed $Dossier @('compose', 'exec', '-T', 'web', 'curl', '-fsk', '-o', '/dev/null', '--max-time', '10',
+            '--connect-to', "localhost:${Port}:caddy:${Port}", "https://localhost:${Port}/sante/")
+        if ($r.Code -eq 0) { return $true }
+        for ($i = 0; $i -lt 30; $i++) {
+            if ($SurAttente) { & $SurAttente }
+            Start-Sleep -Milliseconds 100
+        }
+    } while ((Get-Date) -lt $fin)
+    return $false
+}
+
+function Open-ModeReseauJed {
+    <# 2.0.4 : ouvre (ou met à jour) le mode réseau d'une installation : .env (copie gardée), J-ed recréé par
+       « up -d », relais vérifié, certificat racine de Caddy copié dans $DossierCertificat (le Bureau par défaut).
+       En cas d'échec au démarrage, les lignes du .env sont remises et J-ed relancé : rien ne reste à moitié ouvert.
+       Le pare-feu de Windows est réglé à part (Set-PareFeuReseauJed). #>
+    param($Installation, [string]$Nom, [string[]]$Ips, [int]$Port = 8443, [string]$DossierCertificat,
+          [scriptblock]$SurAttente, [scriptblock]$SurLigne)
+    $res = [pscustomobject]@{ Ok = $false; Message = ''; Adresses = @(); Certificat = ''; CopieEnv = '' }
+    $d = $Installation.Dossier
+    $f = Join-CheminJed $d '.env'
+    if (-not $Nom -and @($Ips).Count -eq 0) { $res.Message = 'Aucune adresse : ni nom d''ordinateur utilisable, ni adresse IP.'; return $res }
+    $avant = Get-EtatReseauJed $Installation
+    if (-not ($avant.Ouvert -and $avant.Port -eq $Port)) {
+        if (-not (Test-EcouteLibreJed $Port)) { $res.Message = "Le port $Port est déjà utilisé par un autre programme."; return $res }
+    }
+    $e = Read-EnvJed $f
+    $jeton = "$($e['JED_RESEAU_JETON'])"
+    if ($jeton.Length -lt 24) { $jeton = New-JetonJed 32 }
+    $adresses = Get-AdressesReseauJed $Nom $Ips $Port
+    $valeurs = [ordered]@{
+        JED_RESEAU          = 'true'
+        JED_RESEAU_PORT     = "$Port"
+        JED_RESEAU_ADRESSES = ($adresses -join ', ')
+        JED_RESEAU_JETON    = $jeton
+        # Essais Docker du 02/12 : certificat présenté quand on tape l'adresse IP (aucun nom envoyé par le navigateur).
+        # Une seule adresse IP peut l'être ; par le nom de l'ordinateur, toutes les adresses marchent.
+        JED_RESEAU_SNI      = $(if (@($Ips | Where-Object { $_ }).Count -gt 0) { "$(@($Ips | Where-Object { $_ })[0])" } else { 'localhost' })
+        COMPOSE_PROFILES    = (Get-ProfilsJed "$($e['COMPOSE_PROFILES'])" -Ajouter 'reseau')
+    }
+    if (-not "$($e['SETUP_TOKEN'])") { $valeurs['SETUP_TOKEN'] = New-JetonJed 24 }
+    $res.CopieEnv = Set-LignesEnvJed $f $valeurs -Suffixe 'avant-reseau' -Commentaire "Mode « réseau local » (assistant J-ed, $(Get-Date -Format 'yyyy-MM-dd'))"
+    $up = Invoke-DockerJed $d @('compose', 'up', '-d') -SurAttente $SurAttente -SurLigne $SurLigne
+    $pret = ($up.Code -eq 0) -and (Wait-RelaisReseauJed $d $Port -SurAttente $SurAttente)
+    if (-not $pret) {
+        $null = Close-ModeReseauJed $Installation -SurAttente $SurAttente -SurLigne $SurLigne
+        $res.Message = "Le mode réseau n'a pas pu démarrer : J-ed est revenu au mode local.`n$($up.Texte)".Trim()
+        return $res
+    }
+    # Certificat racine de l'autorité locale de Caddy (créée au premier démarrage, gardée dans le volume caddy-data).
+    # Copié d'abord dans le dossier de l'installation, sous un nom sans « : » (docker compose cp lit « C:\… » comme un
+    # service), puis sur le Bureau.
+    $nomCert = "J-ed-certificat-reseau-$($Installation.Nom).crt"
+    $cp = Invoke-DockerJed $d @('compose', 'cp', 'caddy:/data/caddy/pki/authorities/local/root.crt', $nomCert)
+    $local = Join-CheminJed $d $nomCert
+    if ($cp.Code -eq 0 -and (Test-Path -LiteralPath $local)) {
+        if (-not $DossierCertificat) { $DossierCertificat = Get-DossierBureauJed }
+        $res.Certificat = Join-CheminJed $DossierCertificat $nomCert
+        Copy-Item -LiteralPath $local -Destination $res.Certificat -Force
+    }
+    $res.Adresses = @($adresses | Where-Object { $_ -notmatch '^https://localhost[:/]' })
+    $res.Ok = $true
+    $res.Message = "J-ed est ouvert au réseau local. Sur l'autre ordinateur, ouvrez : $($res.Adresses -join ' ou ')"
+    if ($res.Certificat) { $res.Message += "`nCertificat à importer sur l'autre ordinateur : $($res.Certificat)" }
+    else { $res.Message += "`nLe certificat n'a pas pu être copié : relancez « Montrer J-ed sur le réseau local »." }
+    return $res
+}
+
+function Close-ModeReseauJed {
+    <# 2.0.4 : revient au mode local : lignes du mode réseau retirées du .env (copie gardée), relais arrêté et retiré
+       (son volume, donc son certificat, est gardé), J-ed recréé par « up -d ». La règle du pare-feu de Windows est
+       gardée (décision B du 02/12) : rien n'écoute plus sur ce port. #>
+    param($Installation, [scriptblock]$SurAttente, [scriptblock]$SurLigne)
+    $res = [pscustomobject]@{ Ok = $false; Message = ''; CopieEnv = '' }
+    $d = $Installation.Dossier
+    $f = Join-CheminJed $d '.env'
+    $e = Read-EnvJed $f
+    $res.CopieEnv = Set-LignesEnvJed $f ([ordered]@{ COMPOSE_PROFILES = (Get-ProfilsJed "$($e['COMPOSE_PROFILES'])" -Retirer 'reseau') }) `
+        -Retirer $script:ClesReseauJed -Suffixe 'avant-local'
+    $null = Invoke-DockerJed $d @('compose', '--profile', 'reseau', 'rm', '-s', '-f', 'caddy') -SurAttente $SurAttente -SurLigne $SurLigne
+    $up = Invoke-DockerJed $d @('compose', 'up', '-d') -SurAttente $SurAttente -SurLigne $SurLigne
+    if ($up.Code -ne 0) { $res.Message = "Mode local remis dans le .env, mais J-ed n'a pas redémarré : utilisez « Démarrer ».`n$($up.Texte)"; return $res }
+    $res.Ok = $true
+    $res.Message = "J-ed est revenu au mode local : il n'est plus joignable depuis le réseau."
+    return $res
+}
+
+# --- Mode « réseau local » : pare-feu, type de réseau, mode d'emploi (2.0.4, lot 2b) -----------------------
+# Un seul port réseau (8443) pour l'ordinateur (demande de l'utilisateur du 02/12) : une seule installation ouverte au
+# réseau à la fois, et autant d'ordinateurs clients qu'on veut (chaque personne avec son propre compte J-ed, D10).
+
+function Get-NomRegleReseauJed([int]$Port = 8443) {
+    return "J-ed – réseau local (port $Port)"
+}
+
+function Test-AdministrateurJed {
+    <# Vrai si l'assistant tourne déjà en administrateur (Windows ; sous Linux : root). #>
+    if ($script:SousLinux) { return ((Get-UidJed) -eq 0) }
+    try {
+        $p = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+        return $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    } catch { return $false }
+}
+
+function Get-PareFeuReseauJed([int]$Port = 8443) {
+    <# Règle d'entrée du pare-feu de Windows pour le mode réseau. Gere : faux hors de Windows (rien à régler ici) ;
+       Presente : une règle active de ce nom autorise ce port en TCP pour les réseaux privés.
+       JED_ESSAI_PAREFEU (present, absent, refus) : réservé aux tests. #>
+    $r = [pscustomobject]@{ Gere = $false; Presente = $false; Nom = (Get-NomRegleReseauJed $Port) }
+    if ($env:JED_ESSAI_PAREFEU) {
+        $r.Gere = $true
+        $r.Presente = ("$env:JED_ESSAI_PAREFEU" -eq 'present')
+        return $r
+    }
+    if ($script:SousLinux -or -not (Get-Command Get-NetFirewallRule -ErrorAction SilentlyContinue)) { return $r }
+    $r.Gere = $true
+    foreach ($g in @(Get-NetFirewallRule -DisplayName $r.Nom -ErrorAction SilentlyContinue)) {
+        if ("$($g.Enabled)" -ne 'True' -or "$($g.Direction)" -ne 'Inbound' -or "$($g.Action)" -ne 'Allow') { continue }
+        if ("$($g.Profile)" -notmatch 'Private|Any') { continue }
+        $f = $g | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue
+        if ($f -and "$($f.Protocol)" -eq 'TCP' -and (@($f.LocalPort) -contains "$Port")) { $r.Presente = $true }
+    }
+    return $r
+}
+
+function Set-PareFeuReseauJed([int]$Port = 8443) {
+    <# Crée la règle « J-ed – réseau local (port 8443) » si elle manque : entrée, TCP, ce port, réseaux PRIVÉS
+       seulement (jamais un réseau public : café, gare, hôtel). Windows demande son accord (« Voulez-vous autoriser
+       cette application… ? ») sauf si l'assistant tourne déjà en administrateur. Le type de réseau (public, privé)
+       n'est jamais changé. Renvoie Ok, Creee (règle créée maintenant), Message. #>
+    $res = [pscustomobject]@{ Ok = $false; Creee = $false; Message = '' }
+    $avant = Get-PareFeuReseauJed $Port
+    if (-not $avant.Gere) {
+        $res.Ok = $true
+        if ($script:SousLinux) { $res.Message = "Pare-feu : si celui d'Ubuntu (ufw) est actif, autorisez le port : sudo ufw allow $Port/tcp" }
+        return $res
+    }
+    if ($avant.Presente) {
+        $res.Ok = $true
+        $res.Message = "Pare-feu de Windows : la règle « $($avant.Nom) » existe déjà."
+        return $res
+    }
+    $refus = ("Windows n'a pas donné son accord : la règle du pare-feu n'est pas créée, et les autres ordinateurs ne " +
+        "joindront pas J-ed. Relancez « Montrer J-ed sur le réseau local » et répondez Oui à la fenêtre de Windows.")
+    if ($env:JED_ESSAI_PAREFEU) {
+        if ("$env:JED_ESSAI_PAREFEU" -eq 'refus') { $res.Message = $refus; return $res }
+        $env:JED_ESSAI_PAREFEU = 'present'
+    } else {
+        $description = 'Ouverte par l''assistant J-ed (mode réseau local). Réseaux privés seulement.'
+        $admin = Test-AdministrateurJed
+        try {
+            if ($admin) {
+                $null = New-NetFirewallRule -DisplayName $avant.Nom -Group 'J-ed' -Description $description -Direction Inbound `
+                    -Action Allow -Protocol TCP -LocalPort $Port -Profile Private -ErrorAction Stop
+            } else {
+                # Commande passée encodée (UTF-16) : le tiret et les accents du nom arrivent intacts.
+                $nomEchappe = $avant.Nom -replace "'", "''"
+                $descEchappee = $description -replace "'", "''"
+                $commande = "`$ErrorActionPreference = 'Stop'; try { `$null = New-NetFirewallRule -DisplayName '$nomEchappe' " +
+                    "-Group 'J-ed' -Description '$descEchappee' -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port " +
+                    "-Profile Private; exit 0 } catch { exit 1 }"
+                $code = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($commande))
+                $p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle Hidden -Wait -PassThru `
+                    -ArgumentList @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $code)
+                if ($p.ExitCode -ne 0) { $res.Message = "La règle « $($avant.Nom) » n'a pas pu être créée (code $($p.ExitCode))."; return $res }
+            }
+        } catch {
+            if ($admin) { $res.Message = "La règle « $($avant.Nom) » n'a pas pu être créée : $($_.Exception.Message)" }
+            else { $res.Message = $refus }
+            return $res
+        }
+    }
+    $apres = Get-PareFeuReseauJed $Port
+    if (-not $apres.Presente) { $res.Message = "La règle « $($avant.Nom) » reste introuvable dans le pare-feu de Windows."; return $res }
+    $res.Ok = $true
+    $res.Creee = $true
+    $res.Message = "Pare-feu de Windows : règle « $($avant.Nom) » créée (réseaux privés seulement)."
+    return $res
+}
+
+function Get-ProfilsReseauJed {
+    <# Type de chaque réseau auquel l'ordinateur est relié (Windows) : nom de la carte → Prive, Public ou Domaine.
+       Vide sous Linux. JED_ESSAI_PROFILS_RESEAU (« Wi-Fi=Public;Ethernet=Private ») : réservé aux tests. #>
+    $t = @{}
+    $brut = New-Object System.Collections.Generic.List[object]
+    if ($env:JED_ESSAI_PROFILS_RESEAU) {
+        foreach ($m in ("$env:JED_ESSAI_PROFILS_RESEAU" -split ';')) {
+            if ($m -match '^\s*(.+?)\s*=\s*(\S+)\s*$') { $brut.Add(@($Matches[1], $Matches[2])) }
+        }
+    } elseif (-not $script:SousLinux -and (Get-Command Get-NetConnectionProfile -ErrorAction SilentlyContinue)) {
+        foreach ($p in @(Get-NetConnectionProfile -ErrorAction SilentlyContinue)) { $brut.Add(@("$($p.InterfaceAlias)", "$($p.NetworkCategory)")) }
+    }
+    foreach ($b in $brut) {
+        $t[$b[0]] = switch ($b[1]) { 'Public' { 'Public' } 'Private' { 'Prive' } 'DomainAuthenticated' { 'Domaine' } default { '' } }
+    }
+    return $t
+}
+
+function Get-AvisReseauJed {
+    <# Avertissements pour les cartes réseau par lesquelles J-ed sera joint : réseau « public » (le pare-feu y bloque
+       J-ed, c'est voulu), réseau d'entreprise, règle du pare-feu absente. Liste de textes, vide si tout va bien. #>
+    param([string[]]$Cartes = @(), [int]$Port = 8443, $PareFeu = $null)
+    $avis = New-Object System.Collections.Generic.List[string]
+    $profils = Get-ProfilsReseauJed
+    foreach ($c in @($Cartes | Where-Object { $_ } | Select-Object -Unique)) {
+        $p = $profils[$c]
+        if ($p -eq 'Public') {
+            $avis.Add("Le réseau « $c » est de type « public » dans Windows : le pare-feu y bloque J-ed (c'est voulu : café, " +
+                "gare, hôtel…). Si c'est le réseau de votre maison ou de votre bureau, choisissez « Privé » : Paramètres → " +
+                "Réseau et Internet → $c → Type de profil réseau. L'assistant ne change pas ce réglage lui-même.")
+        } elseif ($p -eq 'Domaine') {
+            $avis.Add("Le réseau « $c » est géré par une entreprise (domaine) : son pare-feu dépend du service informatique ; " +
+                "demandez-lui d'autoriser le port $Port en TCP.")
+        }
+    }
+    if ($null -eq $PareFeu) { $PareFeu = Get-PareFeuReseauJed $Port }
+    if ($PareFeu.Gere -and -not $PareFeu.Presente) {
+        $avis.Add("La règle « $($PareFeu.Nom) » manque dans le pare-feu de Windows : les autres ordinateurs ne joignent " +
+            "pas J-ed. « Montrer J-ed sur le réseau local » la crée (avec l'accord de Windows).")
+    }
+    return @($avis)
+}
+
+function Get-AdresseIpChangeeJed($Installation) {
+    <# Mode réseau ouvert avec une adresse IP que l'ordinateur n'a plus (box redémarrée, autre réseau) : renvoie
+       cette ancienne adresse, sinon ''. Les adresses par le nom de l'ordinateur marchent encore. #>
+    $f = Join-CheminJed $Installation.Dossier '.env'
+    if (-not $Installation.Dossier -or -not (Test-Path -LiteralPath $f)) { return '' }
+    if (-not (Get-EtatReseauJed $Installation).Ouvert) { return '' }
+    $sni = "$((Read-EnvJed $f)['JED_RESEAU_SNI'])".Trim()
+    if ($sni -notmatch '^\d{1,3}(\.\d{1,3}){3}$') { return '' }
+    $ici = @((Get-AdressesOrdinateurJed).Ips | ForEach-Object { $_.Adresse })
+    if ($ici.Count -eq 0 -or $ici -contains $sni) { return '' }
+    return $sni
+}
+
+function Find-ReseauOuvertJed {
+    <# Autres installations déjà ouvertes au réseau local (un seul port réseau : une seule à la fois). Les anciens
+       dossiers gardés après une mise à jour ne comptent pas. #>
+    param($Installations, $Installation)
+    $cle = Get-CleCheminJed $Installation.Dossier
+    return @(@($Installations) | Where-Object {
+        $_ -and $_.Valide -and -not $_.Ancien -and (Get-CleCheminJed $_.Dossier) -ne $cle -and (Get-EtatReseauJed $_).Ouvert })
+}
+
+function Get-EmpreintesCertificatJed([string]$Fichier) {
+    <# Empreintes SHA-1 (celle que montre Windows) et SHA-256 d'un certificat, pour vérifier qu'on importe le bon. #>
+    try {
+        $c = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($Fichier)
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try { $h = $sha.ComputeHash($c.RawData) } finally { $sha.Dispose() }
+        return [pscustomobject]@{ Sha1 = $c.Thumbprint; Sha256 = (($h | ForEach-Object { $_.ToString('X2') }) -join ':'); Fin = $c.NotAfter }
+    } catch { return $null }
+}
+
+function New-LisezMoiReseauJed {
+    <# Mode d'emploi HTML posé à côté du certificat : importer le certificat sur chaque autre ordinateur (Windows avec
+       Edge ou Chrome, Firefox, Ubuntu), puis ouvrir J-ed. Renvoie le chemin du fichier. #>
+    param([string]$Certificat, [string[]]$Adresses, [string]$NomInstallation, [int]$Port = 8443)
+    $dossier = Split-Path -Parent $Certificat
+    $nomCert = [System.Net.WebUtility]::HtmlEncode((Split-Path -Leaf $Certificat))
+    $nom = [System.Net.WebUtility]::HtmlEncode($NomInstallation)
+    $fichier = Join-CheminJed $dossier "J-ed-reseau-LISEZ-MOI-$NomInstallation.html"
+    $liste = (@($Adresses) | ForEach-Object { "<li><code>$([System.Net.WebUtility]::HtmlEncode($_))</code></li>" }) -join "`n"
+    $e = Get-EmpreintesCertificatJed $Certificat
+    $empreintes = '<p>Empreintes non lues : comparez au moins le nom du fichier.</p>'
+    if ($e) {
+        $empreintes = "<p>Empreinte SHA-1 (celle que montre Windows) : <code>$($e.Sha1)</code><br>" +
+            "Empreinte SHA-256 (celle que montre Firefox) : <code>$($e.Sha256)</code><br>" +
+            "Valable jusqu'au $($e.Fin.ToString('dd/MM/yyyy')).</p>"
+    }
+    $html = @"
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>J-ed sur le réseau local ($nom)</title>
+<style>body{font-family:Segoe UI,Ubuntu,Arial,sans-serif;max-width:52em;margin:2em auto;padding:0 1em;line-height:1.5;color:#222}
+h1{font-size:1.5em}h2{font-size:1.15em;margin-top:1.6em;border-bottom:1px solid #ccc}code{background:#f2f2f2;padding:0 .2em}
+.note{background:#fdf0d7;border-left:4px solid #be6e00;padding:.5em 1em}li{margin:.2em 0}</style></head>
+<body>
+<h1>Ouvrir J-ed « $nom » depuis un autre ordinateur</h1>
+<p>J-ed est installé sur un ordinateur de votre réseau (maison, bureau). Les autres ordinateurs du <b>même réseau</b>
+l'ouvrent dans leur navigateur, en HTTPS. Rien n'est ouvert vers Internet.</p>
+
+<h2>1. Ce qu'il faut</h2>
+<ul>
+<li>L'ordinateur où J-ed est installé allumé, et J-ed démarré.</li>
+<li>L'autre ordinateur relié au même réseau (même box, même Wi-Fi).</li>
+<li>Le fichier <code>$nomCert</code>, copié sur l'autre ordinateur (clé USB, dossier partagé…).</li>
+<li>Un compte J-ed à votre nom : une personne, un compte. L'administrateur le crée dans J-ed
+(Administration, Comptes et rôles).</li>
+</ul>
+
+<h2>2. Importer le certificat (une seule fois par ordinateur)</h2>
+<p>Le certificat dit à votre navigateur que la connexion vient bien de votre ordinateur J-ed. Sans lui, le navigateur
+affiche « Votre connexion n'est pas privée ». N'importez ce fichier que s'il vient de votre ordinateur J-ed.</p>
+<p><b>Windows, avec Edge ou Chrome</b></p>
+<ol>
+<li>Double-cliquez sur le fichier <code>$nomCert</code>, puis cliquez sur « Installer le certificat… ».</li>
+<li>Choisissez « Utilisateur actuel », puis Suivant.</li>
+<li>Choisissez « Placer tous les certificats dans le magasin suivant », cliquez sur Parcourir et choisissez
+« Autorités de certification racines de confiance ». OK, Suivant, Terminer.</li>
+<li>Windows affiche un avertissement de sécurité : vérifiez que l'empreinte est celle du point 3 ci-dessous, puis Oui.</li>
+<li>Fermez complètement le navigateur, puis rouvrez-le.</li>
+</ol>
+<p><b>Firefox (Windows et Ubuntu)</b> : Firefox garde ses propres certificats.</p>
+<ol>
+<li>Menu ☰, Paramètres, Vie privée et sécurité ; tout en bas, « Afficher les certificats… ».</li>
+<li>Onglet « Autorités », bouton « Importer… », choisissez le fichier <code>$nomCert</code>.</li>
+<li>Cochez « Confirmer cette AC pour identifier des sites web », puis OK.</li>
+</ol>
+<p><b>Ubuntu, avec Chrome ou Chromium</b></p>
+<ol>
+<li>Paramètres, Confidentialité et sécurité, Sécurité, « Gérer les certificats ».</li>
+<li>Partie des certificats installés par vous (ou onglet « Autorités »), bouton « Importer », choisissez le fichier.</li>
+<li>Cochez la case qui fait confiance à ce certificat pour identifier des sites web, puis OK.</li>
+</ol>
+<p>Pour un Mac, une tablette ou un téléphone : cherchez « installer un certificat racine » dans l'aide de l'appareil.</p>
+
+<h2>3. Vérifier que c'est le bon certificat</h2>
+$empreintes
+<p>Ce certificat est propre à cette installation de J-ed et ne sert à rien d'autre.</p>
+
+<h2>4. Ouvrir J-ed</h2>
+<p>Dans le navigateur de l'autre ordinateur, tapez l'une de ces adresses. Si la première ne répond pas, essayez la
+suivante : l'adresse en chiffres marche presque toujours.</p>
+<ul>
+$liste
+</ul>
+<p>Puis connectez-vous avec <b>votre</b> compte J-ed.</p>
+
+<h2>5. Si ça ne marche pas</h2>
+<ul>
+<li><b>La page ne s'ouvre pas</b> : l'ordinateur J-ed est-il allumé, J-ed démarré, sur le même réseau ? Sur l'ordinateur
+J-ed, lancez « Vérifier » dans l'assistant : il signale un réseau de type « public » ou une règle du pare-feu absente.</li>
+<li><b>« Votre connexion n'est pas privée »</b> : le certificat n'est pas importé, ou le navigateur n'a pas été
+redémarré.</li>
+<li><b>L'adresse en chiffres ne marche plus</b> (box redémarrée) : sur l'ordinateur J-ed, assistant, Opérations de
+maintenance, « Revenir au mode local », puis « Mettre à jour les adresses ».</li>
+<li><b>Une page d'erreur d'un proxy, ou une attente sans fin</b>, alors que tout le reste est en ordre : le navigateur
+de cet ordinateur passe par un proxy (réseau d'entreprise, d'école…), qui ne sait pas joindre les ordinateurs de votre
+réseau. Ajoutez l'adresse de J-ed aux exceptions du proxy, par exemple <code>192.168.1.20;*.local</code> (l'adresse en
+chiffres, puis les noms en .local) :
+<ul>
+<li>Windows : Paramètres, Réseau et Internet, Proxy, « Configuration manuelle du proxy » (bouton Configurer ou
+Modifier, selon la version de Windows) ; zone des adresses pour lesquelles le proxy n'est pas utilisé (entrées
+séparées par des points-virgules) ; puis Enregistrer ;</li>
+<li>Ubuntu : Paramètres, Réseau, Proxy réseau, « Hôtes à ignorer » (entrées séparées par des virgules) ;</li>
+<li>Firefox réglé à part : Paramètres, Général, Paramètres réseau, « Paramètres… », zone « Pas de proxy pour ».</li>
+</ul>
+Fermez puis rouvrez le navigateur.</li>
+</ul>
+<p class="note">Aide complète : dans J-ed, page d'aide « Montrer J-ed depuis un autre PC ».</p>
+</body></html>
+"@
+    [System.IO.File]::WriteAllText($fichier, $html, (New-Object System.Text.UTF8Encoding($true)))
+    return $fichier
+}
+
+function Get-LigneVisibleDockerJed {
+    <# 2.0.4-rc3 (R2, recette du 07/12 ; idée de l'utilisateur) : pendant l'ouverture du réseau local, la sortie de
+       Docker (téléchargement couche par couche, conteneurs et volumes un par un, lignes en double) va entière dans le
+       journal ; à l'écran, un résumé. Renvoie la ligne à afficher, un résumé (une seule fois par sorte), ou $null.
+       Toute autre ligne (erreur de Docker comprise) est affichée telle quelle. $Vu garde ce qui a déjà été résumé. #>
+    param([string]$Ligne, [hashtable]$Vu)
+    $t = "$Ligne".Trim()
+    if ($t -match '^Image\s+(\S+)\s+Pulled$') { return "Image téléchargée : $($Matches[1])" }
+    if ($t -match '^(Image\s+\S+\s+Pulling|[0-9a-f]{12}\s+(Pulling fs layer|Waiting|Downloading|Verifying Checksum|Download complete|Extracting|Pull complete|Already exists))') {
+        if ($Vu.ContainsKey('telechargement')) { return $null }
+        $Vu['telechargement'] = $true
+        return 'Téléchargement d''une image Docker, une seule fois (détail dans le journal)…'
+    }
+    if ($t -match '^(Container|Volume|Network)\s+\S+\s+(Creating|Created|Recreate|Recreated|Starting|Started|Running|Stopping|Stopped|Removing|Removed|Waiting|Healthy)$') {
+        if ($Vu.ContainsKey('conteneurs')) { return $null }
+        $Vu['conteneurs'] = $true
+        return 'Conteneurs de J-ed : création et démarrage (détail dans le journal)…'
+    }
+    return $Ligne
+}
+
+function New-JournalOperationJed([string]$Dossier, [string]$Prefixe, [string]$Titre) {
+    <# 2.0.4-rc3 (R2, R10) : crée le journal « <Prefixe>-<date>.log » d'une opération dans $Dossier (UTF-8 avec BOM,
+       lisible par le Bloc-notes) et renvoie son chemin, ou '' s'il ne peut pas être écrit (l'opération continue). #>
+    if (-not $Dossier -or -not (Test-Path -LiteralPath $Dossier -PathType Container)) { return '' }
+    $f = Join-CheminJed $Dossier ("$Prefixe-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
+    try {
+        [System.IO.File]::AppendAllText($f, "$Titre, $(Get-Date -Format 'dd/MM/yyyy HH:mm:ss')`r`n", (New-Object System.Text.UTF8Encoding($true)))
+        return $f
+    } catch { return '' }
+}
+
+function Start-ModeReseauJed {
+    <# 2.0.4 (lot 2b) : tout le parcours « Montrer J-ed sur le réseau local », commun à la fenêtre et au menu :
+       1. remet d'abord en mode local les installations de $Fermer (un seul port réseau) ;
+       2. ouvre le mode réseau (Open-ModeReseauJed) avec l'adresse IP choisie ;
+       3. crée la règle du pare-feu de Windows si elle manque (accord de Windows) ;
+       4. pose le mode d'emploi HTML à côté du certificat ;
+       5. rassemble les avertissements (réseau public, règle absente).
+       Renvoie Ok, Niveau (ok, attention, erreur), Message, Adresses, Certificat, LisezMoi, Avis, Copie.
+       2.0.4-rc2 (remarque de la recette du 07/12) : sous Linux, un fichier du Bureau d'Ubuntu ne se copie pas toujours
+       directement vers un autre ordinateur ; le certificat et le mode d'emploi sont donc aussi copiés dans
+       $DossierCopie (par défaut ~/J-ed, visible dans Fichiers ; seulement quand le Bureau est pris par défaut).
+       2.0.4-rc3 (R2) : toute la sortie va dans le journal reseau-local-<date>.log du dossier de l'installation
+       (champ Journal) ; $SurLigne n'en reçoit qu'un résumé (Get-LigneVisibleDockerJed). #>
+    param($Installation, [string]$Nom, $Ip = $null, [int]$Port = 8443, [string]$DossierCertificat, $Fermer = @(),
+          [scriptblock]$SurAttente, [scriptblock]$SurLigne, [scriptblock]$SurEtape, [string]$DossierCopie)
+    $res = [pscustomobject]@{ Ok = $false; Niveau = 'erreur'; Message = ''; Adresses = @(); Certificat = ''; LisezMoi = ''; Avis = @(); Copie = ''; Journal = '' }
+    # Noms de variables propres à cette fonction : le bloc ci-dessous est appelé plus bas dans la pile (Invoke-DockerJed),
+    # où « $SurLigne » désigne ce bloc lui-même (portée dynamique de PowerShell).
+    $reseauAffiche = $SurLigne
+    $reseauVu = @{}
+    $reseauJournal = New-JournalOperationJed $Installation.Dossier 'reseau-local' "Montrer J-ed sur le réseau local : « $($Installation.Nom) »"
+    $reseauEncodage = New-Object System.Text.UTF8Encoding($true)
+    $res.Journal = $reseauJournal
+    $SurLigne = {
+        param($l)
+        if ($reseauJournal) { try { [System.IO.File]::AppendAllText($reseauJournal, "$l`r`n", $reseauEncodage) } catch { } }
+        $visible = Get-LigneVisibleDockerJed $l $reseauVu
+        if ($null -ne $visible -and $reseauAffiche) { & $reseauAffiche $visible }
+    }
+    foreach ($autre in @($Fermer | Where-Object { $_ })) {
+        if ($SurEtape) { & $SurEtape "« $($autre.Nom) » revient au mode local…" }
+        $c = Close-ModeReseauJed $autre -SurAttente $SurAttente -SurLigne $SurLigne
+        if (-not $c.Ok) { $res.Message = "« $($autre.Nom) » n'a pas pu revenir au mode local : rien d'autre n'a été changé.`n$($c.Message)"; return $res }
+        if ($SurLigne) { & $SurLigne $c.Message }
+    }
+    $ips = @()
+    $cartes = @()
+    if ($Ip) { $ips = @("$($Ip.Adresse)"); $cartes = @("$($Ip.Carte)") }
+    if ($SurEtape) { & $SurEtape "Ouverture de « $($Installation.Nom) » au réseau local (une à deux minutes)…" }
+    $o = Open-ModeReseauJed $Installation $Nom $ips $Port $DossierCertificat -SurAttente $SurAttente -SurLigne $SurLigne
+    if (-not $o.Ok) {
+        $res.Message = $o.Message
+        if ($res.Journal) { $res.Message += "`nDétail complet (sortie de Docker) : $($res.Journal)" }
+        return $res
+    }
+    $res.Adresses = $o.Adresses
+    $res.Certificat = $o.Certificat
+    $lignes = New-Object System.Collections.Generic.List[string]
+    $lignes.Add("J-ed « $($Installation.Nom) » est ouvert au réseau local. Sur l'autre ordinateur, ouvrez :")
+    foreach ($a in $o.Adresses) { $lignes.Add("   $a") }
+    if ($SurEtape) { & $SurEtape 'Pare-feu…' }
+    $pf = Set-PareFeuReseauJed $Port
+    if ($pf.Message) { $lignes.Add($pf.Message) }
+    if ($o.Certificat) {
+        $res.LisezMoi = New-LisezMoiReseauJed -Certificat $o.Certificat -Adresses $o.Adresses -NomInstallation $Installation.Nom -Port $Port
+        $lignes.Add("Sur le Bureau : le certificat à importer sur chaque autre ordinateur, et son mode d'emploi :")
+        $lignes.Add("   $($o.Certificat)")
+        $lignes.Add("   $($res.LisezMoi)")
+        if ($script:SousLinux -and ($DossierCopie -or -not $DossierCertificat)) {
+            if (-not $DossierCopie) { $DossierCopie = Join-CheminJed ([Environment]::GetFolderPath('UserProfile')) 'J-ed' }
+            try {
+                if (-not (Test-Path -LiteralPath $DossierCopie)) { New-Item -ItemType Directory -Path $DossierCopie -Force | Out-Null }
+                Copy-Item -LiteralPath $o.Certificat -Destination $DossierCopie -Force -ErrorAction Stop
+                Copy-Item -LiteralPath $res.LisezMoi -Destination $DossierCopie -Force -ErrorAction Stop
+                $res.Copie = $DossierCopie
+                $lignes.Add("Les mêmes fichiers sont aussi dans Fichiers → Dossier personnel → J-ed, d'où ils se copient")
+                $lignes.Add("plus facilement vers un autre ordinateur ou une clé USB : $DossierCopie")
+            } catch {
+                $lignes.Add("(Copie dans $DossierCopie impossible : prenez les fichiers sur le Bureau.)")
+            }
+        }
+    } else {
+        $lignes.Add("Le certificat n'a pas pu être copié : relancez « Montrer J-ed sur le réseau local ».")
+    }
+    $lignes.Add('Chaque personne se connecte avec son propre compte J-ed.')
+    # 2.0.4 (lot 2 bis) : rappel de la page des sessions (une seule session par compte par défaut).
+    $lignes.Add('Chacun voit où son compte est connecté dans J-ed : menu à son nom, « Mes sessions ouvertes ».')
+    # La règle du pare-feu est déjà traitée juste au-dessus (créée, ou message de refus) : pas de second avis.
+    $res.Avis = @(Get-AvisReseauJed -Cartes $cartes -Port $Port -PareFeu ([pscustomobject]@{ Gere = $false; Presente = $false; Nom = '' }))
+    foreach ($a in $res.Avis) { $lignes.Add("Attention : $a") }
+    $res.Ok = $true
+    $res.Niveau = 'ok'
+    if ($res.Avis.Count -gt 0 -or -not $pf.Ok -or -not $o.Certificat) { $res.Niveau = 'attention' }
+    if ($res.Journal) { $lignes.Add("Détail complet de l'opération (sortie de Docker) : $($res.Journal)") }
+    $res.Message = $lignes -join "`n"
+    return $res
+}
+
+# --- Clés d'API après une restauration (2.0.4, lot 1) ----------------------------------------------------
+
+function Get-CleChiffrementJed([string]$Dossier) {
+    <# Valeur de AI_KEYS_ENCRYPTION_KEY dans le .env d'une installation, ou ''. Usage interne : jamais affichée ni
+       journalisée (elle protège les clés d'API des utilisateurs). #>
+    $f = Join-CheminJed $Dossier '.env'
+    if (-not $Dossier -or -not (Test-Path -LiteralPath $f)) { return '' }
+    return "$((Read-EnvJed $f)['AI_KEYS_ENCRYPTION_KEY'])"
+}
+
+function Get-BilanClesRestaurationJed([string]$Texte) {
+    <# Repère « JED-CLES total=N illisibles=M » écrit par restore_backup (J-ed 2.0.4 ou plus récent), ou $null. #>
+    if ($Texte -match 'JED-CLES total=(\d+) illisibles=(\d+)') {
+        return [pscustomobject]@{ Total = [int]$Matches[1]; Illisibles = [int]$Matches[2] }
+    }
+    return $null
+}
+
+function Find-CleOrigineJed {
+    <# Parmi les autres installations de l'ordinateur, celle dont la clé de chiffrement relit TOUTES les clés d'API de
+       l'installation $Cible (qui vient d'être restaurée) ; $null si aucune. Les clés essayées partent par l'entrée
+       standard de la commande J-ed « essayer_cle_chiffrement » : jamais en argument, jamais affichées. #>
+    param($Cible, $Installations, [scriptblock]$SurAttente)
+    $propre = Get-CleChiffrementJed $Cible.Dossier
+    $candidates = New-Object System.Collections.Generic.List[object]
+    $vues = @{}
+    foreach ($i in @($Installations)) {
+        if (-not $i -or -not $i.Valide) { continue }
+        if ((Get-CleCheminJed $i.Dossier) -eq (Get-CleCheminJed $Cible.Dossier)) { continue }
+        $cle = Get-CleChiffrementJed $i.Dossier
+        if (-not $cle -or $cle -eq $propre -or $vues.ContainsKey($cle)) { continue }
+        $vues[$cle] = $true
+        $candidates.Add([pscustomobject]@{ Installation = $i; Cle = $cle })
+    }
+    if ($candidates.Count -eq 0) { return $null }
+    $moteur = Get-Command docker -ErrorAction SilentlyContinue
+    if (-not $moteur) { return $null }
+    $entree = (@($candidates | ForEach-Object { $_.Cle }) -join "`n") + "`n"
+    $r = Invoke-ScriptJed -Moteur $moteur.Source -Dossier $Cible.Dossier -Entree $entree -SurAttente $SurAttente `
+        -Arguments @('compose', 'exec', '-T', 'web', 'python', 'manage.py', 'essayer_cle_chiffrement')
+    if ($r.Code -ne 0) { return $null }
+    foreach ($l in @($r.Lignes)) {
+        if ($l -match '^JED-CLE-CANDIDATE (\d+) (\d+) (\d+)\s*$') {
+            $rang = [int]$Matches[1]; $lisibles = [int]$Matches[2]; $total = [int]$Matches[3]
+            if ($total -gt 0 -and $lisibles -eq $total -and $rang -lt $candidates.Count) { return $candidates[$rang].Installation }
+        }
+    }
+    return $null
+}
+
+function Set-CleChiffrementEnvJed {
+    <# 2.0.4 : écrit AI_KEYS_ENCRYPTION_KEY dans le .env (l'ancienne ligne est remplacée, tout le reste est gardé tel
+       quel, encodage et fins de ligne compris), après une copie « .env.avant-cle-AAAAMMJJ-HHMMSS » à côté de lui.
+       Renvoie le chemin de la copie. #>
+    param([string]$Fichier, [string]$Cle)
+    if ($Cle -notmatch '^[A-Za-z0-9_-]{43}=$') { throw 'Clé de chiffrement incorrecte (44 caractères attendus).' }
+    $octets = [System.IO.File]::ReadAllBytes($Fichier)
+    $bom = ($octets.Length -ge 3 -and $octets[0] -eq 0xEF -and $octets[1] -eq 0xBB -and $octets[2] -eq 0xBF)
+    $texte = [System.Text.Encoding]::UTF8.GetString($octets)
+    if ($bom) { $texte = $texte.Substring(1) }
+    $fin = "`n"
+    if ($texte -match "`r`n") { $fin = "`r`n" }
+    $lignes = New-Object System.Collections.Generic.List[string]
+    $remplacee = $false
+    foreach ($l in ($texte -split "`r?`n")) {
+        if ($l -match '^\s*AI_KEYS_ENCRYPTION_KEY\s*=') {
+            if (-not $remplacee) { $lignes.Add("AI_KEYS_ENCRYPTION_KEY=$Cle"); $remplacee = $true }
+            continue
+        }
+        $lignes.Add($l)
+    }
+    while ($lignes.Count -gt 0 -and $lignes[$lignes.Count - 1] -eq '') { $lignes.RemoveAt($lignes.Count - 1) }
+    if (-not $remplacee) {
+        $lignes.Add('')
+        $lignes.Add("# Clé de chiffrement des clés d'API, reprise de l'installation d'origine (assistant J-ed).")
+        $lignes.Add("AI_KEYS_ENCRYPTION_KEY=$Cle")
+    }
+    $nouveau = ($lignes -join $fin) + $fin
+    $copie = "$Fichier.avant-cle-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+    Copy-Item -LiteralPath $Fichier -Destination $copie
+    $encodage = New-Object System.Text.UTF8Encoding($bom)
+    [System.IO.File]::WriteAllText($Fichier, $nouveau, $encodage)
+    Protect-FichierSecretJed $copie
+    Protect-FichierSecretJed $Fichier
+    return $copie
+}
+
+function Get-MessageClesRestaurationJed($Bilan, [string]$Reprise) {
+    <# 2.0.4 : phrase de fin de restauration sur les clés d'API ('' s'il n'y a rien à dire). #>
+    if (-not $Bilan -or $Bilan.Total -eq 0) { return '' }
+    if ($Reprise) {
+        return ("Clés d'API : la clé de chiffrement de « $Reprise » a été reprise ; les $($Bilan.Total) clé(s) d'API " +
+            "de la sauvegarde restent utilisables (rien à ressaisir).")
+    }
+    if ($Bilan.Illisibles -eq 0) { return "Clés d'API : les $($Bilan.Total) clé(s) de la sauvegarde sont lisibles ici (rien à ressaisir)." }
+    return ("Clés d'API : $($Bilan.Illisibles) clé(s) sur $($Bilan.Total) ne sont pas lisibles ici. Elles seront " +
+        "marquées « à ressaisir » au redémarrage, et chaque utilisateur concerné sera prévenu dans J-ed. Pour les garder " +
+        "sans les ressaisir : recopiez la ligne AI_KEYS_ENCRYPTION_KEY de l'ancienne installation dans le fichier .env " +
+        "de celle-ci, puis « Arrêter » et « Démarrer ».")
+}
+
 # --- Restaurer une sauvegarde ----------------------------------------------------------------------------
+
+function Read-ManifesteSauvegardeJed([string]$Fichier) {
+    <# 2.0.4 (lot 3) : manifeste (manifest.json) d'une sauvegarde .tar, lu sans rien décompresser ni démarrer
+       (lecture des en-têtes du format tar, en sautant les gros éléments). $null si illisible. #>
+    if (-not (Test-Path -LiteralPath $Fichier -PathType Leaf)) { return $null }
+    $fs = $null
+    try {
+        $fs = [System.IO.File]::OpenRead($Fichier)
+        $entete = New-Object byte[] 512
+        for ($n = 0; $n -lt 64; $n++) {
+            if ($fs.Read($entete, 0, 512) -ne 512) { return $null }
+            $nom = [System.Text.Encoding]::ASCII.GetString($entete, 0, 100).Trim([char]0)
+            if (-not $nom) { return $null }
+            [long]$taille = 0
+            if (($entete[124] -band 0x80) -ne 0) {
+                for ($i = 125; $i -lt 136; $i++) { $taille = ($taille * 256) + $entete[$i] }
+            } else {
+                $t = [System.Text.Encoding]::ASCII.GetString($entete, 124, 12).Trim([char]0, ' ')
+                if ($t) { $taille = [Convert]::ToInt64($t, 8) }
+            }
+            # Type d'élément : seul un fichier ordinaire compte (pas un en-tête « pax » ou GNU, qui peut porter le
+            # même nom, par exemple « PaxHeaders.0/manifest.json » avec le tar de Linux).
+            $type = [char]$entete[156]
+            if (($type -eq '0' -or $type -eq [char]0) -and ($nom -eq 'manifest.json' -or $nom.EndsWith('/manifest.json'))) {
+                if ($taille -le 0 -or $taille -gt 1MB) { return $null }
+                $donnees = New-Object byte[] $taille
+                $lu = 0
+                while ($lu -lt $taille) {
+                    $k = $fs.Read($donnees, $lu, [int]($taille - $lu))
+                    if ($k -le 0) { return $null }
+                    $lu += $k
+                }
+                return ([System.Text.Encoding]::UTF8.GetString($donnees) | ConvertFrom-Json)
+            }
+            [void]$fs.Seek([long]([Math]::Ceiling($taille / 512.0) * 512), [System.IO.SeekOrigin]::Current)
+        }
+    } catch { return $null } finally { if ($fs) { $fs.Dispose() } }
+    return $null
+}
+
+function Format-DateLocaleJed($Valeur) {
+    <# 2.0.4-rc3 (R11, recette du 07/12) : une date de manifeste en heure de l'ordinateur, « 07/12/2026 à 16:33 ».
+       PowerShell 7 (Linux) lit les dates des fichiers JSON comme des [datetime] : une date en « Z » devient une heure
+       UTC, dont la nature se perd si on la remet en texte ; d'où une origine affichée une heure trop tôt en hiver.
+       Windows PowerShell 5.1 garde du texte. Les deux cas sont traités ici. Renvoie '' si la date est illisible. #>
+    try {
+        if ($Valeur -is [datetime]) { $d = [DateTimeOffset]$Valeur }
+        else { $d = [DateTimeOffset]::Parse("$Valeur", [Globalization.CultureInfo]::InvariantCulture) }
+        return $d.ToLocalTime().ToString('dd/MM/yyyy à HH:mm')
+    } catch { return '' }
+}
+
+function Get-OrigineSauvegardeJed([string]$Fichier) {
+    <# 2.0.4 (lot 3, décision du 01/12) : d'où vient une sauvegarde, lu dans son manifeste (aussi pour les anciennes
+       sauvegardes, dont le nom ne le dit pas). Version, Systeme (windows, linux ou ''), Installation, Date, Texte
+       (« faite par J-ed 2.0.2 sous Windows le 03/12/2026 à 06:10 (installation « jed »)… »). #>
+    $m = Read-ManifesteSauvegardeJed $Fichier
+    $r = [pscustomobject]@{ Lu = $false; Version = ''; Systeme = ''; Installation = ''; Date = ''; Texte = '' }
+    if ($null -eq $m) {
+        $r.Texte = 'Origine inconnue : le contenu de ce fichier n''a pas pu être lu (est-ce bien une sauvegarde de J-ed ?).'
+        return $r
+    }
+    $r.Lu = $true
+    $r.Version = "$($m.application_version)"
+    $r.Systeme = "$($m.systeme)".ToLower()
+    $r.Installation = "$($m.installation)"
+    $r.Date = Format-DateLocaleJed $m.created_at   # 2.0.4-rc3 (R11)
+    $texte = 'Faite par J-ed'
+    if ($r.Version) { $texte += " $($r.Version)" }
+    switch ($r.Systeme) {
+        'windows' { $texte += ' sous Windows' }
+        'linux' { $texte += ' sous Linux' }
+        default { $texte += ' (système non indiqué : sauvegarde d''avant la 2.0.4, ou installation pas encore mise à jour)' }
+    }
+    if ($r.Date) { $texte += ", le $($r.Date)" }
+    if ($r.Installation) { $texte += ", installation « $($r.Installation) »" }
+    $r.Texte = $texte + '.'
+    return $r
+}
 
 function Invoke-RestaurationJed {
     <# Restaure une sauvegarde (.tar) dans une installation démarrée : copie dans le conteneur, puis
        « restore_backup --yes » (l'utilisateur a tapé RESTAURER dans l'assistant) ; J-ed fait toujours sa
        sauvegarde de sécurité avant (jamais --sans-securite) ; redémarrage ensuite (la base est mise à niveau au
-       démarrage si la sauvegarde vient d'une version plus ancienne). #>
-    param($Installation, [string]$Fichier, [scriptblock]$SurAttente, [scriptblock]$SurLigne)
-    $res = [pscustomobject]@{ Ok = $false; Message = ''; Securite = '' }
+       démarrage si la sauvegarde vient d'une version plus ancienne).
+       2.0.4 (lot 1) : si des clés d'API de la sauvegarde sont illisibles ici, l'installation d'origine est cherchée
+       parmi celles de l'ordinateur ($Installations, sinon toutes) ; -SurReprise reçoit cette installation et répond
+       vrai pour reprendre sa clé de chiffrement (sans -SurReprise : jamais reprise). Le .env est alors modifié
+       (copie gardée) et J-ed relancé par « up -d », car « restart » ne relit pas le .env. #>
+    param($Installation, [string]$Fichier, [scriptblock]$SurAttente, [scriptblock]$SurLigne, [scriptblock]$SurReprise,
+          $Installations)
+    $res = [pscustomobject]@{ Ok = $false; Message = ''; Securite = ''; Cles = $null; CleReprise = ''; CopieEnv = '' }
     if (-not (Test-Path -LiteralPath $Fichier -PathType Leaf) -or $Fichier -notmatch '\.tar$') {
         $res.Message = "Fichier de sauvegarde introuvable ou incorrect (un fichier .tar est attendu) : $Fichier"
         return $res
@@ -1603,7 +2451,9 @@ function Invoke-RestaurationJed {
     # pour ne pas être confondu avec le -SurLigne des fonctions appelées).
     $afficherRestauration = $SurLigne
     $filtre = $null
-    if ($afficherRestauration) { $filtre = { param($l) & $afficherRestauration (Convert-LigneRestaurationJed $l) } }
+    if ($afficherRestauration) {
+        $filtre = { param($l) $c = Convert-LigneRestaurationJed $l; if ($null -ne $c) { & $afficherRestauration $c } }
+    }
     $r = Invoke-DockerJed $d @('compose', 'exec', '-T', 'web', 'python', 'manage.py', 'restore_backup', "/data/$nom", '--yes') -SurAttente $SurAttente -SurLigne $filtre
     if ($r.Texte -match 'Sauvegarde de s.{1,3}curit.{1,3} cr.{1,3}.{1,3}e : (\S+)') { $res.Securite = $Matches[1] }
     if ($r.Code -ne 0) {
@@ -1611,10 +2461,32 @@ function Invoke-RestaurationJed {
         if ($res.Securite) { $res.Message += "`nSauvegarde de sécurité faite juste avant : $($res.Securite)" }
         return $res
     }
-    $redemarrage = Invoke-DockerJed $d @('compose', 'restart') -SurAttente $SurAttente -SurLigne $SurLigne
+    # 2.0.4 (lot 1) : clés d'API de la sauvegarde illisibles ici → reprise proposée de la clé d'origine.
+    $res.Cles = Get-BilanClesRestaurationJed $r.Texte
+    $relance = @('compose', 'restart')
+    $avis = ''
+    if ($res.Cles -and $res.Cles.Illisibles -gt 0 -and $SurReprise) {
+        $liste = $Installations
+        if ($null -eq $liste) { $liste = Find-InstallationsJed }
+        $origine = Find-CleOrigineJed -Cible $Installation -Installations $liste -SurAttente $SurAttente
+        if ($origine -and [bool](& $SurReprise $origine)) {
+            try {
+                $res.CopieEnv = Set-CleChiffrementEnvJed (Join-CheminJed $d '.env') (Get-CleChiffrementJed $origine.Dossier)
+                $res.CleReprise = $origine.Nom
+                $relance = @('compose', 'up', '-d')
+            } catch {
+                $avis = "La clé de chiffrement de « $($origine.Nom) » n'a pas pu être reprise : $($_.Exception.Message)"
+            }
+        }
+    }
+    $redemarrage = Invoke-DockerJed $d $relance -SurAttente $SurAttente -SurLigne $SurLigne
     if ($redemarrage.Code -ne 0) { $res.Message = "Sauvegarde restaurée, mais le redémarrage a échoué : utilisez « Démarrer ».`n$($redemarrage.Texte)"; return $res }
     $res.Ok = $true
     $res.Message = "Sauvegarde restaurée. J-ed redémarre (une minute environ)."
+    $phrase = Get-MessageClesRestaurationJed $res.Cles $res.CleReprise
+    if ($phrase) { $res.Message += "`n$phrase" }
+    if ($avis) { $res.Message += "`n$avis" }
+    if ($res.CopieEnv) { $res.Message += "`nCopie de l'ancien fichier .env : $($res.CopieEnv)" }
     if ($res.Securite) { $res.Message += "`nSauvegarde de sécurité faite juste avant : $($res.Securite)" }
     return $res
 }
@@ -1622,12 +2494,488 @@ function Invoke-RestaurationJed {
 function Convert-LigneRestaurationJed([string]$Ligne) {
     <# 2.0.2-rc5 (R17) : la consigne technique de restore_backup (variables du fichier .env) devient une phrase
        simple : dans la même installation il n'y a rien à faire ; depuis une autre, seules les clés d'API des IA
-       sont à saisir de nouveau, et il faut se reconnecter. #>
+       sont à saisir de nouveau, et il faut se reconnecter.
+       2.0.4 : le repère JED-CLES et le bilan détaillé des clés d'API ne sont pas affichés ($null) : l'assistant donne
+       sa propre phrase à la fin, après avoir essayé de reprendre la clé d'origine. #>
+    if ($Ligne -match '^JED-CLES ' -or $Ligne -match '^Cl.{1,3}s d.API : ') { return $null }
     if ($Ligne -match 'r.{1,3}introduire DJANGO_SECRET_KEY') {
         return ("Si la sauvegarde vient d'une autre installation : reconnectez-vous, et saisissez de nouveau les clés d'API " +
             "des services d'IA (elles restent illisibles ailleurs). Rien d'autre à faire.")
     }
     return $Ligne
+}
+
+# --- Exporter / importer l'installation (2.0.4, lot 3b) ----------------------------------------------------
+# Décisions D6 et D7 (27/11), précisions du 03/12 : un dossier de migration (sauvegarde vérifiée, deux clés secrètes,
+# paquets en option, liste des fichiers avec empreintes, mode d'emploi) ; le mot de passe, proposé et jamais
+# obligatoire, protège SEULEMENT les deux clés secrètes ; l'import crée toujours une NOUVELLE installation.
+# Rien n'est jamais modifié ni effacé sur l'ancien ordinateur.
+
+$script:FormatMigrationJed = 'jed-migration-1'
+$script:FormatClesJed = 'jed-cles-1'
+$script:IterationsClesJed = 200000
+
+function Protect-TexteMotDePasseJed {
+    <# Chiffre un petit texte avec un mot de passe : PBKDF2-SHA256 (200 000 tours, sel aléatoire), AES-256-CBC, puis
+       HMAC-SHA256 sur l'IV et le texte chiffré (un mauvais mot de passe est reconnu). Renvoie un texte JSON. #>
+    param([string]$Texte, [string]$MotDePasse, [int]$Iterations = $script:IterationsClesJed)
+    if (-not $MotDePasse) { throw 'Mot de passe vide.' }
+    $sel = New-Object byte[] 16
+    $iv = New-Object byte[] 16
+    $alea = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $alea.GetBytes($sel); $alea.GetBytes($iv) } finally { $alea.Dispose() }
+    $cles = Get-ClesMotDePasseJed $MotDePasse $sel $Iterations
+    $aes = [System.Security.Cryptography.Aes]::Create()
+    try {
+        $aes.Mode = [System.Security.Cryptography.CipherMode]::CBC
+        $aes.Padding = [System.Security.Cryptography.PaddingMode]::PKCS7
+        $aes.Key = $cles.Chiffrement
+        $aes.IV = $iv
+        $clair = [System.Text.Encoding]::UTF8.GetBytes($Texte)
+        $chiffre = $aes.CreateEncryptor().TransformFinalBlock($clair, 0, $clair.Length)
+    } finally { $aes.Dispose() }
+    $mac = Get-MacJed $cles.Controle $iv $chiffre
+    return ([ordered]@{ format = $script:FormatClesJed; kdf = 'pbkdf2-sha256'; iterations = $Iterations
+        sel = [Convert]::ToBase64String($sel); iv = [Convert]::ToBase64String($iv)
+        donnees = [Convert]::ToBase64String($chiffre); mac = [Convert]::ToBase64String($mac) } | ConvertTo-Json -Compress)
+}
+
+function Get-ClesMotDePasseJed([string]$MotDePasse, [byte[]]$Sel, [int]$Iterations) {
+    # Windows PowerShell 5.1 : PBKDF2 avec SHA-256 demande .NET Framework 4.7.2 (Windows 10 de 2018 et plus récent).
+    $kdf = New-Object System.Security.Cryptography.Rfc2898DeriveBytes($MotDePasse, $Sel, $Iterations,
+        [System.Security.Cryptography.HashAlgorithmName]::SHA256)
+    try { $o = $kdf.GetBytes(64) } finally { $kdf.Dispose() }
+    return [pscustomobject]@{ Chiffrement = [byte[]]$o[0..31]; Controle = [byte[]]$o[32..63] }
+}
+
+function Get-MacJed([byte[]]$Cle, [byte[]]$Iv, [byte[]]$Donnees) {
+    $h = New-Object System.Security.Cryptography.HMACSHA256(, $Cle)
+    try {
+        $tout = New-Object byte[] ($Iv.Length + $Donnees.Length)
+        [Array]::Copy($Iv, 0, $tout, 0, $Iv.Length)
+        [Array]::Copy($Donnees, 0, $tout, $Iv.Length, $Donnees.Length)
+        return $h.ComputeHash($tout)
+    } finally { $h.Dispose() }
+}
+
+function Unprotect-TexteMotDePasseJed {
+    <# Inverse de Protect-TexteMotDePasseJed. Renvoie Ok, Texte, Message (« mot de passe incorrect », format…). #>
+    param([string]$Json, [string]$MotDePasse)
+    $res = [pscustomobject]@{ Ok = $false; Texte = ''; Message = '' }
+    try { $d = $Json | ConvertFrom-Json } catch { $res.Message = 'Fichier des clés illisible.'; return $res }
+    if ("$($d.format)" -ne $script:FormatClesJed -or "$($d.kdf)" -ne 'pbkdf2-sha256') {
+        $res.Message = "Fichier des clés d'un format inconnu ($($d.format))."
+        return $res
+    }
+    try {
+        $sel = [Convert]::FromBase64String("$($d.sel)"); $iv = [Convert]::FromBase64String("$($d.iv)")
+        $chiffre = [Convert]::FromBase64String("$($d.donnees)"); $mac = [Convert]::FromBase64String("$($d.mac)")
+        $cles = Get-ClesMotDePasseJed $MotDePasse $sel ([int]$d.iterations)
+        $attendu = Get-MacJed $cles.Controle $iv $chiffre
+        $diff = $attendu.Length -bxor $mac.Length
+        for ($i = 0; $i -lt [Math]::Min($attendu.Length, $mac.Length); $i++) { $diff = $diff -bor ($attendu[$i] -bxor $mac[$i]) }
+        if ($diff -ne 0) { $res.Message = 'Mot de passe incorrect.'; return $res }
+        $aes = [System.Security.Cryptography.Aes]::Create()
+        try {
+            $aes.Mode = [System.Security.Cryptography.CipherMode]::CBC
+            $aes.Padding = [System.Security.Cryptography.PaddingMode]::PKCS7
+            $aes.Key = $cles.Chiffrement
+            $aes.IV = $iv
+            $clair = $aes.CreateDecryptor().TransformFinalBlock($chiffre, 0, $chiffre.Length)
+        } finally { $aes.Dispose() }
+        $res.Texte = [System.Text.Encoding]::UTF8.GetString($clair)
+        $res.Ok = $true
+    } catch { $res.Message = "Fichier des clés abîmé : $($_.Exception.Message)" }
+    return $res
+}
+
+function Get-DossierLibreJed([string]$Parent, [string]$Nom) {
+    $chemin = Join-CheminJed $Parent $Nom
+    $n = 2
+    while ((Test-Path -LiteralPath $chemin) -or (Test-Path -LiteralPath "$chemin.incomplet")) {
+        $chemin = Join-CheminJed $Parent "$Nom-$n"
+        $n++
+    }
+    return $chemin
+}
+
+function Get-InfosFichierJed([string]$Chemin) {
+    $f = Get-Item -LiteralPath $Chemin
+    return [ordered]@{ nom = $f.Name; taille = $f.Length
+        sha256 = (Get-FileHash -LiteralPath $Chemin -Algorithm SHA256).Hash.ToLowerInvariant() }
+}
+
+function Get-PaquetsMigrationJed {
+    <# Volumes facultatifs du dossier de migration : service, chemin dans le conteneur, fichier, propriétaire. #>
+    return @(
+        [pscustomobject]@{ Cle = 'argos'; Service = 'argos'; Profil = 'argos'; Chemin = '/argos'; Fichier = 'argos-paquets.tar'
+            Proprietaire = '1000:1000'; Libelle = 'Paquets de traduction Argos'; Moteur = 'Traduction hors ligne (Argos)' },
+        [pscustomobject]@{ Cle = 'ollama'; Service = 'ollama'; Profil = 'ollama'; Chemin = '/root/.ollama'; Fichier = 'ollama-modeles.tar'
+            Proprietaire = ''; Libelle = "Modèles d'IA locale"; Moteur = 'IA locale (Ollama)' }
+    )
+}
+
+function Get-ProfilsMigrationJed($Installation) {
+    <# 2.0.4-rc4 (R15) : moteurs locaux (argos, ollama) actifs dans une installation, d'après la ligne COMPOSE_PROFILES
+       de son .env. Notés dans migration.json : l'import les active dans la nouvelle installation. #>
+    return @(Get-PaquetsMigrationJed | Where-Object { Test-ProfilActifJed $Installation $_.Profil } | ForEach-Object { $_.Profil })
+}
+
+function Test-ProfilActifJed($Installation, [string]$Profil) {
+    $f = Join-CheminJed $Installation.Dossier '.env'
+    if (-not (Test-Path -LiteralPath $f)) { return $false }
+    return (@("$((Read-EnvJed $f)['COMPOSE_PROFILES'])" -split ',' | ForEach-Object { $_.Trim() }) -contains $Profil)
+}
+
+function Invoke-VolumeMigrationJed {
+    <# Copie un volume de données vers une archive .tar (Sens 'export'), ou l'inverse ('import'), par un conteneur
+       temporaire du service (« compose run --rm », en root, sans démarrer les autres services). L'archive passe par
+       le dossier « migration-tmp » de l'installation (chemin absolu, sur le disque où Docker sait aller). #>
+    param($Installation, $Paquet, [ValidateSet('export', 'import')][string]$Sens, [string]$Archive,
+          [scriptblock]$SurAttente, [scriptblock]$SurLigne)
+    $tmp = Join-CheminJed $Installation.Dossier 'migration-tmp'
+    New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+    $local = Join-CheminJed $tmp $Paquet.Fichier
+    if ($Sens -eq 'export') {
+        $cmd = "cd $($Paquet.Chemin) && tar -cf /migration/$($Paquet.Fichier) ."
+        $uid = Get-UidJed
+        if ($null -ne $uid) { $cmd += " && chown ${uid}:${uid} /migration/$($Paquet.Fichier)" }
+    } else {
+        Copy-Item -LiteralPath $Archive -Destination $local -Force
+        $cmd = "mkdir -p $($Paquet.Chemin) && tar -xf /migration/$($Paquet.Fichier) -C $($Paquet.Chemin)"
+        if ($Paquet.Proprietaire) { $cmd += " && chown -R $($Paquet.Proprietaire) $($Paquet.Chemin)" }
+    }
+    $r = Invoke-DockerJed $Installation.Dossier @('compose', '--profile', $Paquet.Profil, 'run', '--rm', '--no-deps', '--user', 'root',
+        '--volume', "${tmp}:/migration", '--entrypoint', 'sh', $Paquet.Service, '-c', $cmd) -SurAttente $SurAttente -SurLigne $SurLigne
+    $ok = ($r.Code -eq 0)
+    if ($ok -and $Sens -eq 'export') {
+        if (Test-Path -LiteralPath $local) { Move-Item -LiteralPath $local -Destination $Archive -Force } else { $ok = $false }
+    }
+    if (Test-Path -LiteralPath $local) { Remove-Item -LiteralPath $local -Force -ErrorAction SilentlyContinue }
+    if (@(Get-ChildItem -LiteralPath $tmp -Force -ErrorAction SilentlyContinue).Count -eq 0) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+    return [pscustomobject]@{ Ok = $ok; Texte = $r.Texte }
+}
+
+function Export-InstallationJed {
+    <# 2.0.4 (lot 3b) : « Exporter l'installation » pour un autre ordinateur. Crée le dossier
+       « J-ed-migration-<nom>-<date> » dans $Destination : sauvegarde neuve et vérifiée, les deux clés secrètes
+       (chiffrées par $MotDePasse s'il est donné), paquets en option, migration.json (liste des fichiers avec leurs
+       empreintes), LISEZ-MOI.html. Le dossier porte « .incomplet » tant que tout n'est pas fini. Rien n'est modifié
+       dans l'installation. Renvoie Ok, Dossier, Message, Avis, Prevenus. #>
+    param($Installation, [string]$Destination, [string]$MotDePasse = '', [switch]$AvecArgos, [switch]$AvecOllama,
+          [switch]$Prevenir, [string]$DatePrevue = '', [scriptblock]$SurAttente, [scriptblock]$SurLigne, [scriptblock]$SurEtape)
+    $res = [pscustomobject]@{ Ok = $false; Dossier = ''; Message = ''; Avis = @(); Prevenus = -1; DejaPrevenus = 0; Journal = '' }
+    # 2.0.4-rc3 (R10) : journal complet dans le dossier de l'installation ; à l'écran, un résumé des lignes de Docker.
+    # Noms propres à cette fonction : le bloc est appelé plus bas dans la pile, où « $SurLigne » est ce bloc lui-même.
+    $exportAffiche = $SurLigne
+    $exportVu = @{}
+    $exportJournal = New-JournalOperationJed $Installation.Dossier 'export' "Exporter l'installation « $($Installation.Nom) »"
+    $exportEncodage = New-Object System.Text.UTF8Encoding($true)
+    $res.Journal = $exportJournal
+    $SurLigne = {
+        param($l)
+        if ($exportJournal) { try { [System.IO.File]::AppendAllText($exportJournal, "$l`r`n", $exportEncodage) } catch { } }
+        $visible = Get-LigneVisibleDockerJed $l $exportVu
+        if ($null -ne $visible -and $exportAffiche) { & $exportAffiche $visible }
+    }
+    $env = Read-EnvJed (Join-CheminJed $Installation.Dossier '.env')
+    $django = "$($env['DJANGO_SECRET_KEY'])"
+    $chiffrement = "$($env['AI_KEYS_ENCRYPTION_KEY'])"
+    if (-not $django -or -not $chiffrement) { $res.Message = "Le fichier .env de « $($Installation.Nom) » n'a pas ses deux clés secrètes : export impossible."; return $res }
+    if (-not $Destination -or -not (Test-Path -LiteralPath $Destination -PathType Container)) { $res.Message = "Dossier de destination introuvable : $Destination"; return $res }
+    $final = Get-DossierLibreJed $Destination "J-ed-migration-$($Installation.Nom)-$(Get-Date -Format 'yyyyMMdd-HHmm')"
+    $dossier = "$final.incomplet"
+    New-Item -ItemType Directory -Force -Path $dossier | Out-Null
+    $avis = New-Object System.Collections.Generic.List[string]
+    if ($Prevenir) {
+        if ($SurEtape) { & $SurEtape 'Prévenir les comptes qui ont des clés d''API…' }
+        $a = @('compose', 'exec', '-T', 'web', 'python', 'manage.py', 'prevenir_migration')
+        if ($DatePrevue) { $a += @('--date', $DatePrevue) }
+        $p = Invoke-DockerJed $Installation.Dossier $a -SurAttente $SurAttente
+        if ($p.Code -eq 0 -and $p.Texte -match 'JED-PREVENUS n=(\d+)') {
+            $res.Prevenus = [int]$Matches[1]
+            # 2.0.4-rc3 (R9) : comptes déjà prévenus, dont la notification n'est pas encore lue (pas de seconde).
+            if ($p.Texte -match 'JED-PREVENUS n=\d+ deja=(\d+)') { $res.DejaPrevenus = [int]$Matches[1] }
+        }
+        else { $avis.Add("Les comptes n'ont pas pu être prévenus (Administration → Sauvegardes, pour le faire depuis J-ed).") }
+    }
+    if ($SurEtape) { & $SurEtape 'Sauvegarde vérifiée (une à quelques minutes)…' }
+    $s = Invoke-SauvegardeJed $Installation -SurAttente $SurAttente -SurLigne $SurLigne
+    if (-not $s.Fichier) { $res.Message = "$($s.Message)`nLe dossier $dossier est incomplet : il peut être supprimé."; $res.Dossier = $dossier; return $res }
+    $nomSauvegarde = Split-Path -Leaf $s.Fichier
+    $cible = Join-CheminJed $dossier $nomSauvegarde
+    if ($s.Copie -and (Test-Path -LiteralPath $s.Copie)) {
+        Copy-Item -LiteralPath $s.Copie -Destination $cible
+    } else {
+        # Copie depuis le conteneur vers un nom relatif (docker compose cp lit « C:\… » comme un nom de service).
+        $relatif = "migration-$nomSauvegarde"
+        $cp = Invoke-DockerJed $Installation.Dossier @('compose', 'cp', "web:$($s.Fichier)", $relatif) -SurAttente $SurAttente
+        $source = Join-CheminJed $Installation.Dossier $relatif
+        if ($cp.Code -ne 0 -or -not (Test-Path -LiteralPath $source)) {
+            $res.Message = "La sauvegarde n'a pas pu être copiée hors de Docker.`n$($cp.Texte)`nLe dossier $dossier est incomplet : il peut être supprimé."
+            $res.Dossier = $dossier
+            return $res
+        }
+        Move-Item -LiteralPath $source -Destination $cible
+    }
+    if ($SurEtape) { & $SurEtape 'Clés secrètes…' }
+    $lignesCles = "DJANGO_SECRET_KEY=$django`nAI_KEYS_ENCRYPTION_KEY=$chiffrement`n"
+    if ($MotDePasse) {
+        $fichierCles = Join-CheminJed $dossier 'cles-secretes.jed'
+        [System.IO.File]::WriteAllText($fichierCles, (Protect-TexteMotDePasseJed $lignesCles $MotDePasse), (New-Object System.Text.UTF8Encoding($false)))
+    } else {
+        $fichierCles = Join-CheminJed $dossier 'cles-secretes.txt'
+        $entete = "# Clés secrètes de l'installation J-ed « $($Installation.Nom) ». À NE PAS DIFFUSER : avec elles, on relit les`n" +
+            "# clés d'API des utilisateurs. Gardez ce dossier en lieu sûr, et effacez-le une fois la migration vérifiée.`n"
+        [System.IO.File]::WriteAllText($fichierCles, $entete + $lignesCles, (New-Object System.Text.UTF8Encoding($false)))
+        $avis.Add('Sans mot de passe : les clés secrètes sont lisibles dans le dossier. Gardez-le en lieu sûr (clé USB rangée) et effacez-le une fois la migration vérifiée.')
+    }
+    Protect-FichierSecretJed $fichierCles
+    $paquets = @()
+    foreach ($p in (Get-PaquetsMigrationJed)) {
+        $voulu = ($p.Cle -eq 'argos' -and $AvecArgos) -or ($p.Cle -eq 'ollama' -and $AvecOllama)
+        if (-not $voulu) { continue }
+        if (-not (Test-ProfilActifJed $Installation $p.Profil)) { $avis.Add("$($p.Libelle) : non utilisés par cette installation, rien à copier."); continue }
+        if ($SurEtape) { & $SurEtape "$($p.Libelle) (cela peut être long)…" }
+        $v = Invoke-VolumeMigrationJed $Installation $p 'export' (Join-CheminJed $dossier $p.Fichier) -SurAttente $SurAttente -SurLigne $SurLigne
+        if ($v.Ok) { $paquets += $p.Cle } else { $avis.Add("$($p.Libelle) : copie impossible ; ils seront à retélécharger sur le nouvel ordinateur.") }
+    }
+    if ($SurEtape) { & $SurEtape 'Liste des fichiers et empreintes…' }
+    $origine = Get-OrigineSauvegardeJed $cible
+    New-LisezMoiMigrationJed $dossier $Installation ([bool]$MotDePasse) $paquets
+    $fichiers = @()
+    foreach ($f in @(Get-ChildItem -LiteralPath $dossier -File | Sort-Object Name)) { $fichiers += (Get-InfosFichierJed $f.FullName) }
+    $manifeste = [ordered]@{
+        format = $script:FormatMigrationJed; cree_le = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+        installation = $Installation.Nom; version = $Installation.Version
+        systeme = $(if ($script:SousLinux) { 'linux' } else { 'windows' })
+        sauvegarde = $nomSauvegarde; origine_sauvegarde = $origine.Texte
+        cles = [ordered]@{ fichier = (Split-Path -Leaf $fichierCles); mot_de_passe = [bool]$MotDePasse }
+        paquets = @($paquets); profils = @(Get-ProfilsMigrationJed $Installation); fichiers = @($fichiers)
+    }
+    [System.IO.File]::WriteAllText((Join-CheminJed $dossier 'migration.json'), ($manifeste | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding($false)))
+    Rename-Item -LiteralPath $dossier -NewName (Split-Path -Leaf $final)
+    $res.Dossier = $final
+    $taille = ($fichiers | ForEach-Object { [long]$_.taille } | Measure-Object -Sum).Sum
+    $lignes = New-Object System.Collections.Generic.List[string]
+    $lignes.Add("Dossier de migration prêt ($([Math]::Round($taille / 1MB, 1)) Mo) : $final")
+    $lignes.Add("Sauvegarde : $nomSauvegarde")
+    if ($MotDePasse) { $lignes.Add('Clés secrètes : chiffrées par votre mot de passe (sans lui, l''import est impossible).') }
+    else { $lignes.Add('Clés secrètes : en clair dans le dossier (aucun mot de passe).') }
+    foreach ($p in (Get-PaquetsMigrationJed)) { if ($paquets -contains $p.Cle) { $lignes.Add("$($p.Libelle) : copiés.") } }
+    if ($res.Prevenus -ge 0) {
+        if ($res.Prevenus -gt 0 -or $res.DejaPrevenus -eq 0) { $lignes.Add("$($res.Prevenus) compte(s) prévenu(s) de garder une copie de leurs clés d'API.") }
+        if ($res.DejaPrevenus -gt 0) { $lignes.Add("$($res.DejaPrevenus) compte(s) déjà prévenu(s) : leur notification n'est pas encore lue, elle n'est pas envoyée une seconde fois.") }
+    }
+    $lignes.Add("Copiez ce dossier sur le nouvel ordinateur, puis : assistant J-ed → Opérations de maintenance → « Importer une installation ». « $($Installation.Nom) » n'a pas été modifiée.")
+    $res.Avis = @($avis)
+    foreach ($a in $avis) { $lignes.Add("Attention : $a") }
+    $res.Message = $lignes -join "`n"
+    $res.Ok = $true
+    return $res
+}
+
+function New-LisezMoiMigrationJed([string]$Dossier, $Installation, [bool]$AvecMotDePasse, [string[]]$Paquets) {
+    $nom = [System.Net.WebUtility]::HtmlEncode($Installation.Nom)
+    $mdp = 'Les deux clés secrètes ne sont <b>pas</b> protégées par un mot de passe : gardez ce dossier en lieu sûr et effacez-le une fois la migration vérifiée.'
+    if ($AvecMotDePasse) { $mdp = 'Les deux clés secrètes sont chiffrées par un mot de passe : il sera demandé à l''import. <b>Sans lui, l''import est impossible.</b>' }
+    $html = @"
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Dossier de migration J-ed ($nom)</title>
+<style>body{font-family:Segoe UI,Ubuntu,Arial,sans-serif;max-width:50em;margin:2em auto;padding:0 1em;line-height:1.5;color:#222}
+h1{font-size:1.4em}h2{font-size:1.1em;margin-top:1.5em;border-bottom:1px solid #ccc}code{background:#f2f2f2;padding:0 .2em}
+.note{background:#fdf0d7;border-left:4px solid #be6e00;padding:.5em 1em}</style></head><body>
+<h1>Dossier de migration de J-ed « $nom »</h1>
+<p>Ce dossier sert à passer J-ed « $nom » sur un autre ordinateur (Windows ou Linux), avec ses notices, sa bibliothèque,
+ses comptes et les clés d'API de ses utilisateurs.</p>
+<p class="note">$mdp Ce dossier contient aussi toutes les données de J-ed : ne le confiez à personne.</p>
+<h2>Sur le nouvel ordinateur</h2>
+<ol>
+<li>Installez Docker et l'assistant J-ed en suivant le guide « Avant de commencer » (Windows ou Linux), avec la même
+version de J-ed que l'ancien ordinateur ou une plus récente.</li>
+<li>Copiez ce dossier entier sur le nouvel ordinateur, sans rien y changer : <b>tous ses fichiers sont nécessaires</b>, ce mode d'emploi compris. L'import contrôle chacun d'eux et refuse un dossier incomplet ou modifié (rien n'est alors créé : recopiez le dossier complet).</li>
+<li>Dans l'assistant J-ed : Opérations de maintenance, « Importer une installation » (menu Linux : 10, puis 9), et
+choisissez ce dossier. L'assistant vérifie chaque fichier, crée une nouvelle installation, y reprend les clés,
+restaure la sauvegarde et vérifie la migration.</li>
+<li>Connectez-vous avec votre compte habituel.</li>
+</ol>
+<h2>Contenu</h2>
+<ul>
+<li><code>sauvegarde-….tar</code> : la sauvegarde de J-ed, faite et vérifiée au moment de l'export ;</li>
+<li><code>cles-secretes.…</code> : les deux clés secrètes de l'installation ;</li>
+"@
+    if ($Paquets -contains 'argos') { $html += "<li><code>argos-paquets.tar</code> : les paquets de traduction Argos ;</li>`n" }
+    if ($Paquets -contains 'ollama') { $html += "<li><code>ollama-modeles.tar</code> : les modèles d'IA locale ;</li>`n" }
+    $html += @"
+<li><code>migration.json</code> : la liste des fichiers et leurs empreintes (l'import refuse un fichier abîmé).</li>
+</ul>
+<p>L'ancien ordinateur n'a pas été modifié : gardez-le tel quel jusqu'à ce que tout soit vérifié sur le nouveau.
+Aide complète : dans J-ed, page « Passer J-ed sur un autre ordinateur ».</p>
+</body></html>
+"@
+    [System.IO.File]::WriteAllText((Join-CheminJed $Dossier 'LISEZ-MOI.html'), $html, (New-Object System.Text.UTF8Encoding($true)))
+}
+
+function Read-DossierMigrationJed([string]$Dossier) {
+    <# 2.0.4 (lot 3b) : lit et contrôle un dossier de migration (chaque fichier, sa taille et son empreinte).
+       Renvoie Ok, Probleme, Texte (origine), Version, Installation, Sauvegarde, Cles, MotDePasse, Paquets
+       (@{argos=chemin…}), Profils (moteurs locaux actifs à l'origine : argos, ollama), Fichiers. #>
+    $res = [pscustomobject]@{ Ok = $false; Probleme = ''; Texte = ''; Version = ''; Installation = ''; Systeme = ''
+        Sauvegarde = ''; Cles = ''; MotDePasse = $false; Paquets = @{}; Profils = @(); Fichiers = 0 }
+    $m = Join-CheminJed $Dossier 'migration.json'
+    if (-not $Dossier -or -not (Test-Path -LiteralPath $m)) {
+        $res.Probleme = 'Ce dossier n''est pas un dossier de migration de J-ed (fichier migration.json absent).'
+        if ($Dossier -match '\.incomplet$') { $res.Probleme = 'Ce dossier de migration est incomplet (l''export ne s''est pas terminé) : refaites l''export.' }
+        return $res
+    }
+    try { $d = [System.IO.File]::ReadAllText($m) | ConvertFrom-Json } catch { $res.Probleme = 'migration.json est illisible.'; return $res }
+    if ("$($d.format)" -ne $script:FormatMigrationJed) { $res.Probleme = "Format de dossier inconnu ($($d.format)) : une version plus récente de J-ed l'a peut-être fait."; return $res }
+    foreach ($f in @($d.fichiers)) {
+        $chemin = Join-CheminJed $Dossier "$($f.nom)"
+        if ("$($f.nom)" -match '[\\/]' -or -not (Test-Path -LiteralPath $chemin -PathType Leaf)) { $res.Probleme = "Fichier manquant : $($f.nom)"; return $res }
+        if ((Get-Item -LiteralPath $chemin).Length -ne [long]$f.taille -or
+            (Get-FileHash -LiteralPath $chemin -Algorithm SHA256).Hash.ToLowerInvariant() -ne "$($f.sha256)") {
+            $res.Probleme = "Fichier abîmé ou modifié : $($f.nom) (empreinte différente). Recopiez le dossier depuis l'ancien ordinateur."
+            return $res
+        }
+        $res.Fichiers++
+    }
+    $res.Version = "$($d.version)"; $res.Installation = "$($d.installation)"; $res.Systeme = "$($d.systeme)"
+    $res.Sauvegarde = Join-CheminJed $Dossier "$($d.sauvegarde)"
+    $res.Cles = Join-CheminJed $Dossier "$($d.cles.fichier)"
+    $res.MotDePasse = [bool]$d.cles.mot_de_passe
+    foreach ($p in (Get-PaquetsMigrationJed)) {
+        if (@($d.paquets) -contains $p.Cle) { $res.Paquets[$p.Cle] = (Join-CheminJed $Dossier $p.Fichier) }
+    }
+    # 2.0.4-rc4 (R15) : moteurs locaux actifs à l'origine. Un dossier fait par la rc3 ne les note pas : des paquets
+    # emportés montrent au moins que leur moteur l'était.
+    $notes = @()
+    if ($d.PSObject.Properties.Name -contains 'profils') { $notes = @($d.profils | ForEach-Object { "$_" }) }
+    $res.Profils = @(Get-PaquetsMigrationJed | Where-Object { ($notes -contains $_.Profil) -or $res.Paquets.ContainsKey($_.Cle) } |
+        ForEach-Object { $_.Profil })
+    $sys = 'Windows'
+    if ($res.Systeme -eq 'linux') { $sys = 'Linux' }
+    $quand = ''
+    $date = Format-DateLocaleJed $d.cree_le   # 2.0.4-rc3 (R11) : l'heure était UTC sous Linux
+    if ($date) { $quand = ", le $date" }
+    $res.Texte = "Contenu vérifié ($($res.Fichiers) fichiers, empreintes correctes). Origine : « $($res.Installation) », J-ed $($res.Version) sous $sys$quand."
+    $res.Ok = $true
+    return $res
+}
+
+function Read-ClesMigrationJed {
+    <# Les deux clés secrètes d'un dossier de migration (mot de passe si elles sont chiffrées). Renvoie Ok, Django,
+       Chiffrement, Message. Jamais affichées ni journalisées. #>
+    param($Lecture, [string]$MotDePasse = '')
+    $res = [pscustomobject]@{ Ok = $false; Django = ''; Chiffrement = ''; Message = '' }
+    $texte = [System.IO.File]::ReadAllText($Lecture.Cles)
+    if ($Lecture.MotDePasse) {
+        if (-not $MotDePasse) { $res.Message = 'Ce dossier est protégé par un mot de passe : il faut le taper.'; return $res }
+        $u = Unprotect-TexteMotDePasseJed $texte $MotDePasse
+        if (-not $u.Ok) { $res.Message = $u.Message; return $res }
+        $texte = $u.Texte
+    }
+    foreach ($l in ($texte -split "`r?`n")) {
+        if ($l -match '^\s*DJANGO_SECRET_KEY=(.+)$') { $res.Django = $Matches[1].Trim() }
+        if ($l -match '^\s*AI_KEYS_ENCRYPTION_KEY=(.+)$') { $res.Chiffrement = $Matches[1].Trim() }
+    }
+    if (-not $res.Django -or $res.Chiffrement -notmatch '^[A-Za-z0-9_-]{43}=$') { $res.Message = 'Le fichier des clés secrètes est incomplet.'; return $res }
+    $res.Ok = $true
+    return $res
+}
+
+function Wait-SanteWebJed {
+    <# Attend que J-ed réponde (page de santé, depuis le conteneur « web ») ; au plus $Secondes. #>
+    param([string]$Dossier, [int]$Secondes = 180, [scriptblock]$SurAttente)
+    $fin = (Get-Date).AddSeconds($Secondes)
+    do {
+        $r = Invoke-DockerJed $Dossier @('compose', 'exec', '-T', 'web', 'curl', '-fsS', 'http://localhost:8000/sante/')
+        if ($r.Code -eq 0) { return $true }
+        for ($i = 0; $i -lt 30; $i++) { if ($SurAttente) { & $SurAttente }; Start-Sleep -Milliseconds 100 }
+    } while ((Get-Date) -lt $fin)
+    return $false
+}
+
+function Import-InstallationJed {
+    <# 2.0.4 (lot 3b) : « Importer une installation », dans une installation NOUVELLE et démarrée ($Installation,
+       faite juste avant pour cela) : 1. les deux clés secrètes dans son .env (copie gardée), J-ed recréé ;
+       2. restauration de la sauvegarde ; 3. paquets ; 4. vérification de la migration ($ScriptMigration).
+       Renvoie Ok, Niveau, Message. #>
+    param($Installation, $Lecture, $Cles, [string]$ScriptMigration = '', [scriptblock]$SurAttente, [scriptblock]$SurLigne,
+          [scriptblock]$SurEtape)
+    $res = [pscustomobject]@{ Ok = $false; Niveau = 'erreur'; Message = ''; Journal = '' }
+    $d = $Installation.Dossier
+    # 2.0.4-rc3 (R10) : journal complet dans le dossier de la nouvelle installation ; à l'écran, un résumé.
+    $importAffiche = $SurLigne
+    $importVu = @{}
+    $importJournal = New-JournalOperationJed $d 'import' "Importer « $($Lecture.Installation) » dans « $($Installation.Nom) »"
+    $importEncodage = New-Object System.Text.UTF8Encoding($true)
+    $res.Journal = $importJournal
+    $SurLigne = {
+        param($l)
+        if ($importJournal) { try { [System.IO.File]::AppendAllText($importJournal, "$l`r`n", $importEncodage) } catch { } }
+        $visible = Get-LigneVisibleDockerJed $l $importVu
+        if ($null -ne $visible -and $importAffiche) { & $importAffiche $visible }
+    }
+    if ($Lecture.Version -and $Installation.Version -and (Compare-VersionJed $Lecture.Version $Installation.Version) -gt 0) {
+        $res.Message = ("La sauvegarde vient de J-ed $($Lecture.Version), plus récent que cette installation ($($Installation.Version)) : " +
+            "rien n'a été restauré. Mettez d'abord « $($Installation.Nom) » à jour (même version ou plus récente), puis recommencez l'import.")
+        return $res
+    }
+    if ($SurEtape) { & $SurEtape 'Reprise des deux clés secrètes…' }
+    $valeursEnv = [ordered]@{ DJANGO_SECRET_KEY = $Cles.Django; AI_KEYS_ENCRYPTION_KEY = $Cles.Chiffrement }
+    # 2.0.4-rc4 (R15) : les moteurs locaux actifs sur l'ancienne installation (IA locale surtout) le sont aussi dans
+    # la nouvelle, avant le démarrage : sinon leurs paquets n'étaient pas copiés (« non utilisés »).
+    $importActives = @(Get-PaquetsMigrationJed | Where-Object { (@($Lecture.Profils) -contains $_.Profil) -and -not (Test-ProfilActifJed $Installation $_.Profil) })
+    if ($importActives.Count -gt 0) {
+        $importProfils = "$((Read-EnvJed (Join-CheminJed $d '.env'))['COMPOSE_PROFILES'])"
+        foreach ($p in $importActives) { $importProfils = Get-ProfilsJed $importProfils -Ajouter $p.Profil }
+        $valeursEnv['COMPOSE_PROFILES'] = $importProfils
+        if ($SurEtape) { & $SurEtape "Activation de : $(@($importActives | ForEach-Object { $_.Moteur }) -join ', ') (comme sur l'ancienne installation)…" }
+    }
+    $copie = Set-LignesEnvJed (Join-CheminJed $d '.env') $valeursEnv `
+        -Suffixe 'avant-import' -Commentaire "Clés secrètes reprises de « $($Lecture.Installation) » (import, assistant J-ed)."
+    $up = Invoke-DockerJed $d @('compose', 'up', '-d') -SurAttente $SurAttente -SurLigne $SurLigne
+    if ($up.Code -ne 0) { $res.Message = "J-ed n'a pas redémarré avec les clés reprises.`n$($up.Texte)`nCopie de l'ancien .env : $copie"; return $res }
+    if ($SurEtape) { & $SurEtape 'Attente de J-ed…' }
+    if (-not (Wait-SanteWebJed $d -SurAttente $SurAttente)) { $res.Message = "J-ed ne répond pas après la reprise des clés.`nCopie de l'ancien .env : $copie"; return $res }
+    if ($SurEtape) { & $SurEtape 'Restauration de la sauvegarde (une à quelques minutes)…' }
+    $r = Invoke-RestaurationJed $Installation $Lecture.Sauvegarde -SurAttente $SurAttente -SurLigne $SurLigne
+    if (-not $r.Ok) { $res.Message = $r.Message; return $res }
+    $lignes = New-Object System.Collections.Generic.List[string]
+    $lignes.Add("« $($Lecture.Installation) » est importée dans « $($Installation.Nom) » : clés secrètes reprises, sauvegarde restaurée.")
+    foreach ($l in ($r.Message -split "`n" | Select-Object -Skip 1)) { if ($l) { $lignes.Add($l) } }
+    $avis = New-Object System.Collections.Generic.List[string]
+    foreach ($p in $importActives) {
+        $suite = ''
+        if (-not $Lecture.Paquets.ContainsKey($p.Cle)) { $suite = " ; $($p.Libelle.Substring(0,1).ToLower())$($p.Libelle.Substring(1)) à retélécharger (Traduction → Moteurs locaux)" }
+        $lignes.Add("$($p.Moteur) : activée, comme sur l'ancienne installation$suite.")
+    }
+    foreach ($p in (Get-PaquetsMigrationJed)) {
+        if (-not $Lecture.Paquets.ContainsKey($p.Cle)) { continue }
+        if (-not (Test-ProfilActifJed $Installation $p.Profil)) { $avis.Add("$($p.Libelle) : non utilisés par « $($Installation.Nom) », non copiés."); continue }
+        if ($SurEtape) { & $SurEtape "$($p.Libelle) (cela peut être long)…" }
+        $v = Invoke-VolumeMigrationJed $Installation $p 'import' $Lecture.Paquets[$p.Cle] -SurAttente $SurAttente -SurLigne $SurLigne
+        if ($v.Ok) {
+            [void](Invoke-DockerJed $d @('compose', 'restart', $p.Service) -SurAttente $SurAttente)
+            $lignes.Add("$($p.Libelle) : copiés.")
+        } else { $avis.Add("$($p.Libelle) : copie impossible ; retéléchargez-les (Traduction → Moteurs → Moteurs locaux).") }
+    }
+    [void](Wait-SanteWebJed $d -SurAttente $SurAttente)
+    if ($ScriptMigration -and (Test-Path -LiteralPath $ScriptMigration)) {
+        if ($SurEtape) { & $SurEtape 'Vérification de la migration…' }
+        $vm = Invoke-ScriptJed -Arguments (New-ArgumentsMigrationJed $ScriptMigration $d) -SurLigne $SurLigne -SurAttente $SurAttente -Dossier $d
+        if ($vm.Code -eq 0) { $lignes.Add('Vérification de la migration : rien à signaler.') }
+        else { $avis.Add("La vérification de la migration signale un point (code $($vm.Code)) : lisez son rapport dans le journal.") }
+    }
+    $lignes.Add("Copie de l'ancien fichier .env : $copie")
+    $lignes.Add('Connectez-vous avec votre compte habituel. Gardez l''ancien ordinateur tel quel jusqu''à ce que tout soit vérifié.')
+    foreach ($a in $avis) { $lignes.Add("Attention : $a") }
+    $res.Ok = $true
+    $res.Niveau = 'ok'
+    if ($avis.Count -gt 0) { $res.Niveau = 'attention' }
+    $res.Message = $lignes -join "`n"
+    return $res
 }
 
 # --- Vérifier la migration, réinitialiser l'essai --------------------------------------------------------

@@ -13,6 +13,7 @@ from apps.core.forms import BootstrapMixin
 from apps.core.permissions import admin_required, researcher_required
 
 from . import services
+from .cles import GARDER_CLE
 from .crypto import encrypt_secret, encryption_available
 from .models import FUNCTIONS, PROVIDERS, AIModelPrice, AIPreferenceProfile, AIProviderCredential, AITask
 from .preferences import activate_profile, active_profile
@@ -98,6 +99,7 @@ def profile_action(request, pk):
     return redirect("ai:preferences")
 
 
+
 @researcher_required
 def providers(request):
     credentials = {c.provider: c for c in AIProviderCredential.objects.filter(user=request.user)}
@@ -124,6 +126,9 @@ def provider_save(request, provider):
         messages.info(request, "Clé révoquée et effacée du serveur.")
         return redirect("ai:providers")
     if action == "test":
+        if cred.status == "a_ressaisir":  # 2.0.4 (lot 1) : clé illisible ici, jamais écrasée par un test
+            messages.warning(request, "Cette clé ne peut pas être relue sur cette installation : saisissez-la de nouveau.")
+            return redirect("ai:providers")
         try:
             models = text_models(provider, get_provider(cred).list_models())
             cred.status = "ok"
@@ -157,9 +162,10 @@ def provider_save(request, provider):
             return redirect("ai:providers")
         cred.status = "untested"
         cred.available_models = []
+        cred.last_tested_at = None  # 2.0.4-rc3 (R7) : la date d'un essai de l'ancienne clé ne vaut pas pour la nouvelle
         log_action(request, "ai.key_saved", cred, f"Clé {cred.get_provider_display()} enregistrée (chiffrée)")
         messages.success(request, "Clé enregistrée et chiffrée. Elle ne sera plus jamais affichée. "
-                                  "Testez la connexion ; aucun traitement n'est lancé.")
+                                  "Testez la connexion ; aucun traitement n'est lancé. " + GARDER_CLE)
     cred.save()
     return redirect("ai:providers")
 

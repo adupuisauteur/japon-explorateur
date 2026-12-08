@@ -296,7 +296,8 @@ function Start-Verification {
 
 function Add-Installation {
     Write-Titre 'Ajouter une installation…'
-    $d = Read-Ligne 'Dossier de l''installation (celui qui contient docker-compose.yml ; 0 : retour)'
+    # 2.0.4-rc3 (R14) : Read-Chemin, pour un dossier glissé depuis Fichiers (apostrophes retirées).
+    $d = Read-Chemin 'Dossier de l''installation (celui qui contient docker-compose.yml ; 0 : retour)'
     if (-not $d -or $d -eq '0') { return }
     if ($d.StartsWith('~')) { $d = [Environment]::GetFolderPath('UserProfile') + $d.Substring(1) }
     $i = Get-InstallationJed $d
@@ -326,6 +327,9 @@ function Show-Maintenance {
         Write-Host '   1. Créer une sauvegarde        2. Dossier des sauvegardes'
         Write-Host '   3. Restaurer une sauvegarde    4. Mot de passe oublié'
         Write-Host '   5. Vérifier la migration       6. Réinitialiser l''essai'
+        Write-Host '   7. Montrer J-ed sur le réseau local (ou Revenir au mode local)'
+        Write-Host '   8. Exporter l''installation (vers un autre ordinateur)'
+        Write-Host '   9. Importer une installation (dossier de migration)'
         Write-Host '   0. Retour'
         switch (Read-Choix) {
             '1' { New-Sauvegarde }
@@ -341,10 +345,197 @@ function Show-Maintenance {
             '4' { Reset-MotDePasse }
             '5' { Start-VerificationMigration }
             '6' { Reset-Essai }
+            '7' { Show-ReseauLocal }
+            '8' { Export-Installation }
+            '9' { Import-Installation }
             '0' { return }
             default { Write-Host 'Choix inconnu.' }
         }
     }
+}
+
+# --- Réseau local (2.0.4, lot 2b) ---------------------------------------------------------------------------
+
+function Show-ReseauLocal {
+    <# Comme la fenêtre : « Montrer J-ed sur le réseau local » ; si l'installation l'est déjà, « Revenir au mode
+       local » ou « Mettre à jour les adresses ». #>
+    $i = Select-Installation 'à montrer sur le réseau local (ou à remettre en mode local)'
+    if (-not $i) { return }
+    $etat = Get-EtatReseauJed $i
+    if (-not $etat.Ouvert) { Open-ReseauLocal $i; return }
+    Write-Titre "« $($i.Nom) » est ouverte au réseau local"
+    foreach ($a in $etat.Adresses) { Write-Host "  $a" }
+    $ancienne = Get-AdresseIpChangeeJed $i
+    if ($ancienne) { Write-Host "  L'adresse $ancienne n'est plus celle de cet ordinateur : mettez à jour les adresses (2)." -ForegroundColor Yellow }
+    Write-Host ''
+    Write-Host '   1. Revenir au mode local (les autres ordinateurs ne pourront plus ouvrir J-ed ; rien n''est effacé)'
+    Write-Host '   2. Mettre à jour les adresses (après un changement d''adresse IP de cet ordinateur)'
+    Write-Host '   0. Retour'
+    switch (Read-Choix) {
+        '1' {
+            Write-Titre "Revenir au mode local : « $($i.Nom) »"
+            Write-Host 'Le certificat reste valable si vous montrez J-ed de nouveau plus tard.'
+            $c = Close-ModeReseauJed $i -SurLigne { param($l) Write-Ligne $l }
+            if ($c.Ok) { Show-Resultat 'ok' 'Mode local' $c.Message }
+            else { Show-Resultat 'erreur' 'Retour au mode local incomplet' $c.Message }
+            Wait-Entree
+        }
+        '2' { Open-ReseauLocal $i -MiseAJour }
+    }
+}
+
+function Open-ReseauLocal($Installation, [switch]$MiseAJour) {
+    $titre = 'Montrer J-ed sur le réseau local'
+    if ($MiseAJour) { $titre = 'Mettre à jour les adresses' }
+    Write-Titre "$titre : « $($Installation.Nom) »"
+    Write-Host "Les autres ordinateurs de votre réseau (maison, bureau) pourront ouvrir « $($Installation.Nom) »"
+    Write-Host 'dans leur navigateur, en HTTPS, par le port 8443. Rien n''est ouvert vers Internet.'
+    Write-Host 'Chaque personne se connecte avec son propre compte J-ed.'
+    $o = Get-AdressesOrdinateurJed
+    $ips = @($o.Ips)
+    if (-not $o.Nom -and $ips.Count -eq 0) {
+        Show-Resultat 'attention' 'Aucune adresse' 'Aucune adresse de réseau local trouvée pour cet ordinateur : est-il relié à la box (Wi-Fi ou câble) ?'
+        Wait-Entree
+        return
+    }
+    $ip = $null
+    Write-Host ''
+    if ($ips.Count -eq 1) {
+        $ip = $ips[0]
+        Write-Host "  Adresse IP de cet ordinateur : $($ip.Adresse) (carte « $($ip.Carte) »)"
+    } elseif ($ips.Count -gt 1) {
+        Write-Host 'Adresse IP de cet ordinateur à donner aux autres :'
+        for ($n = 0; $n -lt $ips.Count; $n++) { Write-Host ("  [{0}] {1}   (carte « {2} »)" -f ($n + 1), $ips[$n].Adresse, $ips[$n].Carte) }
+        while (-not $ip) {
+            $r = Read-Ligne 'Numéro de l''adresse (0 : retour)' '1'
+            if ($r -eq '0') { return }
+            $num = 0
+            if ([int]::TryParse($r, [ref]$num) -and $num -ge 1 -and $num -le $ips.Count) { $ip = $ips[$num - 1] }
+            else { Write-Host 'Réponse non comprise : tapez un numéro de la liste.' -ForegroundColor Yellow }
+        }
+    } else {
+        Write-Host '  Aucune adresse IP : J-ed sera joint par le nom de l''ordinateur.' -ForegroundColor Yellow
+    }
+    if ($o.Nom) { Write-Host "  Par le nom de l'ordinateur : https://$($o.Nom).local:8443 et https://$($o.Nom):8443" }
+    $cartes = @()
+    if ($ip) { $cartes = @("$($ip.Carte)") }
+    foreach ($a in @(Get-AvisReseauJed -Cartes $cartes -PareFeu ([pscustomobject]@{ Gere = $false; Presente = $false; Nom = '' }))) {
+        Write-Host "  Attention : $a" -ForegroundColor Yellow
+    }
+    $autres = @(Find-ReseauOuvertJed $script:Installations $Installation)
+    Write-Host ''
+    if ($autres.Count -gt 0) {
+        Write-Host "« $($autres[0].Nom) » est déjà montrée sur le réseau. Un seul port réseau : une seule installation à la fois." -ForegroundColor Yellow
+        if (-not (Read-OuiNon "Remettre d'abord « $($autres[0].Nom) » en mode local, puis continuer ?" $false)) {
+            Write-Host 'Annulé : rien n''a changé.'
+            Wait-Entree
+            return
+        }
+    } elseif (-not (Read-OuiNon "$titre ?" $true)) {
+        Write-Host 'Annulé : rien n''a changé.'
+        Wait-Entree
+        return
+    }
+    $x = Start-ModeReseauJed -Installation $Installation -Nom $o.Nom -Ip $ip -Fermer $autres `
+        -SurLigne { param($l) Write-Ligne $l } -SurEtape { param($t) Write-Host "== $t" -ForegroundColor Cyan }
+    if ($x.Ok) { Show-Resultat $x.Niveau 'J-ed est ouvert au réseau local' $x.Message }
+    else {
+        Show-Resultat 'erreur' 'J-ed n''est pas ouvert au réseau local' $x.Message
+        Show-ErreurDocker $x.Message
+    }
+    Wait-Entree
+}
+
+# --- Exporter / importer l'installation (2.0.4, lot 3b) ----------------------------------------------------
+
+function Export-Installation {
+    <# Comme la fenêtre : dossier de migration pour un autre ordinateur ; rien n'est modifié ici. #>
+    $i = Select-Installation 'à exporter vers un autre ordinateur'
+    if (-not $i) { return }
+    if ($i.Etat -ne 'en marche') {
+        Write-Host "« $($i.Nom) » est arrêtée : choisissez d'abord « 3. Démarrer »." -ForegroundColor Yellow
+        Wait-Entree
+        return
+    }
+    Write-Titre "Exporter « $($i.Nom) » pour un autre ordinateur"
+    Write-Host 'Un dossier de migration est créé : sauvegarde vérifiée, les deux clés secrètes, paquets en option, mode'
+    Write-Host 'd''emploi. Rien n''est modifié ni effacé dans cette installation.'
+    $dest = Read-Chemin 'Dossier où le créer (clé USB, disque externe…)' (Get-DossierBureauJed)   # 2.0.4-rc3 (R14)
+    if (-not $dest -or -not (Test-Path -LiteralPath $dest -PathType Container)) {
+        Write-Host "Dossier introuvable : $dest" -ForegroundColor Yellow
+        Wait-Entree
+        return
+    }
+    $argos = $false
+    $ollama = $false
+    if (Test-ProfilActifJed $i 'argos') { $argos = Read-OuiNon 'Copier les paquets de traduction Argos (sinon, à retélécharger) ?' $true }
+    if (Test-ProfilActifJed $i 'ollama') { $ollama = Read-OuiNon 'Copier les modèles d''IA locale (plusieurs Go ; sinon, à retélécharger) ?' $false }
+    $prevenir = Read-OuiNon 'Prévenir d''abord les comptes qui ont des clés d''API ?' $true
+    Write-Host ''
+    Write-Host 'Mot de passe (conseillé) : il protège les deux clés secrètes du dossier. Il sera demandé à l''import ;'
+    Write-Host 'sans lui, l''import est impossible. Entrée seule : pas de mot de passe.'
+    $mdp = ''
+    while ($true) {
+        $m1 = Read-Secret 'Mot de passe'
+        if (-not $m1) {
+            if (Read-OuiNon 'Continuer sans mot de passe (gardez alors le dossier en lieu sûr) ?' $false) { break }
+            continue
+        }
+        $m2 = Read-Secret 'Le même, une seconde fois'
+        if ($m1 -ceq $m2) { $mdp = $m1; break }
+        Write-Host 'Les deux saisies sont différentes : recommencez.' -ForegroundColor Yellow
+    }
+    $m1 = $null; $m2 = $null
+    Write-Titre "Export de « $($i.Nom) » (quelques minutes)"
+    $x = Export-InstallationJed -Installation $i -Destination $dest -MotDePasse $mdp -AvecArgos:$argos -AvecOllama:$ollama `
+        -Prevenir:$prevenir -SurLigne { param($l) Write-Ligne $l } -SurEtape { param($t) Write-Host "== $t" -ForegroundColor Cyan }
+    $mdp = $null
+    if ($x.Ok) {
+        $niveau = 'ok'
+        if (@($x.Avis).Count -gt 0) { $niveau = 'attention' }
+        Show-Resultat $niveau 'Dossier de migration prêt' $x.Message
+    } else { Show-Resultat 'erreur' 'Export impossible' $x.Message }
+    if ($x.Journal) { Write-Host "Détail complet (journal) : $($x.Journal)" }   # 2.0.4-rc3 (R10)
+    Wait-Entree
+}
+
+function Import-Installation {
+    <# Comme la fenêtre : dossier de migration contrôlé, nouvelle installation, clés reprises, restauration,
+       paquets, vérification de la migration. Aucune installation existante n'est touchée. #>
+    Write-Titre 'Importer une installation (dossier de migration)'
+    # 2.0.4-rc3 (R14, recette du 07/12) : un dossier glissé depuis Fichiers arrive entre apostrophes ; lu par
+    # Read-Ligne, il était refusé pour une mauvaise raison (« migration.json absent »).
+    $dossier = Read-Chemin 'Dossier de migration (J-ed-migration-…)'
+    if (-not $dossier) { return }
+    Write-Host 'Contrôle des fichiers (empreintes)…'
+    $l = Read-DossierMigrationJed $dossier
+    if (-not $l.Ok) { Show-Resultat 'erreur' 'Dossier refusé' $l.Probleme; Wait-Entree; return }
+    Write-Host "  $($l.Texte)" -ForegroundColor Cyan
+    $cles = $null
+    for ($essai = 1; $essai -le 3; $essai++) {
+        $mdp = ''
+        if ($l.MotDePasse) { $mdp = Read-Secret 'Mot de passe du dossier' }
+        $cles = Read-ClesMigrationJed $l $mdp
+        $mdp = $null
+        if ($cles.Ok -or -not $l.MotDePasse) { break }
+        Write-Host $cles.Message -ForegroundColor Yellow
+    }
+    if (-not $cles.Ok) { Show-Resultat 'erreur' 'Clés secrètes illisibles' $cles.Message; Wait-Entree; return }
+    Write-Host ''
+    Write-Host 'Une nouvelle installation va être créée (rien d''existant n''est touché), puis tout y sera repris.'
+    $script:InstallationCreee = $null
+    New-Installation -NomPropose $l.Installation -PourRestauration -VersionSauvegarde $l.Version
+    $cible = $script:InstallationCreee
+    if (-not $cible) { $cles = $null; return }
+    Write-Titre "Import dans « $($cible.Nom) » (quelques minutes)"
+    $script = Get-ScriptInstallationJed $cible 'verifier-migration.ps1' $Racine
+    $x = Import-InstallationJed -Installation $cible -Lecture $l -Cles $cles -ScriptMigration $script `
+        -SurLigne { param($t) Write-Ligne $t } -SurEtape { param($t) Write-Host "== $t" -ForegroundColor Cyan }
+    $cles = $null
+    if ($x.Ok) { Show-Resultat $x.Niveau 'Installation importée' $x.Message }
+    else { Show-Resultat 'erreur' 'Import incomplet' $x.Message }
+    if ($x.Journal) { Write-Host "Détail complet (journal) : $($x.Journal)" }   # 2.0.4-rc3 (R10)
+    Wait-Entree
 }
 
 function New-Sauvegarde {
@@ -402,19 +593,22 @@ function Restore-Sauvegarde {
         return
     }
     Write-Host ''
+    # 2.0.4 (lot 3) : origine lue dans la sauvegarde (version de J-ed, système, installation, date).
+    Write-Host "  $((Get-OrigineSauvegardeJed $fichier).Texte)" -ForegroundColor Cyan
+    Write-Host ''
     Write-Host 'Où restaurer cette sauvegarde ?'
     Write-Host '   1. Dans une nouvelle installation (conseillé : rien d''existant n''est touché)'
     if ($choisie) { Write-Host "   2. Dans « $($choisie.Nom) » : sa base actuelle sera REMPLACÉE (une sauvegarde de sécurité est faite avant)" }
     Write-Host '   0. Retour'
-    Write-Host ("  Bon à savoir : dans une nouvelle installation, les clés d'API des IA enregistrées dans la sauvegarde ne sont pas " +
-        "lisibles (elles restent chiffrées avec la clé de l'installation d'origine) : il faudra les saisir à nouveau. " +
-        "Une sauvegarde d'une version plus ancienne est mise à niveau au redémarrage.") -ForegroundColor DarkGray
+    Write-Host ("  Bon à savoir : si la sauvegarde vient d'une autre installation de cet ordinateur, l'assistant propose de reprendre " +
+        "sa clé de chiffrement : les clés d'API restent alors utilisables. Sinon, chaque utilisateur concerné est prévenu " +
+        "dans J-ed qu'il doit ressaisir les siennes. Une sauvegarde d'une version plus ancienne est mise à niveau au redémarrage.") -ForegroundColor DarkGray
     $choix = Read-Ligne 'Votre choix' '1'
     if ($choix -eq '1') {
         $base = 'jed'
         if ($choisie -and $choisie.Nom) { $base = "$($choisie.Nom)-copie" }
         $script:InstallationCreee = $null
-        New-Installation -NomPropose $base -PourRestauration
+        New-Installation -NomPropose $base -PourRestauration -VersionSauvegarde (Get-OrigineSauvegardeJed $fichier).Version
         $cible = $script:InstallationCreee
         if (-not $cible) { return }
     } elseif ($choix -eq '2' -and $choisie) {
@@ -431,7 +625,16 @@ function Restore-Sauvegarde {
         return
     }
     Write-Titre "Restaurer dans « $($cible.Nom) » (une à quelques minutes)"
-    $x = Invoke-RestaurationJed $cible $fichier -SurLigne { param($l) Write-Ligne $l }
+    # 2.0.4 (lot 1) : reprise de la clé de chiffrement de l'installation d'origine, proposée (Oui par défaut).
+    $surReprise = {
+        param($origine)
+        Write-Host ''
+        Write-Host "Des clés d'API de cette sauvegarde ne sont pas lisibles dans « $($cible.Nom) ». Elles viennent de « $($origine.Nom) »." -ForegroundColor Yellow
+        Write-Host '  Oui (conseillé) : les clés d''API restent utilisables, personne n''a rien à ressaisir (copie du .env gardée).'
+        Write-Host '  Non : chaque utilisateur concerné sera prévenu de ressaisir ses clés.'
+        return (Read-OuiNon "Reprendre la clé de chiffrement de « $($origine.Nom) » ?" $true)
+    }
+    $x = Invoke-RestaurationJed $cible $fichier -SurLigne { param($l) Write-Ligne $l } -SurReprise $surReprise
     if ($x.Ok) { Show-Resultat 'ok' 'Sauvegarde restaurée' $x.Message }
     else { Show-Resultat 'erreur' 'Restauration impossible' $x.Message }
     Wait-Entree
@@ -627,14 +830,24 @@ function Use-Proxy {
 function Select-Archive {
     <# Archive vérifiée (empreinte conforme, fichier VERSION) : objet Archive, Empreinte, Version ; ou $null.
        -VersionActuelle (mise à jour) : la dernière version publiée n'est pas proposée si elle n'est pas plus récente. #>
-    param([string]$VersionActuelle = '')
+    param([string]$VersionActuelle = '', [string]$VersionSauvegarde = '')
+    # 2.0.4-rc3 (R12, recette du 07/12) : pour restaurer ou importer une sauvegarde, il faut une archive de sa version
+    # ou plus récente ; celle de cet assistant, si elle est à côté, est proposée par défaut (la dernière version
+    # publiée peut être plus ancienne : elle aurait fait une installation incapable de recevoir la sauvegarde).
+    $propre = $null
+    if ($VersionSauvegarde) { $propre = Find-ArchiveAssistantJed $Racine }
     while ($true) {
         Write-Host ''
+        if ($VersionSauvegarde) {
+            Write-Host "La sauvegarde vient de J-ed $VersionSauvegarde : il faut une archive de cette version, ou plus récente." -ForegroundColor Cyan
+        }
         Write-Host 'Archive de J-ed :'
         Write-Host '   1. Télécharger la dernière version (GitHub)'
         Write-Host '   2. Indiquer une archive déjà téléchargée (.zip)'
         Write-Host '   0. Retour'
-        $choix = Read-Ligne 'Votre choix' '1'
+        $defaut = '1'
+        if ($propre) { $defaut = '2'; Write-Host "  (2 proposé : $($propre.Archive), la version de cet assistant)" -ForegroundColor DarkGray }
+        $choix = Read-Ligne 'Votre choix' $defaut
         $archive = ''; $empreinte = ''
         if ($choix -eq '0') { return $null }
         if ($choix -eq '1') {
@@ -645,6 +858,8 @@ function Select-Archive {
                 Show-Resultat 'ok' "Dernière version publiée : $($info.Version)" 'Votre installation est déjà à jour.'
                 continue
             }
+            $trop = Test-ArchivePourSauvegardeJed $info.Version $VersionSauvegarde
+            if ($trop) { Show-Resultat 'erreur' "Dernière version publiée : $($info.Version)" "$trop Choisissez 2."; continue }
             $dossier = Get-DossierTelechargementsJed
             $taille = Format-NombreJed ($info.Archive.Taille / 1MB)
             if (-not (Read-OuiNon "Télécharger J-ed $($info.Version) ($taille Mo) dans $dossier ?" $true)) { continue }
@@ -653,7 +868,9 @@ function Select-Archive {
             if (-not $t.Archive -or -not (Test-Path -LiteralPath $t.Archive)) { Show-Resultat 'erreur' 'Téléchargement impossible' $t.Raison; continue }
             $archive = $t.Archive; $empreinte = $t.Empreinte
         } elseif ($choix -eq '2') {
-            $archive = Read-Chemin 'Chemin de l''archive (.zip)'
+            $suggestion = ''
+            if ($propre) { $suggestion = $propre.Archive }
+            $archive = Read-Chemin 'Chemin de l''archive (.zip)' $suggestion
             if (-not $archive -or -not (Test-Path -LiteralPath $archive -PathType Leaf)) { Write-Host 'Archive introuvable.' -ForegroundColor Yellow; continue }
             $archive = (Resolve-Path -LiteralPath $archive).Path
             $empreinte = Find-FichierEmpreinteJed $archive
@@ -664,6 +881,8 @@ function Select-Archive {
         $v = $null
         try { $v = Get-VersionArchiveJed $archive } catch { }
         if (-not $v) { Show-Resultat 'erreur' 'Archive refusée' "Ce n'est pas une archive de J-ed (fichier VERSION absent)."; continue }
+        $trop = Test-ArchivePourSauvegardeJed $v $VersionSauvegarde
+        if ($trop) { Show-Resultat 'erreur' 'Archive trop ancienne pour cette sauvegarde' $trop; continue }
         Write-Niveau 'ok' "Archive de la version $v : empreinte conforme."
         return [pscustomobject]@{ Archive = $archive; Empreinte = $empreinte; Version = $v }
     }
@@ -672,7 +891,7 @@ function Select-Archive {
 function New-Installation {
     <# -PourRestauration (lot 3) : installation neuve pour y restaurer une sauvegarde ; pas de fin guidée (les comptes
        viendront de la sauvegarde). L'installation créée est rangée dans $script:InstallationCreee. #>
-    param([string]$NomPropose = 'jed', [switch]$PourRestauration)
+    param([string]$NomPropose = 'jed', [switch]$PourRestauration, [string]$VersionSauvegarde = '')
     $script:InstallationCreee = $null
     if ($PourRestauration) { Write-Titre 'Nouvelle installation pour y restaurer la sauvegarde' }
     else { Write-Titre 'Nouvelle installation' }
@@ -685,7 +904,7 @@ function New-Installation {
     }
     $proxy = Use-Proxy
     if ($null -eq $proxy) { Wait-Entree; return }
-    $a = Select-Archive
+    $a = Select-Archive -VersionSauvegarde $VersionSauvegarde
     if (-not $a) { return }
     $volumes = Get-VolumesDockerJed
     $nom = ''
@@ -883,6 +1102,14 @@ while ($true) {
     Write-Host 'J-ed — Assistant (Linux)' -ForegroundColor White
     Write-Host 'Installer, mettre à jour, vérifier et sauvegarder J-ed.'
     Show-Installations
+    # 2.0.4 (lot 2b) : rappel quand une installation est montrée sur le réseau local (comme le bandeau de la fenêtre).
+    foreach ($x in @($script:Installations | Where-Object { $_.Valide -and -not $_.Ancien -and (Get-EtatReseauJed $_).Ouvert })) {
+        Write-Host ''
+        Write-Host ("  Réseau local : « {0} » est ouverte aux autres ordinateurs ({1})." -f $x.Nom, @((Get-EtatReseauJed $x).Adresses)[0]) -ForegroundColor Yellow
+        $ancienne = Get-AdresseIpChangeeJed $x
+        if ($ancienne) { Write-Host "  L'adresse $ancienne a changé : 10, puis 7, pour mettre à jour les adresses." -ForegroundColor Yellow }
+        else { Write-Host '  Pour revenir au mode local : 10 (Opérations de maintenance), puis 7.' -ForegroundColor Yellow }
+    }
     Write-Host ''
     Show-ResumePrerequis (Get-Prerequis)
     Write-Host ''

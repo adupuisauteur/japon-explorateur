@@ -10,7 +10,7 @@ class EngineSettingForm(BootstrapMixin, forms.Form):
     """Clé et réglages d'un moteur. La clé n'est jamais réaffichée : champ vide = clé inchangée."""
 
     api_key = forms.CharField(label="Clé", required=False, strip=True,
-                              widget=forms.PasswordInput(render_value=False, attrs={"autocomplete": "off"}),
+                              widget=forms.PasswordInput(render_value=False, attrs={"autocomplete": "new-password"}),
                               help_text="Laissez vide pour conserver la clé enregistrée.")
     plan = forms.ChoiceField(label="Offre", choices=[("", "— choisir —")] + EngineSetting.PLANS, required=False)
     monthly_char_cap = forms.IntegerField(label="Plafond mensuel (caractères)", required=False, min_value=0,
@@ -25,6 +25,17 @@ class EngineSettingForm(BootstrapMixin, forms.Form):
         if engine == "argos":
             del self.fields["api_key"]
             self.fields["enabled"].label = "Activer Argos (service local, sans clé)"
+
+
+#: 2.0.4-rc3 (R5) : fournisseur et modèle IA ne servent qu'avec le moteur « Intelligence artificielle » ; avec un
+#: autre moteur, ils sont effacés à l'enregistrement, et la page le dit désormais (message_ia_ignoree).
+LIBELLES_MOTEUR = {"default": "moteur par défaut", "second": "deuxième moteur"}
+
+
+def message_ia_ignoree(label):
+    return (f"Fournisseur et modèle IA du {label} non gardés : ils ne servent qu'avec le moteur « Intelligence "
+            "artificielle ». Choisissez ce moteur pour utiliser une IA (en ligne, ou l'IA locale) ; sinon, "
+            "laissez-les vides.")
 
 
 class PreferenceForm(BootstrapMixin, forms.ModelForm):
@@ -58,6 +69,7 @@ class PreferenceForm(BootstrapMixin, forms.ModelForm):
 
     def clean(self):
         data = super().clean()
+        self.ia_ignoree = []  # 2.0.4-rc3 (R5) : moteurs dont le fournisseur et le modèle IA ont été ignorés
         for prefix, label in (("default", "moteur par défaut"), ("second", "deuxième moteur")):
             engine = data.get(f"{prefix}_engine")
             if engine == "ai":
@@ -65,6 +77,9 @@ class PreferenceForm(BootstrapMixin, forms.ModelForm):
                     self.add_error(f"{prefix}_ai_provider",
                                    f"Pour une IA comme {label}, choisissez le fournisseur et le modèle.")
             else:
+                # 2.0.4-rc3 (R5, recette du 07/12) : effacés comme avant, mais plus sans le dire.
+                if data.get(f"{prefix}_ai_provider") or data.get(f"{prefix}_ai_model"):
+                    self.ia_ignoree.append(LIBELLES_MOTEUR[prefix])
                 data[f"{prefix}_ai_provider"], data[f"{prefix}_ai_model"] = "", ""
         first = (data.get("default_engine"), data.get("default_ai_provider"), data.get("default_ai_model"))
         second = (data.get("second_engine"), data.get("second_ai_provider"), data.get("second_ai_model"))
@@ -114,11 +129,15 @@ class ProjectForm(BootstrapMixin, forms.ModelForm):
 
     def clean(self):
         data = super().clean()
+        self.ia_ignoree = []  # 2.0.4-rc3 (R5) : moteurs dont le fournisseur et le modèle IA ont été ignorés
         for prefix in ("default", "second"):
             if data.get(f"{prefix}_engine") == "ai":
                 if not data.get(f"{prefix}_ai_provider") or not data.get(f"{prefix}_ai_model"):
                     self.add_error(f"{prefix}_ai_provider", "Pour une IA, choisissez le fournisseur et le modèle.")
             else:
+                # 2.0.4-rc3 (R5, recette du 07/12) : effacés comme avant, mais plus sans le dire.
+                if data.get(f"{prefix}_ai_provider") or data.get(f"{prefix}_ai_model"):
+                    self.ia_ignoree.append(LIBELLES_MOTEUR[prefix])
                 data[f"{prefix}_ai_provider"], data[f"{prefix}_ai_model"] = "", ""
         if data.get("confidential"):
             from .engines.registry import ENGINE_CLASSES

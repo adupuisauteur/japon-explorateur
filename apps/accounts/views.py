@@ -10,14 +10,18 @@ from django.conf import settings
 from django.core.cache import cache
 from django.db import IntegrityError, connection, transaction
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.utils.crypto import get_random_string
+from django.views.decorators.http import require_POST
 
 from apps.core.audit import log_action
 from apps.core.forms import BootstrapMixin
 from apps.core.models import AppSettings
 from apps.core.permissions import admin_required
 
-from .forms import FirstRunForm, ProfileForm, UserCreateForm, UserEditForm
+from . import sessions as suivi
+from .forms import FirstRunForm, ProfileForm, ReglageSessionForm, UserCreateForm, UserEditForm
+from .models import SessionOuverte
 
 User = get_user_model()
 
@@ -169,6 +173,8 @@ def profile(request):
         if "change_password" in request.POST and pwd.is_valid():
             pwd.save()
             update_session_auth_hash(request, pwd.user)
+            # 2.0.4 (lot 2 bis) : les autres sessions du compte sont fermées (Django les rend déjà invalides).
+            suivi.fermer_toutes(request.user, SessionOuverte.RAISON_PAR_VOUS, sauf=request.session.session_key)
             log_action(request, "account.password_changed", request.user)
             messages.success(request, "Mot de passe modifié.")
             return redirect("accounts:profile")
@@ -197,16 +203,65 @@ def user_create(request):
 @admin_required
 def user_edit(request, pk):
     target = get_object_or_404(User, pk=pk)
+    if request.method == "POST" and request.POST.get("fermer_session"):
+        # 2.0.4 (lot 2 bis) : l'administrateur ferme une session de ce compte (jamais la sienne en cours).
+        ligne = get_object_or_404(SessionOuverte, pk=request.POST["fermer_session"], user=target, fermee__isnull=True)
+        if ligne.session_key == request.session.session_key:
+            messages.error(request, "C'est votre session en cours : utilisez « Déconnexion ».")
+        else:
+            suivi.fermer(ligne, SessionOuverte.RAISON_ADMIN)
+            log_action(request, "session.closed", target, f"Session fermée par l'administrateur ({ligne.navigateur})")
+            messages.success(request, "Session fermée.")
+        return redirect("accounts:user_edit", pk=target.pk)
     form = UserEditForm(request.POST or None, instance=target)
-    if request.method == "POST" and form.is_valid():
+    reglage = ReglageSessionForm(request.POST or None, user=target, prefix="s")
+    if request.method == "POST" and form.is_valid() and reglage.is_valid():
         if target == request.user and (form.cleaned_data["role"] != User.ROLE_ADMIN or not form.cleaned_data["is_active"]):
             messages.error(request, "Vous ne pouvez pas retirer vos propres droits d'administration.")
         else:
             form.save()
+            reglage.save()
+            if not target.is_active:
+                suivi.fermer_toutes(target, SessionOuverte.RAISON_ADMIN)
             log_action(request, "user.updated", target, f"Rôle : {target.get_role_display()}, actif : {target.is_active}")
             messages.success(request, "Compte mis à jour.")
             return redirect("accounts:users")
-    return render(request, "accounts/user_form.html", {"form": form, "title": f"Compte {target.username}", "target": target})
+    return render(request, "accounts/user_form.html", {
+        "form": form, "reglage": reglage, "title": f"Compte {target.username}", "target": target,
+        "sessions": suivi.liste(target), "cle_en_cours": request.session.session_key})
+
+
+@login_required
+def my_sessions(request):
+    """2.0.4 (lot 2 bis, D9) : « Mes sessions ouvertes » ; fermer une session ou toutes les autres."""
+    if request.method == "POST":
+        cle = request.session.session_key
+        if request.POST.get("fermer_autres"):
+            n = suivi.fermer_toutes(request.user, SessionOuverte.RAISON_PAR_VOUS, sauf=cle)
+            log_action(request, "session.closed_others", request.user, f"{n} autre(s) session(s) fermée(s)")
+            messages.success(request, f"{n} autre(s) session(s) fermée(s)." if n else "Aucune autre session ouverte.")
+        elif request.POST.get("fermer"):
+            ligne = get_object_or_404(SessionOuverte, pk=request.POST["fermer"], user=request.user,
+                                      fermee__isnull=True)
+            if ligne.session_key == cle:
+                messages.error(request, "C'est la session en cours : utilisez « Déconnexion ».")
+            else:
+                suivi.fermer(ligne, SessionOuverte.RAISON_PAR_VOUS)
+                messages.success(request, "Session fermée.")
+        return redirect("accounts:my_sessions")
+    multiples, minutes = suivi.regle(request.user)
+    return render(request, "accounts/sessions.html", {
+        "sessions": suivi.liste(request.user), "cle_en_cours": request.session.session_key,
+        "multiples": multiples, "inactivite": suivi.texte_duree(minutes) if minutes else ""})
+
+
+@login_required
+@require_POST
+def stay_connected(request):
+    """2.0.4 (lot 2 bis, D12) : bouton « Rester connecté » de l'avertissement (un vrai clic : de l'activité)."""
+    SessionOuverte.objects.filter(session_key=request.session.session_key, user=request.user).update(
+        derniere_activite=timezone.now())
+    return render(request, "accounts/_avertissement_inactivite.html", {"restant_minutes": None})
 
 
 @admin_required
@@ -247,6 +302,7 @@ def _anonymize(target):
     target.is_active = False
     target.set_unusable_password()
     target.save()
+    suivi.fermer_toutes(target, SessionOuverte.RAISON_ADMIN)  # 2.0.4 (lot 2 bis)
     target.ai_credentials.all().delete()
     target.collections.filter(visibility="private").delete()
     target.annotations.filter(visibility="private").delete()

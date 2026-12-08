@@ -122,7 +122,7 @@ def parse_response(text, expected_ids):
 
 class AIEngine(TranslationEngine):
     code = "ai"
-    label = "Intelligence artificielle en ligne"
+    label = "Intelligence artificielle"  # 2.0.4-rc3 (R4)
     online = True
     needs_key = True
     glossary_support = "prompt"
@@ -161,6 +161,9 @@ class AIEngine(TranslationEngine):
         if problem:
             return EngineStatus(False, "Non autorisé", problem, level="warning")
         cred = self.credential()
+        if cred is not None and cred.encrypted_key and cred.status == "a_ressaisir":  # 2.0.4 (lot 1)
+            return EngineStatus(False, "À ressaisir", "Clé enregistrée sur une autre installation de J-ed : illisible "
+                                "ici. Saisissez-la de nouveau dans IA → Fournisseurs.", level="warning")
         if cred is None or not cred.is_configured:
             return EngineStatus(False, "Clé absente", "Clé à saisir dans IA → Fournisseurs.", level="warning")
         if not self.ai_model:
