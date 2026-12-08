@@ -2609,10 +2609,16 @@ function Get-PaquetsMigrationJed {
     <# Volumes facultatifs du dossier de migration : service, chemin dans le conteneur, fichier, propriétaire. #>
     return @(
         [pscustomobject]@{ Cle = 'argos'; Service = 'argos'; Profil = 'argos'; Chemin = '/argos'; Fichier = 'argos-paquets.tar'
-            Proprietaire = '1000:1000'; Libelle = 'Paquets de traduction Argos' },
+            Proprietaire = '1000:1000'; Libelle = 'Paquets de traduction Argos'; Moteur = 'Traduction hors ligne (Argos)' },
         [pscustomobject]@{ Cle = 'ollama'; Service = 'ollama'; Profil = 'ollama'; Chemin = '/root/.ollama'; Fichier = 'ollama-modeles.tar'
-            Proprietaire = ''; Libelle = "Modèles d'IA locale" }
+            Proprietaire = ''; Libelle = "Modèles d'IA locale"; Moteur = 'IA locale (Ollama)' }
     )
+}
+
+function Get-ProfilsMigrationJed($Installation) {
+    <# 2.0.4-rc4 (R15) : moteurs locaux (argos, ollama) actifs dans une installation, d'après la ligne COMPOSE_PROFILES
+       de son .env. Notés dans migration.json : l'import les active dans la nouvelle installation. #>
+    return @(Get-PaquetsMigrationJed | Where-Object { Test-ProfilActifJed $Installation $_.Profil } | ForEach-Object { $_.Profil })
 }
 
 function Test-ProfilActifJed($Installation, [string]$Profil) {
@@ -2745,7 +2751,7 @@ function Export-InstallationJed {
         systeme = $(if ($script:SousLinux) { 'linux' } else { 'windows' })
         sauvegarde = $nomSauvegarde; origine_sauvegarde = $origine.Texte
         cles = [ordered]@{ fichier = (Split-Path -Leaf $fichierCles); mot_de_passe = [bool]$MotDePasse }
-        paquets = @($paquets); fichiers = @($fichiers)
+        paquets = @($paquets); profils = @(Get-ProfilsMigrationJed $Installation); fichiers = @($fichiers)
     }
     [System.IO.File]::WriteAllText((Join-CheminJed $dossier 'migration.json'), ($manifeste | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding($false)))
     Rename-Item -LiteralPath $dossier -NewName (Split-Path -Leaf $final)
@@ -2813,9 +2819,9 @@ Aide complète : dans J-ed, page « Passer J-ed sur un autre ordinateur ».</p>
 function Read-DossierMigrationJed([string]$Dossier) {
     <# 2.0.4 (lot 3b) : lit et contrôle un dossier de migration (chaque fichier, sa taille et son empreinte).
        Renvoie Ok, Probleme, Texte (origine), Version, Installation, Sauvegarde, Cles, MotDePasse, Paquets
-       (@{argos=chemin…}), Fichiers. #>
+       (@{argos=chemin…}), Profils (moteurs locaux actifs à l'origine : argos, ollama), Fichiers. #>
     $res = [pscustomobject]@{ Ok = $false; Probleme = ''; Texte = ''; Version = ''; Installation = ''; Systeme = ''
-        Sauvegarde = ''; Cles = ''; MotDePasse = $false; Paquets = @{}; Fichiers = 0 }
+        Sauvegarde = ''; Cles = ''; MotDePasse = $false; Paquets = @{}; Profils = @(); Fichiers = 0 }
     $m = Join-CheminJed $Dossier 'migration.json'
     if (-not $Dossier -or -not (Test-Path -LiteralPath $m)) {
         $res.Probleme = 'Ce dossier n''est pas un dossier de migration de J-ed (fichier migration.json absent).'
@@ -2841,6 +2847,12 @@ function Read-DossierMigrationJed([string]$Dossier) {
     foreach ($p in (Get-PaquetsMigrationJed)) {
         if (@($d.paquets) -contains $p.Cle) { $res.Paquets[$p.Cle] = (Join-CheminJed $Dossier $p.Fichier) }
     }
+    # 2.0.4-rc4 (R15) : moteurs locaux actifs à l'origine. Un dossier fait par la rc3 ne les note pas : des paquets
+    # emportés montrent au moins que leur moteur l'était.
+    $notes = @()
+    if ($d.PSObject.Properties.Name -contains 'profils') { $notes = @($d.profils | ForEach-Object { "$_" }) }
+    $res.Profils = @(Get-PaquetsMigrationJed | Where-Object { ($notes -contains $_.Profil) -or $res.Paquets.ContainsKey($_.Cle) } |
+        ForEach-Object { $_.Profil })
     $sys = 'Windows'
     if ($res.Systeme -eq 'linux') { $sys = 'Linux' }
     $quand = ''
@@ -2911,7 +2923,17 @@ function Import-InstallationJed {
         return $res
     }
     if ($SurEtape) { & $SurEtape 'Reprise des deux clés secrètes…' }
-    $copie = Set-LignesEnvJed (Join-CheminJed $d '.env') ([ordered]@{ DJANGO_SECRET_KEY = $Cles.Django; AI_KEYS_ENCRYPTION_KEY = $Cles.Chiffrement }) `
+    $valeursEnv = [ordered]@{ DJANGO_SECRET_KEY = $Cles.Django; AI_KEYS_ENCRYPTION_KEY = $Cles.Chiffrement }
+    # 2.0.4-rc4 (R15) : les moteurs locaux actifs sur l'ancienne installation (IA locale surtout) le sont aussi dans
+    # la nouvelle, avant le démarrage : sinon leurs paquets n'étaient pas copiés (« non utilisés »).
+    $importActives = @(Get-PaquetsMigrationJed | Where-Object { (@($Lecture.Profils) -contains $_.Profil) -and -not (Test-ProfilActifJed $Installation $_.Profil) })
+    if ($importActives.Count -gt 0) {
+        $importProfils = "$((Read-EnvJed (Join-CheminJed $d '.env'))['COMPOSE_PROFILES'])"
+        foreach ($p in $importActives) { $importProfils = Get-ProfilsJed $importProfils -Ajouter $p.Profil }
+        $valeursEnv['COMPOSE_PROFILES'] = $importProfils
+        if ($SurEtape) { & $SurEtape "Activation de : $(@($importActives | ForEach-Object { $_.Moteur }) -join ', ') (comme sur l'ancienne installation)…" }
+    }
+    $copie = Set-LignesEnvJed (Join-CheminJed $d '.env') $valeursEnv `
         -Suffixe 'avant-import' -Commentaire "Clés secrètes reprises de « $($Lecture.Installation) » (import, assistant J-ed)."
     $up = Invoke-DockerJed $d @('compose', 'up', '-d') -SurAttente $SurAttente -SurLigne $SurLigne
     if ($up.Code -ne 0) { $res.Message = "J-ed n'a pas redémarré avec les clés reprises.`n$($up.Texte)`nCopie de l'ancien .env : $copie"; return $res }
@@ -2924,6 +2946,11 @@ function Import-InstallationJed {
     $lignes.Add("« $($Lecture.Installation) » est importée dans « $($Installation.Nom) » : clés secrètes reprises, sauvegarde restaurée.")
     foreach ($l in ($r.Message -split "`n" | Select-Object -Skip 1)) { if ($l) { $lignes.Add($l) } }
     $avis = New-Object System.Collections.Generic.List[string]
+    foreach ($p in $importActives) {
+        $suite = ''
+        if (-not $Lecture.Paquets.ContainsKey($p.Cle)) { $suite = " ; $($p.Libelle.Substring(0,1).ToLower())$($p.Libelle.Substring(1)) à retélécharger (Traduction → Moteurs locaux)" }
+        $lignes.Add("$($p.Moteur) : activée, comme sur l'ancienne installation$suite.")
+    }
     foreach ($p in (Get-PaquetsMigrationJed)) {
         if (-not $Lecture.Paquets.ContainsKey($p.Cle)) { continue }
         if (-not (Test-ProfilActifJed $Installation $p.Profil)) { $avis.Add("$($p.Libelle) : non utilisés par « $($Installation.Nom) », non copiés."); continue }

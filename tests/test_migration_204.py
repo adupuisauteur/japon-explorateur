@@ -565,3 +565,96 @@ class RapportMigrationTests(l203.LinuxTestCase):
         script = (ROOT / "verifier-migration.ps1").read_text(encoding="utf-8-sig")
         self.assertIn("@($script:Lignes | ForEach-Object { Masquer-DossierPerso $_ }) | Set-Content", script)
         self.assertIn("ni celui de l''ordinateur : le dossier personnel y est écrit « ~ » sous Linux", script)
+
+
+class ImportIaLocaleTests(tal.AssistantTestCase):
+    """2.0.4-rc4 (R15, recette du 08/12) : l'import créait une installation avec Argos seul. Les modèles d'IA locale
+    emportés étaient alors sautés (« non utilisés… non copiés ») et l'IA locale restait à installer à la main.
+    L'import active maintenant les moteurs locaux de l'ancienne installation, puis copie leurs paquets."""
+
+    MOT = "mot-de-passe-fictif-ia-locale"
+
+    def setUp(self):
+        super().setUp()
+        self.a = self.make_install("jed-essai-2.0.4", "jed-essai", port=8001, version="2.0.4")
+        with open(self.a / ".env", "a", encoding="utf-8") as f:
+            f.write(f"DJANGO_SECRET_KEY={DJANGO_FIXTURE}\nAI_KEYS_ENCRYPTION_KEY={CHIFFREMENT_FIXTURE}\n"
+                    "COMPOSE_PROFILES=argos,ollama\n")
+        self.dest = self.tmp / "cle-usb"
+        self.dest.mkdir()
+
+    def exporter(self, options):
+        r = self.ps(f"Export-InstallationJed -Installation (Get-InstallationJed '{self.a}') -Destination '{self.dest}' "
+                    f"-MotDePasse '{self.MOT}' {options}", actuel=self.tmp / "aucune")
+        self.assertTrue(r["Ok"], r)
+        return Path(r["Dossier"])
+
+    def importer(self, dossier):
+        b = self.make_install("jed-import-2.0.4", "jed-import", port=8002, version="2.0.4")
+        with open(b / ".env", "a", encoding="utf-8") as f:
+            f.write("DJANGO_SECRET_KEY=django-neuve-fictive-0123456789abcdefghijklmnopqrstuvw\n"
+                    "AI_KEYS_ENCRYPTION_KEY=neuve-fictive-0123456789abcdefghijklmnopqrs=\nCOMPOSE_PROFILES=argos\n")
+        if self.log.exists():
+            self.log.unlink()
+        r = self.ps(f"$l = Read-DossierMigrationJed '{dossier}'; $c = Read-ClesMigrationJed $l '{self.MOT}'; "
+                    f"Import-InstallationJed -Installation (Get-InstallationJed '{b}') -Lecture $l -Cles $c",
+                    actuel=self.tmp / "aucune")
+        self.assertTrue(r["Ok"], r)
+        appels = [l.split(" | ", 1)[-1] for l in self.log.read_text(encoding="utf-8").splitlines()]
+        return b, r, appels
+
+    def profils(self, installation):
+        lignes = [l for l in (installation / ".env").read_text(encoding="utf-8").splitlines() if l.startswith("COMPOSE_PROFILES=")]
+        self.assertEqual(len(lignes), 1, "une seule ligne COMPOSE_PROFILES")
+        return lignes[0]
+
+    def test_manifest_notes_the_local_engines(self):
+        dossier = self.exporter("-AvecArgos")
+        m = json.loads((dossier / "migration.json").read_text(encoding="utf-8"))
+        self.assertEqual((m["paquets"], m["profils"]), (["argos"], ["argos", "ollama"]))
+        self.assertEqual(self.ps(f"(Read-DossierMigrationJed '{dossier}').Profils"), ["argos", "ollama"])
+
+    def test_models_follow_the_imported_installation(self):
+        dossier = self.exporter("-AvecArgos -AvecOllama")
+        b, r, appels = self.importer(dossier)
+        self.assertEqual(r["Niveau"], "ok", r["Message"])
+        self.assertEqual(self.profils(b), "COMPOSE_PROFILES=argos,ollama")
+        self.assertIn("IA locale (Ollama) : activée, comme sur l'ancienne installation.", r["Message"])
+        self.assertIn("Modèles d'IA locale : copiés.", r["Message"])
+        self.assertNotIn("non utilisés", r["Message"])
+        self.assertTrue(any("tar -xf /migration/ollama-modeles.tar -C /root/.ollama" in a for a in appels), appels)
+        ordre = [next(i for i, a in enumerate(appels) if a.startswith(p)) for p in (
+            "compose up -d", "compose exec -T web python manage.py restore_backup", "compose --profile ollama run --rm",
+            "compose restart ollama")]
+        self.assertEqual(ordre, sorted(ordre), appels)
+
+    def test_engine_is_activated_even_without_its_models(self):
+        dossier = self.exporter("-AvecArgos")
+        b, r, _ = self.importer(dossier)
+        self.assertEqual(self.profils(b), "COMPOSE_PROFILES=argos,ollama")
+        self.assertIn("IA locale (Ollama) : activée, comme sur l'ancienne installation ; modèles d'IA locale à "
+                      "retélécharger (Traduction → Moteurs locaux).", r["Message"])
+
+    def test_folder_made_by_the_rc3_is_still_read(self):
+        """Un dossier de la rc3 ne note pas les moteurs : les modèles emportés suffisent à activer l'IA locale."""
+        dossier = self.exporter("-AvecArgos -AvecOllama")
+        m = json.loads((dossier / "migration.json").read_text(encoding="utf-8"))
+        del m["profils"]
+        (dossier / "migration.json").write_text(json.dumps(m), encoding="utf-8")
+        b, r, _ = self.importer(dossier)
+        self.assertEqual(self.profils(b), "COMPOSE_PROFILES=argos,ollama")
+        self.assertIn("Modèles d'IA locale : copiés.", r["Message"])
+        m["paquets"] = []
+        for nom in ("argos-paquets.tar", "ollama-modeles.tar"):
+            (dossier / nom).unlink()
+        m["fichiers"] = [f for f in m["fichiers"] if f["nom"] not in ("argos-paquets.tar", "ollama-modeles.tar")]
+        (dossier / "migration.json").write_text(json.dumps(m), encoding="utf-8")
+        self.assertEqual(self.ps(f"@((Read-DossierMigrationJed '{dossier}').Profils).Count"), 0)
+
+    def test_installation_without_local_ai_stays_without(self):
+        with open(self.a / ".env", "a", encoding="utf-8") as f:
+            f.write("COMPOSE_PROFILES=argos\n")
+        b, r, appels = self.importer(self.exporter("-AvecArgos"))
+        self.assertEqual(self.profils(b), "COMPOSE_PROFILES=argos")
+        self.assertNotIn("activée", r["Message"])
+        self.assertTrue(list(b.glob(".env.avant-import-*")), "copie du .env toujours faite")
