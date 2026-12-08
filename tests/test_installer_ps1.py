@@ -192,6 +192,15 @@ class InstallerLinuxTests(InstallerRunTests):
     test_jed_that_does_not_answer_gives_code_5 = None
     test_without_argos = None
 
+    def test_env_has_linux_line_endings(self):
+        """2.0.4-rc4 (R17, recette du 08/12) : sous Linux, le .env était écrit en fins de ligne Windows ; une commande
+        faite à la main (sed « …argos$ ») ne trouvait pas la ligne COMPOSE_PROFILES."""
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        brut = (self.dest / ".env").read_bytes()
+        self.assertNotIn(b"\r", brut)
+        self.assertIn(b"\nCOMPOSE_PROFILES=argos\n", brut)
+
     def proxy_vu(self, commande):
         lignes = (self.tmp / "proxy.log").read_text().splitlines()
         return next(l.rsplit(" | ", 1)[1] if " | " in l else "" for l in lignes if l.startswith(commande + " |"))

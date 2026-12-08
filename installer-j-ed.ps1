@@ -391,7 +391,11 @@ if ($reste.Count -gt 0) {
     foreach ($cle in $reste) { $lignes.Add("$cle=$($valeurs[$cle])") }
 }
 $FichierEnv = [System.IO.Path]::Combine($Destination, '.env')
-[System.IO.File]::WriteAllText($FichierEnv, (($lignes -join "`r`n") + "`r`n"), $Utf8SansBom)
+# 2.0.4-rc4 (R17) : fins de ligne de l'ordinateur (Linux : \n). Docker accepte les deux, mais une commande faite à
+# la main (sed, grep « …$ ») ne voyait pas les lignes d'un .env en fins de ligne Windows sous Linux.
+$FinEnv = "`r`n"
+if ($SousLinux) { $FinEnv = "`n" }
+[System.IO.File]::WriteAllText($FichierEnv, (($lignes -join $FinEnv) + $FinEnv), $Utf8SansBom)
 Proteger-Fichier $FichierEnv
 Dire 'Fichier .env créé avec des secrets neufs (jamais écrits dans ce journal).'
 if ($Proxy) { Dire "Proxy : $Proxy (services internes de J-ed exclus)." }
