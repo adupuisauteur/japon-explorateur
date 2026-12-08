@@ -637,8 +637,11 @@ class DeliveryTests(SimpleTestCase):
         shutil.copy(ROOT / "docker-compose.yml", tmp)
         (tmp / ".env").write_text(env_text)
         args = ["docker", "compose", *(["--profile", profile[0]] if profile else []), "config", "--format", "json"]
+        # 2.0.4-rc5 (R27) : seul le .env de l'essai décide des profils, jamais celui de l'installation qui lance les
+        # tests (Docker Compose préfère une variable COMPOSE_PROFILES déjà présente).
+        sans_profils = {k: v for k, v in os.environ.items() if k != "COMPOSE_PROFILES"}
         result = subprocess.run(args, cwd=tmp, capture_output=True, text=True, timeout=60,
-                                env=dict(os.environ, POSTGRES_PASSWORD="fictif-pour-test"))
+                                env=dict(sans_profils, POSTGRES_PASSWORD="fictif-pour-test"))
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 

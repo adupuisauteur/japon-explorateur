@@ -116,6 +116,9 @@ class OrigineSauvegardeTests(AppTestCase):
 
     def setUp(self):
         super().setUp()
+        # 2.0.4-rc5 (R27) : « Vérifier » avec les tests les lance dans le conteneur de J-ed, sans PowerShell.
+        if PWSH is None:
+            self.skipTest("PowerShell (pwsh) absent")
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, True)
 

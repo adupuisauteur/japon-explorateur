@@ -1,6 +1,19 @@
 # Historique des versions
 
-## 2.0.4 — version candidate rc4 (8 décembre 2026)
+## 2.0.4 — version candidate rc5 (8 décembre 2026)
+
+**Version candidate rc5 (8 décembre 2026)**, d'après la recette de la rc4 (après-midi du 8 décembre) :
+- Traduction → Moteurs : le navigateur ne remplit plus de lui-même les champs « Clé » (DeepL, Google) avec un mot de
+  passe mémorisé ; « Enregistrer » aurait remplacé la clé par ce mot de passe (R24, défaut présent depuis la 2.0.0).
+- Clés d'API « à ressaisir » : une notification non lue du même genre (par exemple venue avec la sauvegarde) ne
+  bloque plus la nouvelle : elle est remise à jour (services, date) et de nouveau montrée. L'avertissement faux de la
+  rc1 (« IA locale (Ollama) … à ressaisir ») est marqué comme lu au démarrage, jamais effacé (R25).
+- « Vérifier » : après une restauration, une sauvegarde faite sur l'installation d'origine n'est plus un
+  « problème » (fichier absent ici) : « Aucune sauvegarde faite ici depuis la restauration », avec le conseil d'en
+  faire une (R26).
+- « Vérifier » avec les tests, dans le conteneur : les tests qui demandent PowerShell sont mis de côté, et ceux de la
+  première configuration ne dépendent plus du réglage Argos de l'installation (R27, tests seulement).
+- Pour une version suivante : R16 et R19 à R23, R28 (aide, menu, textes, affichage).
 
 **Version candidate rc4 (8 décembre 2026)**, d'après la recette du 8 décembre (IA locale absente d'une installation
 importée sous Ubuntu) :
