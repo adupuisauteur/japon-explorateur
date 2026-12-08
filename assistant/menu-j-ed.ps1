@@ -330,6 +330,7 @@ function Show-Maintenance {
         Write-Host '   7. Montrer J-ed sur le réseau local (ou Revenir au mode local)'
         Write-Host '   8. Exporter l''installation (vers un autre ordinateur)'
         Write-Host '   9. Importer une installation (dossier de migration)'
+        Write-Host '  10. Place occupée (installations, sauvegardes, Docker)'
         Write-Host '   0. Retour'
         switch (Read-Choix) {
             '1' { New-Sauvegarde }
@@ -348,10 +349,25 @@ function Show-Maintenance {
             '7' { Show-ReseauLocal }
             '8' { Export-Installation }
             '9' { Import-Installation }
+            '10' { Show-PlaceOccupee }
             '0' { return }
             default { Write-Host 'Choix inconnu.' }
         }
     }
+}
+
+# --- Place occupée (2.0.5, lot 1) ---------------------------------------------------------------------------
+
+function Show-PlaceOccupee {
+    <# Comme la fenêtre : place occupée par toutes les installations de la liste. Lecture seule. #>
+    Write-Titre 'Place occupée'
+    Write-Host 'Calcul en cours (Docker peut mettre un moment à répondre)…'
+    $place = Get-PlaceOccupeeJed $script:Installations
+    Write-Host ''
+    foreach ($ligne in (Format-PlaceOccupeeJed $place)) { Write-Host $ligne }
+    Write-Host ''
+    Write-Host 'Rien n''a été modifié.'
+    Wait-Entree
 }
 
 # --- Réseau local (2.0.4, lot 2b) ---------------------------------------------------------------------------

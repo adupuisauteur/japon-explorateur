@@ -33,6 +33,23 @@ case "$*" in
     # 2.0.2 (assistant) : projets Compose connus de Docker, au format JSON de « docker compose ls ».
     printf '%s\n' "${FAKE_COMPOSE_LS:-[]}"; exit "${FAKE_COMPOSE_LS_CODE:-0}" ;;
   "version --format {{.Server.Version}}") echo "29.9.3"; exit 0 ;;
+  "system df --verbose")
+    # 2.0.5 (lot 1) : place occupée. Sortie détaillée de Docker (tableaux), ou FAKE_DF (texte, « \n » compris).
+    [ -n "${FAKE_DF_CODE:-}" ] && { echo "Cannot connect to the Docker daemon" >&2; exit "$FAKE_DF_CODE"; }
+    if [ -n "${FAKE_DF:-}" ]; then printf '%b\n' "$FAKE_DF"; exit 0; fi
+    printf '%s\n' "Images space usage:" "" "REPOSITORY   TAG   IMAGE ID   CREATED   SIZE   SHARED SIZE   UNIQUE SIZE   CONTAINERS" \
+      "japon-explorateur   2.0.5   0123456789ab   2 days ago   1.2GB   0B   1.2GB   3" "" \
+      "Containers space usage:" "" "CONTAINER ID   IMAGE   COMMAND   LOCAL VOLUMES   SIZE   CREATED   STATUS   NAMES" "" \
+      "Local Volumes space usage:" "" "VOLUME NAME                     LINKS     SIZE" \
+      "jed-essai_db-data               1         45.2MB" "jed-essai_app-data              2         12.5MB" \
+      "jed-essai_argos-packages        1         1.5GB" "jed-essai_argos-depot           1         300kB" \
+      "jed-essai_sauvegardes-externes  0         0B" "autre-projet_db-data            0         9.9GB" "" \
+      "Build cache usage: 2.345GB" "" "CACHE ID   CACHE TYPE   SIZE   CREATED   LAST USED   USAGE   SHARED"
+    exit 0 ;;
+  "image ls --format {{.Repository}}|{{.Tag}}|{{.Size}}")
+    printf '%s\n' "japon-explorateur|2.0.5|1.2GB" "japon-explorateur|2.0.4-avant-maj|1.1GB" \
+      "japon-explorateur-argos|2.0.5|800MB" "postgres|15-bookworm|400MB" "<none>|<none>|50MB"
+    exit 0 ;;
   "compose ps -a")
     echo "NAME   SERVICE   STATUS"; echo "x-web-1   web   Up 2 minutes (healthy)"; exit 0 ;;
   "compose logs --tail 150 --no-color")

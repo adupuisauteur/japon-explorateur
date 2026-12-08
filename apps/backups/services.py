@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+from datetime import timedelta
 from pathlib import Path
 
 from django.conf import settings
@@ -76,8 +77,11 @@ def _archive_files(target_dir):
     return out
 
 
-def nom_sauvegarde(stamp, kind):
+def nom_sauvegarde(stamp, kind, automatique=False):
     """2.0.4 (lot 3, décision du 01/12) : « sauvegarde-20261203-061000-full-2.0.4-windows.tar ».
+
+    2.0.5 (décision D2a du 08/12) : une sauvegarde automatique (nuit ou rattrapage) porte « auto » après son type :
+    « sauvegarde-20261209-022300-full-auto-2.0.5-windows.tar ». Les sauvegardes manuelles gardent leur nom.
 
     La date reste au début (l'ordre alphabétique reste l'ordre des dates) et le nom commence toujours par
     « sauvegarde- » : les scripts, y compris ceux des versions déjà publiées, cherchent « sauvegarde-*.tar ».
@@ -85,7 +89,7 @@ def nom_sauvegarde(stamp, kind):
     """
     import re
 
-    morceaux = [f"sauvegarde-{stamp}-{kind}", re.sub(r"[^0-9A-Za-z.]", "", settings.APP_VERSION)]
+    morceaux = [f"sauvegarde-{stamp}-{kind}" + ("-auto" if automatique else ""), re.sub(r"[^0-9A-Za-z.]", "", settings.APP_VERSION)]
     if settings.JED_SYSTEME:
         morceaux.append(settings.JED_SYSTEME)
     return "-".join(m for m in morceaux if m) + ".tar"
@@ -123,9 +127,11 @@ def create_backup(kind="full", user=None, scheduled=False):
                 # 2.0.4 (lot 3) : origine de la sauvegarde (vide si inconnue : installation pas encore mise à jour).
                 "systeme": settings.JED_SYSTEME,
                 "installation": settings.JED_INSTALLATION,
+                # 2.0.5 (D2a) : sauvegarde automatique (nuit ou rattrapage) ou manuelle.
+                "automatique": bool(scheduled),
             }
             (tmp / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-            archive = settings.BACKUP_DIR / nom_sauvegarde(stamp, kind)
+            archive = settings.BACKUP_DIR / nom_sauvegarde(stamp, kind, automatique=scheduled)
             with tarfile.open(archive, "w") as tar:
                 for p in parts + [tmp / "manifest.json"]:
                     tar.add(p, arcname=p.name)
@@ -175,7 +181,12 @@ def _record_failure(exc, operation, severity="error"):
 
 
 def _rotate(keep):
-    done = list(BackupJob.objects.filter(status="done").order_by("-created_at"))
+    """Garde les `keep` dernières sauvegardes automatiques réussies et efface les plus anciennes.
+
+    2.0.5 (décision D2b du 08/12) : seules les sauvegardes **automatiques** sont comptées et effacées. Une sauvegarde
+    manuelle (bouton, assistant, avant une mise à jour ou une restauration) n'est jamais effacée par J-ed.
+    """
+    done = list(BackupJob.objects.filter(status="done", scheduled=True).order_by("-created_at"))
     for old in done[keep:]:
         try:
             if old.path and os.path.exists(old.path):
@@ -324,3 +335,31 @@ def derniere_restauration():
     from apps.core.models import AuditLog
 
     return AuditLog.objects.filter(action=ACTION_RESTAURATION).values_list("created_at", flat=True).first()
+
+
+#: 2.0.5 (D1) : âge au-delà duquel J-ed rattrape la sauvegarde automatique manquée.
+RATTRAPAGE_APRES = timedelta(hours=24)
+#: La sauvegarde de la nuit ne double pas une sauvegarde complète réussie depuis moins longtemps que ceci.
+NUIT_SAUF_SI_MOINS_DE = timedelta(hours=6)
+#: Une sauvegarde « en cours » depuis plus longtemps est considérée comme interrompue (redémarrage pendant la copie).
+EN_COURS_AU_PLUS = timedelta(hours=3)
+
+
+def derniere_complete_reussie():
+    """Date de la dernière sauvegarde complète réussie (automatique ou manuelle), ou None."""
+    job = BackupJob.objects.filter(status="done", kind="full").order_by("-created_at").first()
+    return job.created_at if job else None
+
+
+def sauvegarde_en_cours(maintenant=None):
+    maintenant = maintenant or timezone.now()
+    return BackupJob.objects.filter(status="running", created_at__gte=maintenant - EN_COURS_AU_PLUS).exists()
+
+
+def sauvegarde_a_faire(age_max, maintenant=None):
+    """2.0.5 (D1) : vrai si aucune sauvegarde complète n'a réussi depuis `age_max` et si aucune n'est en cours."""
+    maintenant = maintenant or timezone.now()
+    if sauvegarde_en_cours(maintenant):
+        return False
+    derniere = derniere_complete_reussie()
+    return derniere is None or maintenant - derniere >= age_max

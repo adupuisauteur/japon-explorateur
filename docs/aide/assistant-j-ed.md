@@ -93,6 +93,8 @@ jeu d'essai** (notices fictives ; voir [Essayer J-ed](aide:essayer-j-ed)).
   [Montrer J-ed depuis un autre PC](aide:montrer-j-ed-sur-le-reseau).
 - **Exporter l'installation** et **Importer une installation** : passer J-ed sur un autre ordinateur (dossier de
   migration, mot de passe conseillé). Voir [Passer J-ed sur un autre ordinateur](aide:changer-d-ordinateur).
+- **Place occupée** (2.0.5) : la place que prennent les installations de la liste, leurs sauvegardes, la
+  traduction hors ligne, l'IA locale et les images de Docker. Rien n'est modifié. Voir [Place occupée](aide:place-occupee).
 
 ## Derrière un proxy
 

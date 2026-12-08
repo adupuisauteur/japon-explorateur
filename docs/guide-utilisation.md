@@ -1100,10 +1100,20 @@ Administration → **Sauvegardes**. Une sauvegarde contient la base complète, l
 exports et un manifeste d'empreintes.
 
 - **Créer une sauvegarde**, ou laisser faire la sauvegarde automatique (Paramètres).
+- **Sauvegarde automatique** (2.0.5) : chaque nuit à 2 h 23. Si J-ed ne tournait pas à cette heure-là (ordinateur
+  éteint ou en veille), elle est **rattrapée** : dans l'heure qui suit le démarrage de J-ed, s'il n'a fait aucune
+  sauvegarde complète depuis 24 heures, il en fait une. Jamais pendant les premières minutes après le démarrage
+  (Docker et J-ed peuvent être longs à démarrer), ni pendant une autre sauvegarde.
+- **Automatique ou manuelle** (2.0.5) : la liste l'indique pour chaque sauvegarde, et le nom des sauvegardes
+  automatiques contient `auto`, par exemple `sauvegarde-20261209-022300-full-auto-2.0.5-windows.tar`.
+- **Combien sont gardées** (2.0.5) : J-ed garde les **14 dernières sauvegardes automatiques** (réglable dans les
+  Paramètres) et efface les plus anciennes. Il **n'efface jamais une sauvegarde manuelle** : celles que vous créez,
+  et celles faites avant une mise à jour ou une restauration.
 - **Vérifier** : contrôle l'intégrité. Une sauvegarde non vérifiée n'est pas considérée comme fiable.
 - **Copie hors de Docker** : avec `DOSSIER_SAUVEGARDES=C:\chemin\vers\sauvegardes` dans `.env`, chaque sauvegarde est
   copiée dans ce dossier de Windows. Le script de mise à jour le règle pour vous.
-- J-ed ne supprime **jamais** ces copies : faites le ménage vous-même si la place manque.
+- J-ed ne supprime **jamais** ces copies : faites le ménage vous-même si la place manque. L'assistant montre la
+  place qu'elles prennent : [Place occupée](#place-occupee).
 - **Nom des fichiers** (2.0.4) : date, type, version de J-ed et système, par exemple
   `sauvegarde-20261203-061000-full-2.0.4-windows.tar`. Le système apparaît après la mise à jour en 2.0.4. Les
   anciennes sauvegardes gardent leur nom ; l'assistant lit leur origine dans leur contenu.
@@ -1295,6 +1305,8 @@ jeu d'essai** (notices fictives ; voir [Essayer J-ed](#essayer-j-ed)).
   [Montrer J-ed depuis un autre PC](#montrer-j-ed-sur-le-reseau).
 - **Exporter l'installation** et **Importer une installation** : passer J-ed sur un autre ordinateur (dossier de
   migration, mot de passe conseillé). Voir [Passer J-ed sur un autre ordinateur](#changer-d-ordinateur).
+- **Place occupée** (2.0.5) : la place que prennent les installations de la liste, leurs sauvegardes, la
+  traduction hors ligne, l'IA locale et les images de Docker. Rien n'est modifié. Voir [Place occupée](#place-occupee).
 
 ### Derrière un proxy
 
@@ -1596,6 +1608,44 @@ Elle crée une **base temporaire** remplie de 50 000 notices fictives, mesure, p
 quelques minutes). Sur vos propres données, elle ne fait que des recherches en lecture seule. Le résultat donne,
 pour chaque mesure, la durée en millisecondes et le nombre de requêtes à la base. Option `--notices 10000` pour un
 essai plus court.
+
+## Place occupée
+
+Voir la place que prennent J-ed, ses sauvegardes, la traduction hors ligne et l'IA locale, sans rien modifier.
+
+Dans l'**assistant J-ed** (fenêtre sous Windows, menu sous Linux) : **Opérations de maintenance**, puis **Place
+occupée** (choix `10` du menu sous Linux). L'assistant compte la place de **toutes les installations de sa liste**.
+**Rien n'est modifié** : c'est seulement une lecture.
+
+Pour chaque installation, il montre :
+
+- le **dossier en service** (le dossier de l'installation, avec son fichier `.env`) ;
+- les **anciens dossiers** gardés après une mise à jour (ils servent à revenir en arrière ; on pourra les envoyer à
+  la Corbeille avec « Faire du ménage », dans une prochaine version) ;
+- ce que l'installation garde **dans Docker** : les **données** (base, fichiers, sauvegardes internes), la
+  **traduction hors ligne** (Argos) et l'**IA locale** (modèles), seulement pour ce qui a été activé ;
+- le **dossier des sauvegardes** (ligne `DOSSIER_SAUVEGARDES` du fichier `.env`), avec les sauvegardes
+  **automatiques** et **manuelles** comptées à part. Celles faites avant la 2.0.5 sont « sans indication ».
+
+Puis, pour tout l'ordinateur : les **images de J-ed** (dont celles gardées avant une mise à jour), le **cache de
+construction** de Docker et la **place libre** sur le disque.
+
+### Lire les nombres
+
+- Les tailles sont comptées comme le fait Docker : 1 Go = 1 000 Mo.
+- Plusieurs images de J-ed partagent des parties communes : Docker compte ces parties pour chacune, et le total
+  réel peut être plus petit.
+- Si Docker ne répond pas (par exemple **juste après l'allumage de l'ordinateur** : Docker peut mettre plusieurs
+  minutes à démarrer), les tailles dans Docker sont « inconnues ». Le dossier des sauvegardes est quand même compté.
+  Recommencez un peu plus tard.
+
+### Le dossier des sauvegardes grossit
+
+J-ed y copie **chaque** sauvegarde et **n'y efface jamais rien**. Avec une sauvegarde automatique par jour, il grossit
+régulièrement. Vous pouvez y faire le tri vous-même : gardez au moins les plus récentes et celles faites avant une
+mise à jour. Une règle pour effacer automatiquement les plus anciennes copies est prévue plus tard, avec votre accord.
+
+Voir aussi [Sauvegardes et restauration](#sauvegardes) et [L'assistant J-ed](#assistant-j-ed).
 
 ## Montrer J-ed depuis un autre PC
 

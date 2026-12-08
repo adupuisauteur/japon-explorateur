@@ -294,7 +294,9 @@ def check_backups():
                        "dans Windows).")
     else:
         details.append("Aucune copie externe configurée.")
-    details.append("Sauvegarde automatique quotidienne : " + ("activée" if app_settings.backup_enabled else "DÉSACTIVÉE"))
+    details.append("Sauvegarde automatique quotidienne : " + (
+        "activée (2 h 23, rattrapée dans l'heure si J-ed ne tournait pas)" if app_settings.backup_enabled
+        else "DÉSACTIVÉE"))
     if last is None:
         return Check("sauvegardes", "Sauvegardes", WARNING, "Aucune sauvegarde réussie pour l'instant", details)
     details.insert(0, f"Dernière réussie : {timezone.localtime(last.created_at):%d/%m/%Y %H:%M} "

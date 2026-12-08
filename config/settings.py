@@ -321,6 +321,11 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.backups.tasks.scheduled_backup",
         "schedule": crontab(hour=2, minute=23),
     },
+    # 2.0.5 (D1) : rattrapage de la sauvegarde automatique si J-ed ne tournait pas à 2 h 23 (ordinateur éteint).
+    "sauvegarde-rattrapage": {
+        "task": "apps.backups.tasks.catch_up_backup",
+        "schedule": crontab(minute=37),
+    },
     # 2.0.0 (lot 3) : nettoyage des notifications lues de plus de NOTIFICATIONS_RETENTION_DAYS jours.
     "notifications-anciennes": {
         "task": "apps.notifications.tasks.purge_old_notifications",

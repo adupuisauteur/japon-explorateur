@@ -946,6 +946,243 @@ function Format-AncienneteJed([int]$Jours) {
     return "il y a $Jours jours"
 }
 
+
+# --- Place occupée (2.0.5, lot 1) -----------------------------------------------------------------------------
+# Lecture seule : rien n'est modifié. Les tailles des volumes viennent de « docker system df --verbose » (tableau lu ligne à
+# ligne : la sortie au format JSON de la vue détaillée n'existe pas dans toutes les versions de Docker), celles des
+# images de « docker image ls ». Docker compte en unités décimales (1 Go = 1 000 000 000 octets) : J-ed aussi, pour
+# que les nombres se comparent à ceux de Docker Desktop.
+
+#: Volumes de docker-compose.yml, rangés comme l'assistant les présente.
+$script:VolumesPlaceJed = [ordered]@{
+    'Données (base, fichiers, sauvegardes internes)' = @('db-data', 'app-data')
+    'Copies des sauvegardes gardées dans Docker' = @('sauvegardes-externes')
+    'Traduction hors ligne (Argos)' = @('argos-packages', 'argos-depot')
+    'IA locale (modèles)' = @('ollama-models')
+    'Réseau local (certificats)' = @('caddy-data', 'caddy-config')
+}
+
+function ConvertFrom-TailleDockerJed([string]$Texte) {
+    <# « 45.2MB », « 512kB », « 0B », « 1.5GiB » → octets ; -1 si illisible (« N/A »). #>
+    $m = [regex]::Match("$Texte".Trim(), '^([0-9]+(?:\.[0-9]+)?)\s*([kKMGTP]?)(i?)B$')
+    if (-not $m.Success) { return [int64]-1 }
+    $base = 1000.0
+    if ($m.Groups[3].Value) { $base = 1024.0 }
+    $unite = $m.Groups[2].Value.ToUpperInvariant()
+    $puissance = 0
+    if ($unite) { $puissance = 'KMGTP'.IndexOf($unite) + 1 }
+    $valeur = [double]::Parse($m.Groups[1].Value, [System.Globalization.CultureInfo]::InvariantCulture)
+    return [int64][Math]::Round($valeur * [Math]::Pow($base, $puissance))
+}
+
+function Format-TailleJed([int64]$Octets) {
+    <# 1 234 567 890 → « 1,2 Go » (unités décimales, comme Docker). #>
+    if ($Octets -lt 0) { return 'inconnue' }
+    $fr = [System.Globalization.CultureInfo]::GetCultureInfo('fr-FR')
+    $unites = @('octets', 'ko', 'Mo', 'Go', 'To')
+    $v = [double]$Octets
+    $n = 0
+    while ($v -ge 999.5 -and $n -lt ($unites.Count - 1)) { $v = $v / 1000; $n++ }   # 999 999 → « 1 Mo », jamais « 1000 ko »
+    if ($n -eq 0) { return ('{0} octets' -f $Octets) }
+    if ($v -ge 100) { return ([string]::Format($fr, '{0:0} {1}', $v, $unites[$n])) }
+    return ([string]::Format($fr, '{0:0.#} {1}', $v, $unites[$n]))
+}
+
+function Read-DfDockerJed([string]$Texte) {
+    <# Lit la sortie de « docker system df --verbose » : tailles des volumes (nom → octets) et du cache de construction. #>
+    $res = [pscustomobject]@{ Volumes = @{}; Cache = [int64]-1 }
+    $dansVolumes = $false
+    foreach ($ligne in ("$Texte" -split "`r?`n")) {
+        if ($ligne -match '^Local Volumes space usage') { $dansVolumes = $true; continue }
+        if ($ligne -match '^Build cache usage:\s*(\S+)') { $res.Cache = ConvertFrom-TailleDockerJed $Matches[1]; $dansVolumes = $false; continue }
+        if (-not $dansVolumes) { continue }
+        if ($ligne -match '^VOLUME NAME' -or -not $ligne.Trim()) { continue }
+        if ($ligne -match '^[A-Z][a-z]+ .*space usage') { $dansVolumes = $false; continue }
+        $morceaux = @($ligne.Trim() -split '\s+')
+        if ($morceaux.Count -ge 3) { $res.Volumes[$morceaux[0]] = ConvertFrom-TailleDockerJed $morceaux[$morceaux.Count - 1] }
+    }
+    return $res
+}
+
+function Get-TailleDossierJed([string]$Chemin) {
+    <# Somme des tailles des fichiers d'un dossier (sous-dossiers compris) ; -1 s'il est introuvable. #>
+    if (-not $Chemin -or -not (Test-Path -LiteralPath $Chemin -PathType Container)) { return [int64]-1 }
+    $total = [int64]0
+    foreach ($f in @(Get-ChildItem -LiteralPath $Chemin -Recurse -File -Force -ErrorAction SilentlyContinue)) { $total += $f.Length }
+    return $total
+}
+
+function Get-TypeSauvegardeJed([string]$Nom) {
+    <# 2.0.5 (D2a) : « auto » dans le nom → automatique ; nom d'une 2.0.5 ou plus récente sans « auto » → manuelle ;
+       sinon (avant la 2.0.5) → sans indication. #>
+    if ($Nom -match '^sauvegarde-\d{8}-\d{6}-[a-z]+-auto[-.]') { return 'auto' }
+    $m = [regex]::Match($Nom, '^sauvegarde-\d{8}-\d{6}-[a-z]+-(\d+)\.(\d+)\.(\d+)')
+    if ($m.Success) {
+        $v = [version]('{0}.{1}.{2}' -f $m.Groups[1].Value, $m.Groups[2].Value, $m.Groups[3].Value)
+        if ($v -ge [version]'2.0.5') { return 'manuelle' }
+    }
+    return 'inconnue'
+}
+
+function Get-SauvegardesParTypeJed([string]$Dossier) {
+    <# Sauvegardes d'un dossier (sauvegarde-*.tar), comptées par type : automatiques, manuelles, sans indication. #>
+    $res = [pscustomobject]@{
+        Trouve = $false; Total = [int64]0
+        Auto = [pscustomobject]@{ Nombre = 0; Taille = [int64]0 }
+        Manuelle = [pscustomobject]@{ Nombre = 0; Taille = [int64]0 }
+        Inconnue = [pscustomobject]@{ Nombre = 0; Taille = [int64]0 }
+    }
+    if (-not $Dossier -or -not (Test-Path -LiteralPath $Dossier -PathType Container)) { return $res }
+    $res.Trouve = $true
+    foreach ($f in @(Get-ChildItem -LiteralPath $Dossier -Filter 'sauvegarde-*.tar' -File -ErrorAction SilentlyContinue)) {
+        $type = Get-TypeSauvegardeJed $f.Name
+        $groupe = $res.Inconnue
+        if ($type -eq 'auto') { $groupe = $res.Auto } elseif ($type -eq 'manuelle') { $groupe = $res.Manuelle }
+        $groupe.Nombre++
+        $groupe.Taille += $f.Length
+        $res.Total += $f.Length
+    }
+    return $res
+}
+
+function Get-PlaceLibreJed([string]$Chemin) {
+    <# Place libre et taille du disque qui contient ce dossier (octets) ; Libre = -1 si inconnue. #>
+    $res = [pscustomobject]@{ Libre = [int64]-1; Total = [int64]-1; Disque = '' }
+    if (-not $Chemin) { return $res }
+    try {
+        if ($script:SousLinux) {
+            $lignes = @(& df -Pk -- $Chemin 2>$null)
+            if ($LASTEXITCODE -eq 0 -and $lignes.Count -ge 2) {
+                $m = @("$($lignes[$lignes.Count - 1])".Trim() -split '\s+')
+                if ($m.Count -ge 6) {
+                    $res.Total = [int64]$m[1] * 1024
+                    $res.Libre = [int64]$m[3] * 1024
+                    $res.Disque = $m[$m.Count - 1]
+                }
+            }
+        } else {
+            $racine = [System.IO.Path]::GetPathRoot([System.IO.Path]::GetFullPath($Chemin))
+            $d = New-Object System.IO.DriveInfo($racine)
+            $res.Libre = [int64]$d.AvailableFreeSpace
+            $res.Total = [int64]$d.TotalSize
+            $res.Disque = $racine
+        }
+    } catch { }
+    return $res
+}
+
+function Get-PlaceOccupeeJed {
+    <# Place occupée par chaque installation (dossier, anciens dossiers, volumes Docker, dossier des sauvegardes),
+       puis par les images de J-ed et le cache de construction ; place libre du disque. Lecture seule. #>
+    param($Installations, [scriptblock]$SurAttente)
+    $res = [pscustomobject]@{ Ok = $true; Message = ''; Installations = @(); Images = $null; Cache = [int64]-1; Disque = $null }
+    # « --verbose » et non « -v » : l'option courte est interdite dans l'assistant (c'est aussi celle de « down -v »).
+    $df = Invoke-DockerJed '' @('system', 'df', '--verbose') -SurAttente $SurAttente
+    $lu = $null
+    if ($df.Code -eq 0) { $lu = Read-DfDockerJed $df.Texte }
+    else { $res.Ok = $false; $res.Message = "Docker n'a pas répondu (« docker system df ») : tailles des volumes inconnues.`n$($df.Texte)" }
+    if ($lu) { $res.Cache = $lu.Cache }
+    $valides = @($Installations | Where-Object { $_ -and $_.Valide })
+    $noms = @($valides | ForEach-Object { $_.Nom } | Select-Object -Unique)
+    foreach ($nom in $noms) {
+        $toutes = @($valides | Where-Object { $_.Nom -eq $nom })
+        $enService = @($toutes | Where-Object { -not $_.Ancien } | Select-Object -First 1)
+        if ($enService.Count -eq 0) { $enService = @($toutes[0]) }
+        $i = $enService[0]
+        $anciens = @($toutes | Where-Object { $_.Ancien })
+        $tailleAnciens = [int64]0
+        foreach ($a in $anciens) { $t = Get-TailleDossierJed $a.Dossier; if ($t -gt 0) { $tailleAnciens += $t } }
+        $volumes = [ordered]@{}
+        foreach ($libelle in $script:VolumesPlaceJed.Keys) {
+            $taille = [int64]-1
+            if ($lu) {
+                $taille = [int64]0
+                $present = $false
+                foreach ($v in $script:VolumesPlaceJed[$libelle]) {
+                    $cle = "$($nom)_$v"
+                    if ($lu.Volumes.ContainsKey($cle)) {
+                        $present = $true
+                        if ($lu.Volumes[$cle] -gt 0) { $taille += $lu.Volumes[$cle] }
+                    }
+                }
+                if (-not $present) { $taille = [int64]-2 }   # volume absent : service jamais activé
+            }
+            $volumes[$libelle] = $taille
+        }
+        $res.Installations += [pscustomobject]@{
+            Nom = $nom; Version = $i.Version; Dossier = $i.Dossier; TailleDossier = (Get-TailleDossierJed $i.Dossier)
+            Anciens = $anciens.Count; TailleAnciens = $tailleAnciens; Volumes = $volumes
+            DossierSauvegardes = $i.DossierSauvegardes; Sauvegardes = (Get-SauvegardesParTypeJed $i.DossierSauvegardes)
+        }
+    }
+    $img = Invoke-DockerJed '' @('image', 'ls', '--format', '{{.Repository}}|{{.Tag}}|{{.Size}}') -SurAttente $SurAttente
+    if ($img.Code -eq 0) {
+        $images = [pscustomobject]@{ Nombre = 0; Taille = [int64]0; AvantMaj = 0; TailleAvantMaj = [int64]0 }
+        foreach ($ligne in ("$($img.Texte)" -split "`r?`n")) {
+            $m = @($ligne.Trim() -split '\|')
+            if ($m.Count -lt 3 -or $m[0] -notmatch '^japon-explorateur') { continue }
+            $t = ConvertFrom-TailleDockerJed $m[2]
+            if ($t -lt 0) { $t = 0 }
+            $images.Nombre++
+            $images.Taille += $t
+            if ($m[1] -match 'avant-maj') { $images.AvantMaj++; $images.TailleAvantMaj += $t }
+        }
+        $res.Images = $images
+    }
+    $lieu = ''
+    if ($valides.Count) { $lieu = $valides[0].Dossier }
+    $res.Disque = Get-PlaceLibreJed $lieu
+    return $res
+}
+
+function Format-PlaceOccupeeJed($Place) {
+    <# Texte de « Place occupée », le même dans la fenêtre Windows et dans le menu Linux. #>
+    $l = New-Object System.Collections.Generic.List[string]
+    if ($Place.Installations.Count -eq 0) { $l.Add('Aucune installation de J-ed dans la liste.') }
+    foreach ($i in $Place.Installations) {
+        $titre = "Installation « $($i.Nom) »"
+        if ($i.Version) { $titre += " (J-ed $($i.Version))" }
+        $l.Add($titre)
+        $l.Add("  Dossier en service : $(Format-TailleJed $i.TailleDossier) ($($i.Dossier))")
+        if ($i.Anciens -gt 0) {
+            $l.Add("  Anciens dossiers gardés après une mise à jour : $($i.Anciens), $(Format-TailleJed $i.TailleAnciens)")
+        }
+        foreach ($libelle in $i.Volumes.Keys) {
+            $t = $i.Volumes[$libelle]
+            if ($t -eq -2) { continue }
+            $l.Add("  ${libelle} : $(Format-TailleJed $t) (dans Docker)")
+        }
+        if (-not $i.DossierSauvegardes) {
+            $l.Add("  Dossier des sauvegardes : non réglé (les sauvegardes restent dans Docker)")
+        } elseif (-not $i.Sauvegardes.Trouve) {
+            $l.Add("  Dossier des sauvegardes introuvable : $($i.DossierSauvegardes)")
+        } else {
+            $s = $i.Sauvegardes
+            $l.Add("  Dossier des sauvegardes : $(Format-TailleJed $s.Total) ($($i.DossierSauvegardes))")
+            $l.Add("    automatiques : $($s.Auto.Nombre), $(Format-TailleJed $s.Auto.Taille)")
+            $l.Add("    manuelles : $($s.Manuelle.Nombre), $(Format-TailleJed $s.Manuelle.Taille)")
+            if ($s.Inconnue.Nombre -gt 0) {
+                $l.Add("    sans indication (faites avant la 2.0.5) : $($s.Inconnue.Nombre), $(Format-TailleJed $s.Inconnue.Taille)")
+            }
+            $l.Add('    Rien n''y est jamais effacé : J-ed y copie chaque sauvegarde ; vous pouvez y faire le tri vous-même.')
+        }
+        $l.Add('')
+    }
+    $l.Add('Pour tout l''ordinateur')
+    if ($Place.Images) {
+        $texte = "  Images de J-ed : $($Place.Images.Nombre), $(Format-TailleJed $Place.Images.Taille)"
+        if ($Place.Images.AvantMaj -gt 0) { $texte += ", dont $($Place.Images.AvantMaj) gardée(s) avant une mise à jour ($(Format-TailleJed $Place.Images.TailleAvantMaj))" }
+        $l.Add($texte)
+        $l.Add('    (Docker compte à part des parties communes à plusieurs images : le total réel peut être plus petit.)')
+    }
+    if ($Place.Cache -ge 0) { $l.Add("  Cache de construction de Docker : $(Format-TailleJed $Place.Cache)") }
+    if ($Place.Disque -and $Place.Disque.Libre -ge 0) {
+        $l.Add("  Place libre sur le disque ($($Place.Disque.Disque)) : $(Format-TailleJed $Place.Disque.Libre) sur $(Format-TailleJed $Place.Disque.Total)")
+    }
+    if (-not $Place.Ok) { $l.Add(''); $l.Add($Place.Message) }
+    return @($l)
+}
+
 function Invoke-SauvegardeJed {
     <# Sauvegarde vérifiée de l'installation, copiée dans son dossier des sauvegardes s'il est réglé, avec
        contrôle de l'empreinte de la copie (comme mettre-a-jour.ps1). #>

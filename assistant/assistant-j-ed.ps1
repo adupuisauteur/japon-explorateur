@@ -1117,7 +1117,7 @@ function Start-SauvegardeJed {
 }
 
 function Show-MaintenanceJed {
-    $f = New-FenetreJed 'Opérations de maintenance' 620 470
+    $f = New-FenetreJed 'Opérations de maintenance' 620 516
     $f.Controls.Add((New-EtiquetteJed 'Pour l''installation choisie dans la liste :' 16 14 570 24))
     $bSauver = New-BoutonJed 'Créer une sauvegarde' 16 46 270 36
     $bDossier = New-BoutonJed 'Dossier des sauvegardes' 296 46 290 36
@@ -1133,12 +1133,15 @@ function Show-MaintenanceJed {
     $bImporter = New-BoutonJed 'Importer une installation' 296 230 290 36
     $bExporter.Add_Click({ Show-ExportJed })
     $bImporter.Add_Click({ Show-ImportJed })
-    $note = New-EtiquetteJed 'Restaurer : choisissez d''abord, dans la liste, l''installation dont vient la sauvegarde (son dossier des sauvegardes s''ouvre). Réinitialiser l''essai : seulement une installation d''essai. Exporter / Importer : passer J-ed sur un autre ordinateur.' 16 278 570 76
+    # 2.0.5 (lot 1) : place occupée par toutes les installations de la liste (lecture seule).
+    $bPlace = New-BoutonJed 'Place occupée (installations, sauvegardes, Docker)' 16 276 570 36
+    $bPlace.Add_Click({ Start-PlaceOccupeeJed })
+    $note = New-EtiquetteJed 'Restaurer : choisissez d''abord, dans la liste, l''installation dont vient la sauvegarde (son dossier des sauvegardes s''ouvre). Réinitialiser l''essai : seulement une installation d''essai. Exporter / Importer : passer J-ed sur un autre ordinateur. Place occupée : toutes les installations de la liste, rien n''est modifié.' 16 324 570 76
     $bRestaurer.Add_Click({ Show-RestaurationJed })
     $bMotDePasse.Add_Click({ Show-MotDePasseJed })
     $bMigration.Add_Click({ Start-VerificationMigrationJed })
     $bEssai.Add_Click({ Start-ReinitialisationJed })
-    $bFermer = New-BoutonJed 'Fermer' 416 370 170
+    $bFermer = New-BoutonJed 'Fermer' 416 416 170
     $bFermer.Add_Click({ $f.Close() })
     $bSauver.Add_Click({ Start-SauvegardeJed })
     $bDossier.Add_Click({
@@ -1150,8 +1153,22 @@ function Show-MaintenanceJed {
         }
         Open-DossierJed $i.DossierSauvegardes
     })
-    $f.Controls.AddRange(@($bSauver, $bDossier, $bRestaurer, $bMotDePasse, $bMigration, $bEssai, $bReseau, $bExporter, $bImporter, $note, $bFermer))
+    $f.Controls.AddRange(@($bSauver, $bDossier, $bRestaurer, $bMotDePasse, $bMigration, $bEssai, $bReseau, $bExporter, $bImporter, $bPlace, $note, $bFermer))
     [void]$f.ShowDialog()
+}
+
+function Start-PlaceOccupeeJed {
+    <# 2.0.5 (lot 1) : « Place occupée », pour toutes les installations de la liste. Lecture seule ; le calcul et le
+       texte sont dans le module (Get-PlaceOccupeeJed, Format-PlaceOccupeeJed), les mêmes que dans le menu Linux. #>
+    $installationsPlace = @($script:Installations)
+    [void](Start-OperationJed 'Place occupée' {
+        param($surLigne, $surAttente, $surEtape)
+        & $surEtape 'Calcul de la place occupée (Docker peut mettre un moment à répondre)…'
+        $place = Get-PlaceOccupeeJed $installationsPlace -SurAttente $surAttente
+        foreach ($ligneOccupee in (Format-PlaceOccupeeJed $place)) { & $surLigne $ligneOccupee }
+        if ($place.Ok) { return New-ResultatJed 'ok' 'Place occupée' 'Rien n''a été modifié. Le détail est dans la zone ci-dessus.' }
+        return New-ResultatJed 'attention' 'Place occupée : tailles incomplètes' $place.Message
+    })
 }
 
 function Start-CompteRenduJed {

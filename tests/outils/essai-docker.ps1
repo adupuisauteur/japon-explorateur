@@ -531,6 +531,53 @@ if ($ReseauOuvert) {
     Verifier (Test-Sante $B) 'J-ed répond toujours sur l''ordinateur'
 }
 
+# --- E7d Sauvegarde automatique rattrapée, place occupée (2.0.5, lot 1) ----------------------------------------
+# Dans la nouvelle version ($B), avec le vrai Docker : la dernière sauvegarde est vieillie de 25 heures, puis le
+# rattrapage est lancé comme par l'horloge de Celery (démarrage du worker simulé une heure plus tôt). Ensuite,
+# « Place occupée » lit la vraie sortie de « docker system df --verbose ».
+Etape 'E7d Sauvegarde automatique rattrapée (24 h), sauvegardes manuelles gardées, place occupée'
+$codeRattrapage = @'
+import os
+from datetime import timedelta
+from django.utils import timezone
+from apps.backups import tasks
+from apps.backups.models import BackupJob
+from apps.core.models import AppSettings
+AppSettings.objects.update(backup_retention=1)
+manuelles = list(BackupJob.objects.filter(status="done", scheduled=False).values_list("path", flat=True))
+tasks.DEMARRAGE = tasks.time.monotonic() - 3600
+def vieillir():
+    BackupJob.objects.filter(status="done").update(created_at=timezone.now() - timedelta(hours=25))
+vieillir()
+print("PREMIER=" + tasks.catch_up_backup())
+vieillir()
+print("SECOND=" + tasks.catch_up_backup())
+print("TROISIEME=" + tasks.catch_up_backup().replace(" ", "_"))
+autos = list(BackupJob.objects.filter(status="done", scheduled=True))
+print("AUTOS=%d" % len(autos))
+print("NOMAUTO=" + (os.path.basename(autos[0].path) if autos else ""))
+print("MANUELLES=%d/%d" % (sum(1 for p in manuelles if os.path.exists(p)), len(manuelles)))
+'@
+$r = Docker-Dans $B @('compose', 'exec', '-T', 'web', 'python', 'manage.py', 'shell', '-c', $codeRattrapage)
+Write-Host $r.Texte
+Verifier ($r.Texte -match 'PREMIER=faite' -and $r.Texte -match 'SECOND=faite') 'rattrapage : sauvegarde faite quand la dernière a plus de 24 heures'
+Verifier ($r.Texte -match 'TROISIEME=.{1,2}_jour') 'rattrapage : rien de plus quand la dernière est récente'
+Verifier ($r.Texte -match 'AUTOS=1\b') 'rotation : une seule sauvegarde automatique gardée (réglage à 1)'
+Verifier ($r.Texte -match 'NOMAUTO=sauvegarde-\d{8}-\d{6}-full-auto-[0-9][0-9.]*(rc\d+)?-linux\.tar') 'nom de la sauvegarde automatique avec « auto »'
+$m = [regex]::Match($r.Texte, 'MANUELLES=(\d+)/(\d+)')
+Verifier ($m.Success -and [int]$m.Groups[2].Value -ge 1 -and $m.Groups[1].Value -eq $m.Groups[2].Value) "rotation : aucune sauvegarde manuelle effacée ($($m.Value))"
+Docker-Dans $B @('compose', 'exec', '-T', 'web', 'python', 'manage.py', 'shell', '-c',
+    'from apps.core.models import AppSettings; AppSettings.objects.update(backup_retention=14)') | Out-Null
+$place = Get-PlaceOccupeeJed @(Get-InstallationJed $B)
+$textePlace = @(Format-PlaceOccupeeJed $place) -join "`n"
+Write-Host $textePlace
+Verifier ([bool]$place.Ok) 'place occupée : Docker a répondu (docker system df --verbose)'
+$ib = @($place.Installations | Select-Object -First 1)
+Verifier ($ib.Count -eq 1 -and $ib[0].Volumes['Données (base, fichiers, sauvegardes internes)'] -gt 0) 'place occupée : taille des données lue dans Docker'
+Verifier ($ib.Count -eq 1 -and $ib[0].Sauvegardes.Trouve -and $ib[0].Sauvegardes.Auto.Nombre -ge 1) 'place occupée : sauvegardes automatiques comptées dans le dossier des sauvegardes'
+Verifier ($null -ne $place.Images -and $place.Images.Nombre -ge 1) 'place occupée : images de J-ed comptées'
+Verifier ($place.Cache -ge 0 -and $place.Disque.Libre -gt 0) 'place occupée : cache de construction et place libre lus'
+
 # --- E8 Restauration dans une nouvelle installation ------------------------------------------------------------
 Etape 'E8 Restauration de la sauvegarde dans une nouvelle installation'
 $C = [System.IO.Path]::Combine($Dossier, "jed-essai-ci-copie-$Version")

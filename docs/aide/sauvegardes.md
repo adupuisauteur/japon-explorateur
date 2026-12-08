@@ -10,10 +10,20 @@ Administration → **Sauvegardes**. Une sauvegarde contient la base complète, l
 exports et un manifeste d'empreintes.
 
 - **Créer une sauvegarde**, ou laisser faire la sauvegarde automatique (Paramètres).
+- **Sauvegarde automatique** (2.0.5) : chaque nuit à 2 h 23. Si J-ed ne tournait pas à cette heure-là (ordinateur
+  éteint ou en veille), elle est **rattrapée** : dans l'heure qui suit le démarrage de J-ed, s'il n'a fait aucune
+  sauvegarde complète depuis 24 heures, il en fait une. Jamais pendant les premières minutes après le démarrage
+  (Docker et J-ed peuvent être longs à démarrer), ni pendant une autre sauvegarde.
+- **Automatique ou manuelle** (2.0.5) : la liste l'indique pour chaque sauvegarde, et le nom des sauvegardes
+  automatiques contient `auto`, par exemple `sauvegarde-20261209-022300-full-auto-2.0.5-windows.tar`.
+- **Combien sont gardées** (2.0.5) : J-ed garde les **14 dernières sauvegardes automatiques** (réglable dans les
+  Paramètres) et efface les plus anciennes. Il **n'efface jamais une sauvegarde manuelle** : celles que vous créez,
+  et celles faites avant une mise à jour ou une restauration.
 - **Vérifier** : contrôle l'intégrité. Une sauvegarde non vérifiée n'est pas considérée comme fiable.
 - **Copie hors de Docker** : avec `DOSSIER_SAUVEGARDES=C:\chemin\vers\sauvegardes` dans `.env`, chaque sauvegarde est
   copiée dans ce dossier de Windows. Le script de mise à jour le règle pour vous.
-- J-ed ne supprime **jamais** ces copies : faites le ménage vous-même si la place manque.
+- J-ed ne supprime **jamais** ces copies : faites le ménage vous-même si la place manque. L'assistant montre la
+  place qu'elles prennent : [Place occupée](aide:place-occupee).
 - **Nom des fichiers** (2.0.4) : date, type, version de J-ed et système, par exemple
   `sauvegarde-20261203-061000-full-2.0.4-windows.tar`. Le système apparaît après la mise à jour en 2.0.4. Les
   anciennes sauvegardes gardent leur nom ; l'assistant lit leur origine dans leur contenu.

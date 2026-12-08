@@ -28,3 +28,8 @@ class AppSettingsForm(BootstrapMixin, forms.ModelForm):
                   "argos_demo_mode", "iiif_viewer_enabled", "iiif_viewer_hosts",
                   # 2.0.4 (lot 2 bis) : sessions
                   "sessions_multiples", "inactivite_reseau_minutes"]
+        # 2.0.5 (D2b) : seules les sauvegardes automatiques sont comptées et effacées (libellé seulement : le modèle,
+        # donc la base, ne change pas).
+        labels = {"backup_retention": "Nombre de sauvegardes automatiques conservées"}
+        help_texts = {"backup_retention": "Au-delà, J-ed efface les plus anciennes sauvegardes automatiques. "
+                                          "Les sauvegardes manuelles ne sont jamais effacées par J-ed."}

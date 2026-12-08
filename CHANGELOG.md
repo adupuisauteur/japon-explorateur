@@ -1,5 +1,25 @@
 # Historique des versions
 
+## 2.0.5 — en préparation (« pur débutant » : l'entretien)
+
+Note de version : décisions D1 à D8 prises par l'utilisateur le 8 décembre 2026. Aucune migration de la base.
+
+**Lot 1 — sauvegarde automatique et place occupée**
+- **Sauvegarde automatique rattrapée** (D1) : J-ed essaie chaque heure ; s'il n'a fait aucune sauvegarde complète
+  réussie depuis 24 heures (ordinateur éteint à 2 h 23), il en fait une. Jamais dans les 10 minutes qui suivent son
+  démarrage, ni pendant une autre sauvegarde, ni si la sauvegarde automatique est désactivée. La sauvegarde de la
+  nuit ne double plus une sauvegarde complète faite depuis moins de 6 heures.
+- **« auto » dans le nom des sauvegardes automatiques** (D2a) : `sauvegarde-20261209-022300-full-auto-2.0.5-windows.tar` ;
+  le manifeste le dit aussi (`automatique`). Les sauvegardes manuelles gardent leur nom ; les scripts cherchent
+  toujours `sauvegarde-*.tar`. La page Sauvegardes indique « automatique » ou « manuelle ».
+- **Seules les sauvegardes automatiques sont effacées** par la rotation (D2b, 14 gardées par défaut) : une
+  sauvegarde manuelle, dont celle d'avant une mise à jour ou une restauration, n'est plus jamais effacée par J-ed.
+  Jusqu'à la 2.0.4, la rotation comptait et effaçait aussi les sauvegardes manuelles.
+- **« Place occupée »** dans les Opérations de maintenance (fenêtre Windows et menu Linux, choix 10) : dossier en
+  service et anciens dossiers, données, traduction hors ligne et IA locale dans Docker, dossier des sauvegardes
+  (automatiques, manuelles, sans indication), images de J-ed, cache de construction, place libre. Lecture seule.
+- Aide : « Place occupée » (nouvelle page), « Sauvegardes et restauration », « L'assistant J-ed ».
+
 ## 2.0.4 — 8 décembre 2026
 
 **J-ed sur le réseau local, sur un autre ordinateur, et des sessions maîtrisées.** « Montrer J-ed sur le réseau

@@ -8,7 +8,7 @@
     <button class="btn btn-primary text-nowrap"><i class="bi bi-safe"></i> Sauvegarder maintenant</button></form></div>
 <div class="card-soft mb-3 small">
   <dl class="fields mb-0">
-    <dt>Sauvegarde automatique</dt><dd>{% if settings_obj.backup_enabled %}quotidienne (planificateur Celery beat), {{ settings_obj.backup_retention }} conservées{% else %}désactivée{% endif %} — <a href="{% url 'core:settings' %}">modifier</a></dd>
+    <dt>Sauvegarde automatique</dt><dd>{% if settings_obj.backup_enabled %}chaque nuit à 2 h 23 ; si J-ed ne tournait pas (ordinateur éteint), elle est rattrapée dans l'heure qui suit son démarrage. Les {{ settings_obj.backup_retention }} dernières sauvegardes automatiques sont conservées ; les sauvegardes manuelles ne sont jamais effacées par J-ed{% else %}désactivée (ni sauvegarde de nuit, ni rattrapage){% endif %} — <a href="{% url 'core:settings' %}">modifier</a></dd>
     <dt>Dossier des sauvegardes</dt><dd><code>{{ backup_dir }}</code></dd>
     <dt>Copie externe</dt><dd>{% if external_host %}dossier de l'ordinateur <code>{{ external_host }}</code>{% elif external %}<code>{{ external }}</code> <span class="text-warning-emphasis">(dans Docker : pour la voir dans Windows, ajoutez <code>DOSSIER_SAUVEGARDES=…</code> dans <code>.env</code> puis redémarrez)</span>{% else %}<span class="text-warning-emphasis">non configurée — ajoutez <code>DOSSIER_SAUVEGARDES=…</code> dans <code>.env</code></span>{% endif %}</dd>
     <dt>Secrets</dt><dd>Non inclus : conservez séparément <code>DJANGO_SECRET_KEY</code> et <code>AI_KEYS_ENCRYPTION_KEY</code>.</dd>
@@ -25,7 +25,7 @@
 <div class="table-responsive"><table class="table align-middle">
 <thead><tr><th>Date</th><th>Type</th><th>Taille</th><th>Méthode</th><th>Statut</th><th>Vérifiée</th><th></th></tr></thead><tbody>
 {% for j in jobs %}<tr>
-  <td class="small">{{ j.created_at|date:"d/m/Y H:i" }}{% if j.scheduled %}<br><span class="text-muted">planifiée</span>{% endif %}</td>
+  <td class="small">{{ j.created_at|date:"d/m/Y H:i" }}<br><span class="text-muted">{% if j.scheduled %}automatique{% else %}manuelle{% endif %}</span></td>
   <td>{{ j.get_kind_display }}</td><td class="small">{{ j.size|filesizeformat }}</td><td class="small">{{ j.method }}</td>
   <td>{{ j.get_status_display }}{% if j.status == 'failed' %}<div class="small text-danger">{{ j.message }}</div>{% elif j.message and j.message != 'Sauvegarde terminée.' %}<div class="small {% if 'Attention' in j.message %}text-warning-emphasis{% else %}text-muted{% endif %}">{{ j.message }}</div>{% endif %}{% if j.external_copy %}<div class="small text-muted">copie externe ✓</div>{% endif %}</td>
   <td class="small">{{ j.verified_at|date:"d/m/Y H:i"|default:"—" }}</td>
