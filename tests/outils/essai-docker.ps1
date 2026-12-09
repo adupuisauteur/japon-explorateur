@@ -524,8 +524,10 @@ if ($ReseauOuvert) {
     Test-ReseauHttps $IpReseau 8443 $CertReseau 'après la mise à jour (même certificat)'
 
     Etape 'E7c Mode « réseau local » : retour au mode local'
-    $c = Close-ModeReseauJed (Get-InstallationJed $B) -SurLigne { param($l) Write-Host "  $l" }
+    # 2.0.5 (R28) : même résumé et même journal que l'ouverture.
+    $c = Stop-ModeReseauJed (Get-InstallationJed $B) -SurLigne { param($l) Write-Host "  $l" }
     Verifier ([bool]$c.Ok) "retour au mode local : $($c.Message)"
+    Verifier ($c.Journal -and (Test-Path -LiteralPath $c.Journal) -and ([System.IO.File]::ReadAllText($c.Journal) -match '(?i)caddy')) "retour au mode local : journal complet ($($c.Journal))"
     $etatB = Get-EtatReseauJed (Get-InstallationJed $B)
     Verifier ((-not $etatB.Ouvert) -and (-not $etatB.Incoherent)) '.env remis en mode local'
     & curl --noproxy '*' -sS -m 10 --cacert $CertReseau -o /dev/null "https://${IpReseau}:8443/sante/" 2>&1 | Out-Null
@@ -721,5 +723,52 @@ Verifier (@(Get-VolumesProjetJed 'jed-essai-ci').Count -eq $avantVol -and $avant
 $imagesApres = (Invoke-DockerJed '' @('image', 'ls', '--format', '{{.Repository}}:{{.Tag}}')).Texte
 Verifier ($imagesApres -notmatch 'avant-maj') 'ménage : images gardées avant une mise à jour enlevées'
 Verifier (Test-Sante $B) 'ménage : J-ed répond toujours (page de santé)'
+
+# --- E13 IA locale ajoutée puis retirée (2.0.5, lot 3) -------------------------------------------------------------
+# Avec le vrai Docker et la vraie image d'Ollama (plus d'un Go : seulement dans les scénarios « complet »). Seule la
+# ligne COMPOSE_PROFILES du .env change ; retirer l'IA locale garde ses modèles (D6) ; le ménage les propose, décochés.
+if ($Scenario -eq 'complet') {
+    Etape 'E13 IA locale : ajoutée puis retirée (modèles gardés), puis modèles enlevés par le ménage'
+    $instB = Get-InstallationJed $B
+    $envB = [System.IO.Path]::Combine($B, '.env')
+    $avantIa = @([System.IO.File]::ReadAllLines($envB))
+    $ia = Set-IaLocaleJed $instB $true -SurLigne { param($l) Write-Host "  $l" } -SurEtape { param($t) Write-Host "  [$t]" }
+    Verifier ([bool]$ia.Ok) "IA locale ajoutée : $($ia.Message)"
+    Verifier (Test-IaLocaleJed $B) 'IA locale : « ollama » dans COMPOSE_PROFILES'
+    $apresIa = @([System.IO.File]::ReadAllLines($envB))
+    $autres = { param($l) @($l | Where-Object { $_ -notmatch '^COMPOSE_PROFILES=' }) -join "`n" }
+    Verifier ((& $autres $avantIa) -eq (& $autres $apresIa)) 'IA locale : seule la ligne COMPOSE_PROFILES a changé'
+    Verifier ($ia.CopieEnv -and (Test-Path -LiteralPath $ia.CopieEnv)) "IA locale : copie du .env gardée ($($ia.CopieEnv))"
+    Verifier ($ia.Journal -and (Test-Path -LiteralPath $ia.Journal)) "IA locale : journal ($($ia.Journal))"
+    $enMarcheIa = (Docker-Dans $B @('compose', 'ps', '--services', '--status', 'running')).Texte
+    Verifier ($enMarcheIa -match '(?m)^ollama$') 'IA locale : le service « ollama » tourne'
+    Verifier (Test-Sante $B) 'IA locale : J-ed répond (page de santé)'
+    # Un « modèle » fictif, pour vérifier que le retrait garde les modèles.
+    $m = Docker-Dans $B @('compose', 'exec', '-T', 'ollama', 'sh', '-c', 'mkdir -p /root/.ollama/models && echo essai > /root/.ollama/models/essai-jed.txt')
+    Verifier ($m.Code -eq 0) "IA locale : modèle fictif écrit dans son volume $($m.Texte)"
+
+    $ia2 = Set-IaLocaleJed (Get-InstallationJed $B) $false -SurLigne { param($l) Write-Host "  $l" } -SurEtape { param($t) Write-Host "  [$t]" }
+    Verifier ([bool]$ia2.Ok) "IA locale retirée : $($ia2.Message)"
+    Verifier (-not (Test-IaLocaleJed $B)) 'IA locale : « ollama » retiré de COMPOSE_PROFILES'
+    Verifier ((& $autres $avantIa) -eq (& $autres @([System.IO.File]::ReadAllLines($envB)))) 'IA locale : les autres lignes du .env sont intactes'
+    $conteneurOllama = (Invoke-DockerJed '' @('ps', '-a', '-q', '--filter', 'label=com.docker.compose.project=jed-essai-ci', '--filter', 'label=com.docker.compose.service=ollama')).Texte
+    Verifier (-not "$conteneurOllama".Trim()) 'IA locale : son conteneur est arrêté et retiré'
+    $volModeles = Get-NomVolumeModelesJed 'jed-essai-ci'
+    Verifier (@(Get-VolumesProjetJed 'jed-essai-ci') -contains $volModeles) "IA locale : modèles gardés (volume $volModeles)"
+    Verifier ($ia2.Message -match 'modèles sont gardés') 'IA locale : la place des modèles gardés est dite'
+    Verifier (Test-Sante $B) 'IA locale retirée : J-ed répond toujours'
+
+    $avantVol = @(Get-VolumesProjetJed 'jed-essai-ci').Count
+    $trouve = Find-MenageJed (Find-InstallationsJed)
+    $ligneModeles = @($trouve.Candidats | Where-Object { $_.Type -eq 'modeles' -and $_.Cible -eq $volModeles })
+    Verifier ($ligneModeles.Count -eq 1 -and -not $ligneModeles[0].Coche) 'ménage : les modèles d''IA locale sont proposés, non cochés'
+    foreach ($c in $trouve.Candidats) { $c.Coche = ($c.Type -eq 'modeles' -and $c.Cible -eq $volModeles) }
+    $fait = Invoke-MenageJed $trouve.Candidats $Dossier
+    $fait.Lignes | ForEach-Object { Write-Host "  $_" }
+    $volApres = @(Get-VolumesProjetJed 'jed-essai-ci')
+    Verifier ([bool]$fait.Ok -and -not ($volApres -contains $volModeles)) 'ménage : modèles d''IA locale enlevés'
+    Verifier ($volApres.Count -eq $avantVol - 1) "ménage : les autres volumes sont intacts ($($volApres.Count))"
+    Verifier (Test-Sante $B) 'ménage des modèles : J-ed répond toujours'
+}
 
 Terminer

@@ -20,6 +20,12 @@ set_image() { grep -v "^$1 " "$IMAGES" > "$IMAGES.tmp"; echo "$1 $2" >> "$IMAGES
 ici_actuel() { [ "$(pwd)" = "$FAKE_ACTUEL" ]; }
 case "$*" in
   "info")
+    # 2.0.5 (lot 3, D5) : Docker qui démarre : FAKE_DOCKER_INFO_APRES=N, les N premiers appels échouent.
+    if [ -n "${FAKE_DOCKER_INFO_APRES:-}" ]; then
+      compteur="${FAKE_DOCKER_LOG%/*}/info.compte"; n=$(cat "$compteur" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$compteur"
+      [ "$n" -le "$FAKE_DOCKER_INFO_APRES" ] && { echo "Cannot connect to the Docker daemon" >&2; exit 1; }
+      exit 0
+    fi
     # 2.0.3 (Linux) : compte hors du groupe docker.
     if [ "${FAKE_DOCKER_INFO:-0}" = droits ]; then
       echo "permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock" >&2; exit 1
@@ -132,7 +138,9 @@ case "$*" in
   "volume ls --format {{.Name}}")
     for v in ${FAKE_VOLUMES:-}; do echo "$v"; done; exit 0 ;;
   "compose ps --services --status running")
+    [ "${FAKE_ARRETEE:-0}" = 1 ] && exit 0   # 2.0.5 (lot 3) : installation arrêtée
     printf 'db\nredis\nweb\nworker\nbeat\n'; [ "${FAKE_ARGOS:-0}" = 1 ] && echo argos
+    [ "${FAKE_OLLAMA:-0}" = 1 ] && echo ollama
     [ "${FAKE_CADDY:-0}" = 1 ] && echo caddy   # 2.0.4 (lot 2b) : relais du mode réseau en service
     exit 0 ;;
   "compose exec -T web python manage.py backup --verify")
@@ -222,6 +230,11 @@ case "$*" in
     # 2.0.4 (lot 2) : certificat racine fictif de l'autorité locale de Caddy.
     shift 3; printf -- '-----BEGIN CERTIFICATE-----\nFICTIF\n-----END CERTIFICATE-----\n' > "$1"; exit 0 ;;
   "compose --profile reseau rm -s -f caddy") exit 0 ;;
+  # 2.0.5 (lot 3) : IA locale retirée (conteneur arrêté et retiré), remise en ordre, modèles enlevés par le ménage.
+  "compose --profile ollama rm -s -f ollama") echo "Container essai-ollama-1 Removed"; exit "${FAKE_RM_OLLAMA:-0}" ;;
+  "compose up -d --force-recreate") echo "Container essai-web-1 Recreated"; exit "${FAKE_UP:-0}" ;;
+  "ps -a -q --filter volume="*) [ -n "${FAKE_PS_VOLUME:-}" ] && echo "$FAKE_PS_VOLUME"; exit 0 ;;
+  "volume rm "*) exit "${FAKE_VOLUME_RM_CODE:-0}" ;;
   "compose exec -T web python manage.py etat_installation --json")
     niveau=ok; [ "${FAKE_ETAT:-ok}" = ko ] && niveau=error
     echo "{\"version\": \"$(cat VERSION)\", \"etat\": \"warning\", \"controles\": [{\"cle\": \"base\", \"libelle\": \"Base de données et migrations\", \"niveau\": \"$niveau\", \"resume\": \"À jour\", \"details\": []}]}"

@@ -157,11 +157,34 @@ function Show-Installations {
             Write-Host ("  [{0}] {1,-24} {2,-10} port {3,-6} {4}" -f $n, $i.Nom, $i.Version, $i.Port, $i.Etat)
             Write-Host ("      {0}" -f $texteSauv)
             Write-Host ("      {0}" -f $i.Dossier) -ForegroundColor DarkGray
+            if (@($i.Melange).Count) {
+                # 2.0.5 (R20) : une seule ligne par installation ; l'avertissement dit d'où viennent les autres conteneurs.
+                Write-Host ("      Attention : dossiers mélangés, des conteneurs viennent aussi de {0}." -f (@($i.Melange) -join ' ; ')) -ForegroundColor Yellow
+                Write-Host '      Choisissez cette installation (par exemple 3. Démarrer) : l''assistant propose de la remettre en ordre.' -ForegroundColor Yellow
+            }
         } else {
             Write-Host ("  [{0}] {1} : {2}" -f $n, $i.Dossier, $i.Probleme) -ForegroundColor DarkGray
         }
         $n++
     }
+}
+
+function Confirm-Melange($Installation) {
+    <# 2.0.5 (R20, recette 2.0.4) : des conteneurs de cette installation viennent d'un autre dossier (« docker compose
+       up -d » lancé depuis un ancien dossier). La remise en ordre est proposée (Oui par défaut). Renvoie $true pour
+       continuer avec l'installation, $false si elle vient d'être remise en ordre (revenir au menu). #>
+    if (-not @($Installation.Melange).Count) { return $true }
+    Write-Host ''
+    Write-Host "Des conteneurs de « $($Installation.Nom) » viennent d'un autre dossier que son dossier en service (dossiers mélangés) :" -ForegroundColor Yellow
+    foreach ($d in @($Installation.Melange)) { Write-Host "  $d" -ForegroundColor Yellow }
+    Write-Host "Dossier en service : $($Installation.Dossier)"
+    Write-Host 'La remise en ordre recrée les conteneurs depuis le dossier en service (une à deux minutes) ; les données ne sont pas touchées.'
+    if (-not (Read-OuiNon 'Remettre en ordre maintenant ?' $true)) { return $true }
+    $r = Repair-MelangeJed $Installation -SurLigne { param($l) Write-Ligne $l }
+    if ($r.Ok) { Show-Resultat 'ok' 'Remis en ordre' $r.Message } else { Show-Resultat 'erreur' 'Remise en ordre incomplète' $r.Message }
+    Wait-Entree
+    Update-Installations
+    return $false
 }
 
 function Select-Installation([string]$Pour, [switch]$Facultatif, [string]$SensDeZero = 'retour') {
@@ -177,6 +200,7 @@ function Select-Installation([string]$Pour, [switch]$Facultatif, [string]$SensDe
     }
     if ($valides.Count -eq 1) {
         Write-Host "Installation : $($valides[0].Nom) ($($valides[0].Dossier))"
+        if (-not (Confirm-Melange $valides[0])) { return $null }
         return $valides[0]
     }
     # 2.0.3 (recette du 01/12, R16) : après un « non » à l'avertissement de l'ancien dossier, le numéro est redemandé
@@ -224,6 +248,7 @@ function Select-Installation([string]$Pour, [switch]$Facultatif, [string]$SensDe
                 continue
             }
         }
+        if (-not (Confirm-Melange $i)) { return $null }
         return $i
     }
 }
@@ -332,6 +357,7 @@ function Show-Maintenance {
         Write-Host '   9. Importer une installation (dossier de migration)'
         Write-Host '  10. Place occupée (installations, sauvegardes, Docker)'
         Write-Host '  11. Faire du ménage (anciens dossiers, images inutilisées)'
+        Write-Host '  12. IA locale : ajouter ou retirer'
         Write-Host '   0. Retour'
         switch (Read-Choix) {
             '1' { New-Sauvegarde }
@@ -352,10 +378,43 @@ function Show-Maintenance {
             '9' { Import-Installation }
             '10' { Show-PlaceOccupee }
             '11' { Start-Menage }
+            '12' { Set-IaLocale }
             '0' { return }
             default { Write-Host 'Choix inconnu.' }
         }
     }
+}
+
+# --- IA locale : ajouter ou retirer (2.0.5, lot 3) --------------------------------------------------------------
+
+function Set-IaLocale {
+    <# Comme la fenêtre : ajouter ou retirer l'IA locale de l'installation choisie, depuis son dossier en service. #>
+    $i = Select-Installation 'à qui ajouter ou retirer l''IA locale'
+    if (-not $i) { return }
+    $s = Get-DossierServiceJed $i
+    if (-not $s.Ok) { Show-Resultat 'erreur' 'IA locale' $s.Raison; Wait-Entree; return }
+    $active = Test-IaLocaleJed $s.Dossier
+    if (-not $active) {
+        Write-Titre "Ajouter l'IA locale (Ollama) : « $($i.Nom) »"
+        Write-Host 'Une copie du fichier .env est gardée ; « ollama » est ajouté à sa ligne COMPOSE_PROFILES, puis J-ed est'
+        Write-Host "relancé depuis son dossier en service : $($s.Dossier)"
+        Write-Host 'La première fois, Docker télécharge l''image d''Ollama (plus d''un Go : plusieurs minutes).'
+        Write-Host 'Un modèle moyen occupe environ 4 Go de mémoire pendant un résumé.'
+        if (-not (Read-OuiNon 'Ajouter l''IA locale ?' $false)) { Write-Host 'Rien n''a été fait.'; Wait-Entree; return }
+    } else {
+        Write-Titre "Retirer l'IA locale : « $($i.Nom) »"
+        $taille = Get-TailleVolumeJed (Get-NomVolumeModelesJed $i.Nom)
+        $modeles = 'Ses modèles sont gardés'
+        if ($taille -ge 0) { $modeles += " ($(Format-TailleJed $taille))" }
+        Write-Host 'Une copie du fichier .env est gardée ; « ollama » est retiré de sa ligne COMPOSE_PROFILES, l''IA locale est'
+        Write-Host "arrêtée, puis J-ed est relancé depuis son dossier en service : $($s.Dossier)"
+        Write-Host "$modeles : si vous la remettez, elle les retrouve. Pour libérer la place : « Faire du ménage » (11)."
+        if (-not (Read-OuiNon 'Retirer l''IA locale ?' $false)) { Write-Host 'Rien n''a été fait.'; Wait-Entree; return }
+    }
+    $r = Set-IaLocaleJed $i (-not $active) -SurLigne { param($l) Write-Ligne $l } -SurEtape { param($t) Write-Host $t -ForegroundColor Cyan }
+    if ($r.Ok) { Show-Resultat 'ok' 'IA locale' $r.Message }
+    else { Show-Resultat 'erreur' 'IA locale : rien n''a changé' $r.Message; Show-ErreurDocker $r.Message }
+    Wait-Entree
 }
 
 # --- Place occupée (2.0.5, lot 1) ---------------------------------------------------------------------------
@@ -398,7 +457,8 @@ function Start-Menage {
             if ($c.Avertissement) { Write-Niveau 'attention' "        $($c.Avertissement)" }
         }
         Write-Host "Place gagnée avec les lignes cochées : $(Format-TailleJed $total)"
-        Write-Host 'Jamais enlevés : les sauvegardes, les données dans Docker, le dossier en service. Les dossiers vont à la Corbeille.'
+        Write-Host 'Jamais enlevés : les sauvegardes, les données de J-ed dans Docker, le dossier en service. Les dossiers vont'
+        Write-Host 'à la Corbeille. Les modèles d''IA locale, seulement si vous cochez leur ligne, sont effacés pour de bon.'
         $reponse = Read-Ligne 'Numéros à cocher ou décocher (ex. 2 4), Entrée pour continuer, 0 pour revenir'
         if ($reponse -eq '0') { return }
         if (-not $reponse) { break }
@@ -411,6 +471,9 @@ function Start-Menage {
         }
     }
     if (-not @($cands | Where-Object { $_.Coche }).Count) { Write-Host 'Aucune ligne cochée : rien n''a été fait.'; Wait-Entree; return }
+    if (@($cands | Where-Object { $_.Coche -and $_.Type -eq 'modeles' }).Count) {
+        Write-Niveau 'attention' 'Attention : les modèles d''IA locale cochés seront effacés pour de bon (ils se téléchargent de nouveau si besoin).'
+    }
     if (-not (Read-OuiNon 'Faire le ménage des lignes cochées maintenant ?' $false)) { Write-Host 'Rien n''a été fait.'; Wait-Entree; return }
     $fait = Invoke-MenageJed $cands (Get-DossierJournalMenageJed $script:Installations) -SurLigne { param($t) Write-Host $t }
     if ($fait.Journal) { Write-Host "Journal : $($fait.Journal)" }
@@ -439,7 +502,8 @@ function Show-ReseauLocal {
         '1' {
             Write-Titre "Revenir au mode local : « $($i.Nom) »"
             Write-Host 'Le certificat reste valable si vous montrez J-ed de nouveau plus tard.'
-            $c = Close-ModeReseauJed $i -SurLigne { param($l) Write-Ligne $l }
+            # 2.0.5 (R28) : même résumé et même journal que l'ouverture.
+            $c = Stop-ModeReseauJed $i -SurLigne { param($l) Write-Ligne $l }
             if ($c.Ok) { Show-Resultat 'ok' 'Mode local' $c.Message }
             else { Show-Resultat 'erreur' 'Retour au mode local incomplet' $c.Message }
             Wait-Entree
@@ -524,7 +588,8 @@ function Export-Installation {
     Write-Titre "Exporter « $($i.Nom) » pour un autre ordinateur"
     Write-Host 'Un dossier de migration est créé : sauvegarde vérifiée, les deux clés secrètes, paquets en option, mode'
     Write-Host 'd''emploi. Rien n''est modifié ni effacé dans cette installation.'
-    $dest = Read-Chemin 'Dossier où le créer (clé USB, disque externe…)' (Get-DossierBureauJed)   # 2.0.4-rc3 (R14)
+    $dest = Read-Chemin 'Dossier où le créer (clé USB, disque externe… ; 0 : retour)' (Get-DossierBureauJed)   # 2.0.4-rc3 (R14)
+    if ($dest -eq '0') { return }   # 2.0.5 (R22)
     if (-not $dest -or -not (Test-Path -LiteralPath $dest -PathType Container)) {
         Write-Host "Dossier introuvable : $dest" -ForegroundColor Yellow
         Wait-Entree
@@ -569,8 +634,8 @@ function Import-Installation {
     Write-Titre 'Importer une installation (dossier de migration)'
     # 2.0.4-rc3 (R14, recette du 07/12) : un dossier glissé depuis Fichiers arrive entre apostrophes ; lu par
     # Read-Ligne, il était refusé pour une mauvaise raison (« migration.json absent »).
-    $dossier = Read-Chemin 'Dossier de migration (J-ed-migration-…)'
-    if (-not $dossier) { return }
+    $dossier = Read-Chemin 'Dossier de migration (J-ed-migration-… ; 0 : retour)'
+    if (-not $dossier -or $dossier -eq '0') { return }   # 2.0.5 (R22)
     Write-Host 'Contrôle des fichiers (empreintes)…'
     $l = Read-DossierMigrationJed $dossier
     if (-not $l.Ok) { Show-Resultat 'erreur' 'Dossier refusé' $l.Probleme; Wait-Entree; return }
@@ -693,7 +758,7 @@ function Restore-Sauvegarde {
     $surReprise = {
         param($origine)
         Write-Host ''
-        Write-Host "Des clés d'API de cette sauvegarde ne sont pas lisibles dans « $($cible.Nom) ». Elles viennent de « $($origine.Nom) »." -ForegroundColor Yellow
+        Write-Host "Des clés d'API de cette sauvegarde ne sont pas lisibles dans « $($cible.Nom) ». « $($origine.Nom) » sait les lire (même clé de chiffrement)." -ForegroundColor Yellow
         Write-Host '  Oui (conseillé) : les clés d''API restent utilisables, personne n''a rien à ressaisir (copie du .env gardée).'
         Write-Host '  Non : chaque utilisateur concerné sera prévenu de ressaisir ses clés.'
         return (Read-OuiNon "Reprendre la clé de chiffrement de « $($origine.Nom) » ?" $true)
@@ -909,9 +974,9 @@ function Select-Archive {
         Write-Host '   1. Télécharger la dernière version (GitHub)'
         Write-Host '   2. Indiquer une archive déjà téléchargée (.zip)'
         Write-Host '   0. Retour'
-        $defaut = '1'
-        if ($propre) { $defaut = '2'; Write-Host "  (2 proposé : $($propre.Archive), la version de cet assistant)" -ForegroundColor DarkGray }
-        $choix = Read-Ligne 'Votre choix' $defaut
+        # 2.0.5 (R22, recette 2.0.4) : plus de choix proposé par défaut (« [2] » trompait) ; « 0 : retour » partout.
+        if ($propre) { Write-Host "  (avec 2, l'archive de cet assistant sera proposée : $($propre.Archive))" -ForegroundColor DarkGray }
+        $choix = Read-Ligne 'Votre choix (0 : retour)'
         $archive = ''; $empreinte = ''
         if ($choix -eq '0') { return $null }
         if ($choix -eq '1') {
@@ -934,11 +999,15 @@ function Select-Archive {
         } elseif ($choix -eq '2') {
             $suggestion = ''
             if ($propre) { $suggestion = $propre.Archive }
-            $archive = Read-Chemin 'Chemin de l''archive (.zip)' $suggestion
+            $archive = Read-Chemin 'Chemin de l''archive (.zip ; 0 : retour)' $suggestion
+            if ($archive -eq '0') { continue }
             if (-not $archive -or -not (Test-Path -LiteralPath $archive -PathType Leaf)) { Write-Host 'Archive introuvable.' -ForegroundColor Yellow; continue }
             $archive = (Resolve-Path -LiteralPath $archive).Path
             $empreinte = Find-FichierEmpreinteJed $archive
-            if (-not $empreinte) { $empreinte = Read-Chemin 'Fichier d''empreinte (.sha256) de cette archive' }
+            if (-not $empreinte) {
+                $empreinte = Read-Chemin 'Fichier d''empreinte (.sha256) de cette archive (0 : retour)'
+                if ($empreinte -eq '0') { continue }
+            }
         } else { Write-Host 'Choix inconnu.'; continue }
         $e = Test-EmpreinteJed -Archive $archive -Empreinte $empreinte
         if (-not $e.Ok) { Show-Resultat 'erreur' 'Archive refusée' $e.Raison; continue }
@@ -973,25 +1042,29 @@ function New-Installation {
     $volumes = Get-VolumesDockerJed
     $nom = ''
     while ($true) {
-        $nom = Read-Ligne 'Nom de l''installation (lettres minuscules, chiffres, tirets)' (Get-NomProposeJed $NomPropose $script:Installations $volumes)
+        $nom = Read-Ligne 'Nom de l''installation (lettres minuscules, chiffres, tirets ; 0 : retour)' (Get-NomProposeJed $NomPropose $script:Installations $volumes)
+        if ($nom -eq '0') { return }   # 2.0.5 (R22)
         $n = Test-NomProjetJed $nom $script:Installations $volumes
         if ($n.Ok) { break }
         Write-Host $n.Raison -ForegroundColor Yellow
     }
     $port = 0
     while ($true) {
-        $r = Read-Ligne 'Port' "$(Get-PortLibreJed $script:Installations)"
+        $r = Read-Ligne 'Port (0 : retour)' "$(Get-PortLibreJed $script:Installations)"
+        if ($r -eq '0') { return }   # 2.0.5 (R22)
         if ([int]::TryParse($r, [ref]$port) -and (Test-PortJed $port $script:Installations).Ok) { break }
         if ($port) { Write-Host (Test-PortJed $port $script:Installations).Raison -ForegroundColor Yellow } else { Write-Host 'Un nombre, par exemple 8001.' }
     }
     $destination = ''
     while ($true) {
-        $destination = Read-Chemin 'Emplacement (un dossier neuf)' (Get-EmplacementParDefautJed $script:Installations $nom $a.Version)
+        $destination = Read-Chemin 'Emplacement (un dossier neuf ; 0 : retour)' (Get-EmplacementParDefautJed $script:Installations $nom $a.Version)
+        if ($destination -eq '0') { return }   # 2.0.5 (R22)
         if ($destination -and -not (Test-Path -LiteralPath $destination)) { break }
         Write-Host "Le dossier $destination existe déjà : choisissez-en un autre." -ForegroundColor Yellow
     }
     $parent = Split-Path -Parent $destination
-    $sauvegardes = Read-Chemin 'Dossier des sauvegardes de cette installation' ([System.IO.Path]::Combine($parent, "sauvegardes-$nom"))
+    $sauvegardes = Read-Chemin 'Dossier des sauvegardes de cette installation (0 : retour)' ([System.IO.Path]::Combine($parent, "sauvegardes-$nom"))
+    if ($sauvegardes -eq '0') { return }   # 2.0.5 (R22)
     $argos = Read-OuiNon 'Traduction hors ligne Argos (conseillée ; environ 2 Go de plus) ?' $true
     if (Read-OuiNon 'Vérifier d''abord que Docker joint Internet (téléchargement de l''image de base) ?' $true) {
         Write-Titre 'Docker joint-il Internet ?'
@@ -1085,7 +1158,8 @@ function Update-InstallationJed {
     if (-not $a) { return }
     $defaut = $i.DossierSauvegardes
     if (-not $defaut) { $defaut = [System.IO.Path]::Combine((Split-Path -Parent $i.Dossier), 'sauvegardes') }
-    $sauvegardes = Read-Chemin 'Dossier des sauvegardes (une sauvegarde vérifiée y est copiée avant la mise à jour)' $defaut
+    $sauvegardes = Read-Chemin 'Dossier des sauvegardes (une sauvegarde vérifiée y est copiée avant la mise à jour ; 0 : retour)' $defaut
+    if ($sauvegardes -eq '0') { return }   # 2.0.5 (R22)
     if (Read-OuiNon 'Vérifier d''abord que Docker joint Internet (téléchargement de l''image de base) ?' $true) {
         Write-Titre 'Docker joint-il Internet ?'
         $d = Invoke-DockerJed $i.Dossier (Get-CommandeAccesRegistreJed) -SurLigne { param($l) Write-Ligne $l }
@@ -1159,6 +1233,10 @@ if ((Get-UidJed) -eq 0) {
     Write-Host 'Ne lancez pas l''assistant en administrateur (sudo ou root) : relancez j-ed.sh depuis votre compte, sans sudo.' -ForegroundColor Red
     exit 1
 }
+
+# 2.0.5 (lot 3, D5) : juste après l'allumage, Docker peut mettre plusieurs minutes à répondre ; le menu l'attend
+# (au plus 5 minutes) au lieu de conclure à une panne.
+$null = Wait-DockerJed -Secondes 300 -SurEtape { param($t) Write-Host $t -ForegroundColor Cyan }
 
 while ($true) {
     Update-Installations

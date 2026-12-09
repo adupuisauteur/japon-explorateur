@@ -483,8 +483,10 @@ class ArchiveTropAncienneTests(l203.LinuxTestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("La sauvegarde vient de J-ed 2.0.4 : il faut une archive de cette version, ou plus récente.",
                       self.sortie)
-        self.assertIn(f"(2 proposé : {propre}, la version de cet assistant)", self.sortie)
-        self.assertIn("Votre choix [2] :", self.sortie)
+        # 2.0.5 (R22) : plus de choix imposé par défaut ; l'archive de l'assistant est proposée au chemin.
+        self.assertIn(f"(avec 2, l'archive de cet assistant sera proposée : {propre})", self.sortie)
+        self.assertIn("Votre choix (0 : retour) :", self.sortie)
+        self.assertNotIn("Votre choix [2] :", self.sortie)
         self.assertIn("Archive trop ancienne pour cette sauvegarde", self.sortie)
         self.assertIn("Cette archive est J-ed 2.0.3, plus ancienne que la sauvegarde (faite par J-ed 2.0.4)", self.sortie)
         after = sorted((self.home / "J-ed").iterdir()) if (self.home / "J-ed").exists() else []

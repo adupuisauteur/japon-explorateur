@@ -315,4 +315,25 @@ try {
     Verifier ((Send-CorbeilleJed ([System.IO.Path]::Combine($dossierMenage, 'absent'))).Ok -eq $false) 'dossier absent : refusé, sans erreur'
 } catch { Verifier $false "W11 : $($_.Exception.Message)" }
 
+# --- W12 Démarrage de Docker avec Windows (2.0.5, lot 3, D5) ---------------------------------------------------------
+# Windows PowerShell 5.1 : lecture du réglage de Docker Desktop (ConvertFrom-Json de .NET Framework), fichier jamais
+# modifié ; prérequis relevés sur la vraie machine sans exception (Docker Desktop absent des machines de GitHub).
+Etape 'W12 Démarrage avec Windows : réglage de Docker Desktop lu (jamais modifié), prérequis sans exception'
+try {
+    $dossierReglages = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), 'jed-docker-essai-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    [void](New-Item -ItemType Directory -Path $dossierReglages)
+    $reglage = [System.IO.Path]::Combine($dossierReglages, 'settings-store.json')
+    [System.IO.File]::WriteAllText($reglage, '{"AutoStart": true, "Autre": {"x": 1}}')
+    $avant = [System.IO.File]::ReadAllBytes($reglage)
+    Verifier ((Get-DemarrageDockerDesktopJed $dossierReglages) -eq $true) 'settings-store.json : AutoStart vrai lu'
+    Verifier ([Convert]::ToBase64String([System.IO.File]::ReadAllBytes($reglage)) -eq [Convert]::ToBase64String($avant)) 'réglage de Docker Desktop non modifié'
+    Remove-Item -LiteralPath $reglage
+    [System.IO.File]::WriteAllText([System.IO.Path]::Combine($dossierReglages, 'settings.json'), '{"autoStart": false}')
+    Verifier ((Get-DemarrageDockerDesktopJed $dossierReglages) -eq $false) 'settings.json (anciennes versions) : autoStart faux lu'
+    Verifier ($null -eq (Get-DemarrageDockerDesktopJed ([System.IO.Path]::Combine($dossierReglages, 'absent')))) 'réglage introuvable : inconnu'
+    $faitsW12 = Get-FaitsSystemeJed -Dossier "$env:SystemDrive\"
+    $controlesW12 = @(Test-PrerequisJed $faitsW12)
+    Verifier ($controlesW12.Count -gt 0) "prérequis relevés ($(@($controlesW12 | ForEach-Object { "$($_.Cle)=$($_.Niveau)" }) -join ', '))"
+} catch { Verifier $false "W12 : $($_.Exception.Message)" }
+
 Terminer

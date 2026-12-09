@@ -154,6 +154,15 @@ dépôt, puis installer.</p>
 <span class="commande">docker --version</span>
 <p class="attendu">Attendu : <code>Docker version 29…</code> (ou plus récent).</p>
 
+<h3 id="docker-demarrage">Docker au démarrage de l'ordinateur</h3>
+<p>Docker démarre en général avec l'ordinateur dès son installation, et J-ed avec lui (sauf après « Arrêter »).
+L'assistant J-ed dit, dans ses prérequis, si c'est réglé. Pour le vérifier :</p>
+<span class="commande">systemctl is-enabled docker</span>
+<p class="attendu">Attendu : <code>enabled</code>. Si la réponse est <code>disabled</code> :</p>
+<span class="commande">sudo systemctl enable docker</span>
+<p class="attendu">Attendu : une ligne « Created symlink… », ou rien. Juste après l'allumage, Docker puis J-ed
+peuvent mettre plusieurs minutes à être prêts : c'est normal, patientez.</p>
+
 <h3 id="docker-proxy">Le proxy du service Docker (seulement derrière un proxy)</h3>
 <p>Le service Docker (le programme qui télécharge les images) a son propre fichier de réglages :</p>
 <span class="commande">printf '{\n  "proxies": {\n    "http-proxy": "http://NOM-DU-PROXY:PORT",\n    "https-proxy": "http://NOM-DU-PROXY:PORT",\n    "no-proxy": "localhost,127.0.0.1"\n  }\n}\n' | sudo tee /etc/docker/daemon.json</span>

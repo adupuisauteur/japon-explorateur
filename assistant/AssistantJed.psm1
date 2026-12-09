@@ -155,6 +155,7 @@ function Get-InstallationJed {
     $res = [pscustomobject]@{
         Dossier = $d; Nom = ''; Port = 8000; Version = ''; DossierSauvegardes = ''; Essai = $false
         Protegee = $false; Valide = $false; Probleme = ''; Etat = 'inconnu'; Ancien = $false; Remplacant = ''
+        Melange = @()   # 2.0.5 (R20) : autres dossiers d'où viennent encore des conteneurs de cette installation
     }
     if (-not (Test-Path -LiteralPath $d -PathType Container)) {
         $res.Probleme = 'dossier introuvable (déplacé ou supprimé ?)'
@@ -255,6 +256,7 @@ function Find-InstallationsJed {
     param([string]$Fichier = (Get-FichierListeJed))
     $dossiers = New-Object System.Collections.Generic.List[string]
     $etats = @{}
+    $groupesDocker = New-Object System.Collections.Generic.List[object]
     $ls = Invoke-DockerJed '' @('compose', 'ls', '-a', '--format', 'json')
     # 2.0.2-rc5 (R22) : si Docker ne répond pas, l'état des installations est inconnu (et non « arrêtée »).
     $dockerMuet = ($ls.Code -ne 0)
@@ -262,12 +264,15 @@ function Find-InstallationsJed {
         $projets = @()
         try { $projets = @(($ls.Texte | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { $projets = @() }
         foreach ($projet in $projets) {
+            $dansProjet = New-Object System.Collections.Generic.List[string]
             foreach ($f in ("$($projet.ConfigFiles)" -split ',')) {
                 if (-not $f.Trim()) { continue }
                 $dossier = Split-Path -Parent $f.Trim()
                 $dossiers.Add($dossier)
                 $etats[(Get-CleCheminJed $dossier)] = "$($projet.Status)"
+                if (-not @($dansProjet | Where-Object { (Get-CleCheminJed $_) -eq (Get-CleCheminJed $dossier) }).Count) { $dansProjet.Add($dossier) }
             }
+            if ($dansProjet.Count -gt 1) { $groupesDocker.Add(@($dansProjet)) }
         }
     }
     foreach ($d in (Read-ListeInstallationsJed $Fichier)) { $dossiers.Add($d) }
@@ -287,8 +292,32 @@ function Find-InstallationsJed {
         }
         $resultat.Add($inst)
     }
+    Set-MelangeJed $resultat $groupesDocker.ToArray()
     Set-AnciensDossiersJed $resultat
     return ,@($resultat | Sort-Object -Property Nom, Dossier)
+}
+
+function Set-MelangeJed {
+    <# 2.0.5 (R20, recette 2.0.4) : quand les conteneurs d'une même installation viennent de plusieurs dossiers
+       (« docker compose up -d » lancé depuis un ancien dossier), Docker les montrait tous « en marche » : deux lignes
+       pour une installation. Une seule reste en service, celle de la version la plus récente ; elle porte la liste
+       des autres dossiers (Melange, avertissement « dossiers mélangés ») ; les autres deviennent « ancien dossier ». #>
+    param($Installations, [object[]]$Groupes = @())
+    foreach ($g in $Groupes) {
+        $cles = @{}
+        foreach ($d in @($g)) { $cles[(Get-CleCheminJed $d)] = $true }
+        $membres = @($Installations | Where-Object { $_.Valide -and $cles.ContainsKey((Get-CleCheminJed $_.Dossier)) })
+        if ($membres.Count -lt 2) { continue }
+        $service = $membres[0]
+        foreach ($m in $membres) { if ((Compare-VersionJed $m.Version $service.Version) -gt 0) { $service = $m } }
+        $autres = @($membres | Where-Object { -not [object]::ReferenceEquals($_, $service) })
+        $service.Melange = @($autres | ForEach-Object { $_.Dossier })
+        foreach ($a in $autres) {
+            $a.Ancien = $true
+            $a.Remplacant = $service.Dossier
+            $a.Etat = "ancien dossier (en service : $($service.Version))"
+        }
+    }
 }
 
 function Set-AnciensDossiersJed {
@@ -337,6 +366,8 @@ function Get-FaitsSystemeJed {
         # 2.0.3 (Linux)
         Linux = $script:SousLinux; Avx = $null; DockerDroits = $null; Root = $null
         PowerShell = "$($PSVersionTable.PSVersion)"
+        # 2.0.5 (lot 3, D5) : Docker en train de démarrer ; Docker démarre-t-il avec l'ordinateur ($null : inconnu).
+        DockerEnDemarrage = $false; DockerAuDemarrage = $null
     }
     if ($faits.Linux) {
         try {
@@ -373,12 +404,22 @@ function Get-FaitsSystemeJed {
         $faits.DockerDemarre = ($info.Code -eq 0)
         # 2.0.3 (Linux) : compte hors du groupe docker (« permission denied … docker.sock »).
         if ($faits.Linux) { $faits.DockerDroits = -not ($info.Texte -match '(?i)permission denied') }
+        if (-not $faits.DockerDemarre) { $faits.DockerEnDemarrage = ((Test-DockerDemarreJed) -eq 'demarre') }
+        if ($faits.Linux) { $faits.DockerAuDemarrage = Get-DemarrageDockerLinuxJed }
+        elseif ($faits.Windows) { $faits.DockerAuDemarrage = Get-DemarrageDockerDesktopJed }
     }
     try {
         $racine = [System.IO.Path]::GetPathRoot([System.IO.Path]::GetFullPath($(if ($Dossier) { $Dossier } else { '.' })))
         $faits.DisqueLibreGo = [Math]::Round((New-Object System.IO.DriveInfo($racine)).AvailableFreeSpace / 1GB, 1)
     } catch { }
     return [pscustomobject]$faits
+}
+
+function Get-FaitJed($Faits, [string]$Nom) {
+    <# Valeur d'un fait, ou $null s'il n'a pas été relevé (mode strict : pas d'erreur pour une propriété absente). #>
+    $p = $Faits.PSObject.Properties[$Nom]
+    if ($p) { return $p.Value }
+    return $null
 }
 
 function Format-NombreJed([double]$Nombre) {
@@ -426,10 +467,20 @@ function Test-PrerequisLinuxJed {
         $c.Add((New-ControleJed 'docker' 'Docker Engine' 'erreur' 'Pas installé.' 'docker' 'Installez Docker Engine depuis le dépôt de Docker (voir « Avant de commencer (Linux) »).'))
     } elseif ($Faits.DockerDroits -eq $false) {
         $c.Add((New-ControleJed 'docker' 'Docker Engine' 'erreur' 'Installé, mais votre compte n''a pas le droit de l''utiliser.' 'groupe-docker' 'Tapez « sudo usermod -aG docker $USER », puis déconnectez-vous et reconnectez-vous (ou redémarrez).'))
+    } elseif (-not $Faits.DockerDemarre -and (Get-FaitJed $Faits 'DockerEnDemarrage')) {
+        $c.Add((New-ControleJed 'docker' 'Docker Engine' 'attention' 'Docker démarre… (après l''allumage, cela peut prendre plusieurs minutes).' 'docker' 'Patientez une minute, puis revenez au menu.'))
     } elseif (-not $Faits.DockerDemarre) {
         $c.Add((New-ControleJed 'docker' 'Docker Engine' 'erreur' 'Installé mais ne répond pas.' 'docker' 'Tapez « sudo systemctl start docker », puis recommencez.'))
     } else {
         $c.Add((New-ControleJed 'docker' 'Docker Engine' 'ok' 'Démarré.' 'docker'))
+    }
+    # 2.0.5 (lot 3, D5) : lecture seule ; rien n'est changé.
+    if ($Faits.DockerInstalle -and $Faits.PSObject.Properties['DockerAuDemarrage']) {
+        if ($Faits.DockerAuDemarrage -eq $true) {
+            $c.Add((New-ControleJed 'demarrage' 'Démarrage avec l''ordinateur' 'ok' 'Docker démarre avec l''ordinateur, et J-ed avec lui (sauf après « Arrêter »).' 'docker-demarrage'))
+        } elseif ($Faits.DockerAuDemarrage -eq $false) {
+            $c.Add((New-ControleJed 'demarrage' 'Démarrage avec l''ordinateur' 'attention' 'Docker ne démarre pas avec l''ordinateur : J-ed non plus.' 'docker-demarrage' 'Si vous le souhaitez : « sudo systemctl enable docker » (aide « Démarrer J-ed avec l''ordinateur »).'))
+        }
     }
     $vps = ConvertTo-VersionJed $Faits.PowerShell
     if ($vps -and $vps -lt [version]'7.4') {
@@ -488,10 +539,22 @@ function Test-PrerequisJed {
     }
     if (-not $Faits.DockerInstalle) {
         $c.Add((New-ControleJed 'docker' 'Docker Desktop' 'erreur' "Pas installé." 'docker'))
+    } elseif (-not $Faits.DockerDemarre -and (Get-FaitJed $Faits 'DockerEnDemarrage')) {
+        $c.Add((New-ControleJed 'docker' 'Docker Desktop' 'attention' "Docker Desktop démarre… (après l'allumage, cela peut prendre plusieurs minutes) : patientez, puis « Actualiser »." 'docker-demarre'))
     } elseif (-not $Faits.DockerDemarre) {
         $c.Add((New-ControleJed 'docker' 'Docker Desktop' 'erreur' "Installé mais pas démarré : lancez Docker Desktop et attendez la baleine immobile." 'docker-demarre'))
     } else {
         $c.Add((New-ControleJed 'docker' 'Docker Desktop' 'ok' 'Démarré.' 'docker'))
+    }
+    # 2.0.5 (lot 3, D5) : lecture seule du réglage de Docker Desktop ; l'assistant ne le change pas.
+    if ($Faits.DockerInstalle -and $Faits.PSObject.Properties['DockerAuDemarrage']) {
+        if ($Faits.DockerAuDemarrage -eq $true) {
+            $c.Add((New-ControleJed 'demarrage' 'Démarrage avec Windows' 'ok' 'Docker Desktop démarre avec la session Windows, et J-ed avec lui (sauf après « Arrêter »).' 'docker-demarre'))
+        } elseif ($Faits.DockerAuDemarrage -eq $false) {
+            $c.Add((New-ControleJed 'demarrage' 'Démarrage avec Windows' 'attention' "Docker Desktop ne démarre pas avec la session Windows : J-ed non plus. Si vous le souhaitez : Docker Desktop, Settings → General, « Start Docker Desktop when you sign in to your computer »." 'docker-demarre'))
+        } else {
+            $c.Add((New-ControleJed 'demarrage' 'Démarrage avec Windows' 'attention' "Inconnu (réglage de Docker Desktop introuvable). Pour le voir : Docker Desktop, Settings → General, « Start Docker Desktop when you sign in to your computer »." 'docker-demarre'))
+        }
     }
     if ($null -eq $Faits.DisqueLibreGo) {
         $c.Add((New-ControleJed 'disque' 'Place sur le disque' 'attention' 'Place libre inconnue : 20 Go sont conseillés.' 'disque'))
@@ -1294,6 +1357,7 @@ function Find-MenageJed {
     $candidats = New-Object System.Collections.Generic.List[object]
     $avis = New-Object System.Collections.Generic.List[string]
     $valides = @($Installations | Where-Object { $_ -and $_.Valide })
+    $services = New-Object System.Collections.Generic.List[object]   # 2.0.5 (lot 3) : pour les modèles d'IA locale
     foreach ($nom in @($valides | ForEach-Object { $_.Nom } | Select-Object -Unique)) {
         $groupe = @($valides | Where-Object { $_.Nom -eq $nom })
         $protegee = @($groupe | Where-Object { $_.Protegee }).Count -gt 0
@@ -1312,6 +1376,7 @@ function Find-MenageJed {
             continue
         } elseif ($c.Dossiers.Count -eq 1) {
             $cleService = Get-CleCheminJed $c.Dossiers[0]
+            $services.Add([pscustomobject]@{ Nom = $nom; Dossier = $c.Dossiers[0]; Protegee = $protegee })
             # Essais Docker du 09/12 : une installation faite ou mise à jour par les scripts n'est pas toujours dans la
             # liste de l'assistant. Une mise à jour range la nouvelle version à côté de l'ancienne : les dossiers
             # voisins du dossier en service qui portent le même nom d'installation sont donc ajoutés au groupe.
@@ -1382,6 +1447,18 @@ function Find-MenageJed {
     }
     $df = Invoke-DockerJed '' @('system', 'df', '--verbose') -SurAttente $SurAttente
     if ($df.Code -eq 0) {
+        # 2.0.5 (lot 3, D6 ; demande de l'utilisateur du 09/12 : « sur une ligne non cochée ») : les modèles d'une
+        # installation qui n'utilise plus l'IA locale. Seule ligne du ménage qui efface des données de Docker : jamais
+        # cochée d'office, et pour de bon (pas de Corbeille pour un volume) ; ils se téléchargent de nouveau.
+        $volumesLus = (Read-DfDockerJed $df.Texte).Volumes
+        foreach ($sv in $services) {
+            $volumeModeles = Get-NomVolumeModelesJed $sv.Nom
+            if (-not $volumesLus.ContainsKey($volumeModeles) -or (Test-IaLocaleJed $sv.Dossier)) { continue }
+            $avertModeles = 'Effacés pour de bon (un volume de Docker ne va pas à la Corbeille) : pour remettre l''IA locale, il faudra les télécharger de nouveau.'
+            if ($sv.Protegee) { $avertModeles = "Installation protégée. $avertModeles" }
+            $candidats.Add([pscustomobject]@{ Type = 'modeles'; Libelle = "Modèles d'IA locale de « $($sv.Nom) », qui ne l'utilise plus : volume $volumeModeles"
+                Cible = $volumeModeles; Taille = $volumesLus[$volumeModeles]; Coche = $false; Nom = $sv.Nom; Avertissement = $avertModeles; Dossier = $sv.Dossier })
+        }
         $cache = (Read-DfDockerJed $df.Texte).Cache
         if ($cache -gt 0) {
             $candidats.Add([pscustomobject]@{ Type = 'cache'; Libelle = 'Cache de construction de Docker (commun à tout l''ordinateur ; la prochaine mise à jour sera plus longue)'
@@ -1439,6 +1516,10 @@ function Invoke-MenageJed {
             $r = Invoke-DockerJed '' @('image', 'rm', $c.Cible) -SurAttente $SurAttente
             $ok = ($r.Code -eq 0)
             if (-not $ok) { $detail = "$($r.Texte)".Trim() }
+        } elseif ($c.Type -eq 'modeles') {
+            $r = Remove-ModelesIaJed $c.Nom $c.Dossier -SurAttente $SurAttente
+            $ok = $r.Ok
+            $detail = $r.Message
         } elseif ($c.Type -eq 'cache') {
             $r = Invoke-DockerJed '' @('builder', 'prune', '--force') -SurAttente $SurAttente
             $ok = ($r.Code -eq 0)
@@ -1449,6 +1530,7 @@ function Invoke-MenageJed {
             if ($c.Taille -gt 0) { $res.Gagne += $c.Taille }
             $quoi = 'enlevé'
             if ($c.Type -eq 'dossier') { $quoi = 'envoyé à la Corbeille' }
+            if ($c.Type -eq 'modeles') { $quoi = 'effacés' }
             & $noter "OK : $($c.Libelle) — $quoi ($(Format-TailleJed $c.Taille))"
         } else {
             $res.Echecs++
@@ -1456,7 +1538,9 @@ function Invoke-MenageJed {
             & $noter "PAS FAIT : $($c.Libelle) — $detail"
         }
     }
-    & $noter "Place gagnée : environ $(Format-TailleJed $res.Gagne). Sauvegardes et données dans Docker : non touchées."
+    $donnees = 'Sauvegardes et données dans Docker : non touchées.'
+    if (@($Candidats | Where-Object { $_.Coche -and $_.Type -eq 'modeles' }).Count) { $donnees = 'Sauvegardes et données de J-ed dans Docker : non touchées (seuls les modèles d''IA locale cochés ont été effacés).' }
+    & $noter "Place gagnée : environ $(Format-TailleJed $res.Gagne). $donnees"
     $res.Lignes = @($lignes)
     return $res
 }
@@ -2758,6 +2842,326 @@ function Start-ModeReseauJed {
     if ($res.Journal) { $lignes.Add("Détail complet de l'opération (sortie de Docker) : $($res.Journal)") }
     $res.Message = $lignes -join "`n"
     return $res
+}
+
+function Stop-ModeReseauJed {
+    <# 2.0.5 (R28, recette 2.0.4) : « Revenir au mode local » comme l'ouverture (R2) : toute la sortie de Docker va
+       dans le journal reseau-local-<date>.log du dossier de l'installation ; $SurLigne n'en reçoit qu'un résumé.
+       Renvoie le résultat de Close-ModeReseauJed (Ok, Message, CopieEnv) avec Journal ; le message dit où est le
+       journal. #>
+    param($Installation, [scriptblock]$SurAttente, [scriptblock]$SurLigne)
+    # Noms propres à cette fonction : le bloc ci-dessous est appelé plus bas dans la pile (voir Start-ModeReseauJed).
+    $retourAffiche = $SurLigne
+    $retourVu = @{}
+    $retourJournal = New-JournalOperationJed $Installation.Dossier 'reseau-local' "Revenir au mode local : « $($Installation.Nom) »"
+    $retourEncodage = New-Object System.Text.UTF8Encoding($true)
+    $SurLigne = {
+        param($l)
+        if ($retourJournal) { try { [System.IO.File]::AppendAllText($retourJournal, "$l`r`n", $retourEncodage) } catch { } }
+        $visible = Get-LigneVisibleDockerJed $l $retourVu
+        if ($null -ne $visible -and $retourAffiche) { & $retourAffiche $visible }
+    }
+    $c = Close-ModeReseauJed $Installation -SurAttente $SurAttente -SurLigne $SurLigne
+    if ($retourJournal) {
+        try { [System.IO.File]::AppendAllText($retourJournal, "$($c.Message)`r`n", $retourEncodage) } catch { }
+        $c.Message += "`nDétail complet de l'opération (sortie de Docker) : $retourJournal"
+    }
+    $c | Add-Member -NotePropertyName Journal -NotePropertyValue $retourJournal -Force
+    return $c
+}
+
+# --- IA locale : ajouter ou retirer (2.0.5, lot 3 ; R16, R19, R20, D6) ------------------------------------------
+# Sur le modèle du réseau local : copie du .env, seule la ligne COMPOSE_PROFILES changée, J-ed relancé depuis le
+# dossier EN SERVICE (celui que Docker désigne, R19), journal complet, résumé à l'écran, retour à la copie en cas
+# d'échec. Retirer l'IA locale garde ses modèles (D6) : le ménage peut les enlever, ligne non cochée d'office.
+
+function Test-IaLocaleJed([string]$Dossier) {
+    <# Vrai si « ollama » figure dans la ligne COMPOSE_PROFILES du .env de ce dossier. #>
+    if (-not $Dossier) { return $false }
+    $f = Join-CheminJed $Dossier '.env'
+    if (-not (Test-Path -LiteralPath $f)) { return $false }
+    return (@("$((Read-EnvJed $f)['COMPOSE_PROFILES'])" -split ',' | ForEach-Object { $_.Trim() }) -contains 'ollama')
+}
+
+function Get-NomVolumeModelesJed([string]$Nom) {
+    <# Volume Docker des modèles d'IA locale d'une installation (projet Compose $Nom). #>
+    return "$($Nom)_ollama-models"
+}
+
+function Get-TailleVolumeJed([string]$Volume, [scriptblock]$SurAttente) {
+    <# Taille d'un volume Docker (octets) d'après « docker system df --verbose » ; -2 s'il n'existe pas ; -1 si
+       Docker ne répond pas. #>
+    $df = Invoke-DockerJed '' @('system', 'df', '--verbose') -SurAttente $SurAttente
+    if ($df.Code -ne 0) { return [int64]-1 }
+    $lu = Read-DfDockerJed $df.Texte
+    if (-not $lu.Volumes.ContainsKey($Volume)) { return [int64]-2 }
+    return [int64]$lu.Volumes[$Volume]
+}
+
+function Get-DossierServiceJed {
+    <# R19 : dossier en service d'une installation, celui que Docker désigne (étiquette working_dir de ses
+       conteneurs) ; sans aucun conteneur, le dossier choisi. Ok = $false si Docker ne répond pas, ou si les
+       conteneurs viennent de plusieurs dossiers (R20 : Melange, la liste de ces dossiers). #>
+    param($Installation, [scriptblock]$SurAttente)
+    $res = [pscustomobject]@{ Ok = $false; Dossier = ''; Melange = @(); Raison = ''; Conteneurs = 0 }
+    $c = Get-DossiersConteneursJed $Installation.Nom -SurAttente $SurAttente
+    if (-not $c.Ok) {
+        $res.Raison = "Docker ne répond pas. Si l'ordinateur vient de démarrer, Docker peut mettre plusieurs minutes à être prêt : recommencez un peu plus tard."
+        return $res
+    }
+    $res.Conteneurs = $c.Conteneurs
+    if ($c.Dossiers.Count -gt 1) {
+        $res.Melange = @($c.Dossiers)
+        $res.Raison = "Les conteneurs de « $($Installation.Nom) » viennent de plusieurs dossiers (dossiers mélangés) :`n   " +
+            ($c.Dossiers -join "`n   ") + "`nRemettez-les d'abord en ordre : choisissez cette installation dans la liste, l'assistant le propose."
+        return $res
+    }
+    if ($c.Dossiers.Count -eq 1) { $res.Dossier = $c.Dossiers[0] } else { $res.Dossier = $Installation.Dossier }
+    if (-not (Test-Path -LiteralPath (Join-CheminJed $res.Dossier '.env'))) {
+        $res.Raison = "Le dossier en service (désigné par Docker) est introuvable ou n'a pas de fichier .env : $($res.Dossier)"
+        return $res
+    }
+    $res.Ok = $true
+    return $res
+}
+
+function Test-EnMarcheJed([string]$Dossier, [scriptblock]$SurAttente) {
+    <# Vrai si au moins un service de l'installation de ce dossier tourne. #>
+    $r = Invoke-DockerJed $Dossier @('compose', 'ps', '--services', '--status', 'running') -SurAttente $SurAttente
+    return ($r.Code -eq 0 -and "$($r.Texte)".Trim().Length -gt 0)
+}
+
+function Set-IaLocaleJed {
+    <# Ajoute ($Activer) ou retire l'IA locale d'une installation. Renvoie Ok, Niveau, Message, Journal, CopieEnv,
+       Dossier (en service), Modeles (taille du volume des modèles après un retrait ; -2 : absent ; -1 : inconnue).
+       Journal « ia-locale-<date>.log » dans le dossier en service ; $SurLigne n'en reçoit qu'un résumé. #>
+    param($Installation, [bool]$Activer, [scriptblock]$SurAttente, [scriptblock]$SurLigne, [scriptblock]$SurEtape)
+    $res = [pscustomobject]@{ Ok = $false; Niveau = 'erreur'; Message = ''; Journal = ''; CopieEnv = ''; Dossier = ''; Modeles = [int64]-1 }
+    $s = Get-DossierServiceJed $Installation -SurAttente $SurAttente
+    if (-not $s.Ok) { $res.Message = $s.Raison; return $res }
+    $d = $s.Dossier
+    $res.Dossier = $d
+    $f = Join-CheminJed $d '.env'
+    $quoi = 'retirer'
+    if ($Activer) { $quoi = 'ajouter' }
+    if ((Test-IaLocaleJed $d) -eq $Activer) {
+        $res.Ok = $true
+        $res.Niveau = 'ok'
+        if ($Activer) { $res.Message = "L'IA locale fait déjà partie de « $($Installation.Nom) » : rien n'a été changé." }
+        else { $res.Message = "L'IA locale ne fait pas partie de « $($Installation.Nom) » : rien n'a été changé." }
+        return $res
+    }
+    $iaAffiche = $SurLigne
+    $iaVu = @{}
+    $iaJournal = New-JournalOperationJed $d 'ia-locale' "IA locale : $quoi, « $($Installation.Nom) »"
+    $iaEncodage = New-Object System.Text.UTF8Encoding($true)
+    $res.Journal = $iaJournal
+    $SurLigne = {
+        param($l)
+        if ($iaJournal) { try { [System.IO.File]::AppendAllText($iaJournal, "$l`r`n", $iaEncodage) } catch { } }
+        $visible = Get-LigneVisibleDockerJed $l $iaVu
+        if ($null -ne $visible -and $iaAffiche) { & $iaAffiche $visible }
+    }
+    $avant = "$((Read-EnvJed $f)['COMPOSE_PROFILES'])"
+    if ($Activer) { $apres = Get-ProfilsJed $avant -Ajouter 'ollama' } else { $apres = Get-ProfilsJed $avant -Retirer 'ollama' }
+    $enMarche = Test-EnMarcheJed $d -SurAttente $SurAttente
+    & $SurLigne "Dossier en service (désigné par Docker) : $d"
+    & $SurLigne "COMPOSE_PROFILES : « $avant » → « $apres »"
+    $res.CopieEnv = Set-LignesEnvJed $f ([ordered]@{ COMPOSE_PROFILES = $apres }) -Suffixe 'avant-ia-locale'
+    & $SurLigne "Copie du fichier .env d'avant : $($res.CopieEnv)"
+    $echec = ''
+    if (-not $Activer) {
+        if ($SurEtape) { & $SurEtape 'Arrêt de l''IA locale…' }
+        # Le conteneur « ollama » est arrêté et retiré ; son volume (les modèles) est gardé (D6).
+        $rm = Invoke-DockerJed $d @('compose', '--profile', 'ollama', 'rm', '-s', '-f', 'ollama') -SurAttente $SurAttente -SurLigne $SurLigne
+        if ($rm.Code -ne 0) { $echec = "L'IA locale n'a pas pu être arrêtée." }
+    }
+    if (-not $echec -and $enMarche) {
+        if ($SurEtape) {
+            if ($Activer) { & $SurEtape 'Démarrage de l''IA locale (la première fois, Docker télécharge son image, plus d''un Go : plusieurs minutes)…' }
+            else { & $SurEtape 'J-ed redémarre sans l''IA locale…' }
+        }
+        $up = Invoke-DockerJed $d @('compose', 'up', '-d') -SurAttente $SurAttente -SurLigne $SurLigne
+        if ($up.Code -ne 0) { $echec = "J-ed n'a pas redémarré avec ce réglage." }
+    }
+    if ($echec) {
+        # Retour à la copie : le .env redevient exactement celui d'avant, et J-ed est relancé comme avant.
+        $remis = $false
+        try { Copy-Item -LiteralPath $res.CopieEnv -Destination $f -Force -ErrorAction Stop; Protect-FichierSecretJed $f; $remis = $true } catch { }
+        if ($remis -and $enMarche) { $null = Invoke-DockerJed $d @('compose', 'up', '-d') -SurAttente $SurAttente -SurLigne $SurLigne }
+        $lignes = @($echec)
+        if ($remis) { $lignes += "Le fichier .env a été remis comme avant (copie : $($res.CopieEnv))." }
+        else { $lignes += "Le fichier .env n'a pas pu être remis comme avant : remettez vous-même la copie $($res.CopieEnv) à la place de .env." }
+        if ($iaJournal) { $lignes += "Détail complet (sortie de Docker) : $iaJournal" }
+        $res.Message = $lignes -join "`n"
+        & $SurLigne $res.Message
+        return $res
+    }
+    $lignes = New-Object System.Collections.Generic.List[string]
+    $res.Ok = $true
+    $res.Niveau = 'ok'
+    if ($Activer) {
+        $lignes.Add("L'IA locale fait maintenant partie de « $($Installation.Nom) ».")
+        if ($enMarche) { $lignes.Add('Elle est démarrée.') }
+        else { $lignes.Add('J-ed est arrêté : elle démarrera avec lui (« Démarrer »).') }
+        $lignes.Add('Pour vous en servir : dans J-ed, Traduction → Moteurs locaux, section « IA locale », choisissez et téléchargez un modèle.')
+        $lignes.Add('Un modèle moyen occupe environ 4 Go de mémoire pendant un résumé : sur un ordinateur modeste, prenez un petit modèle.')
+    } else {
+        $lignes.Add("L'IA locale ne fait plus partie de « $($Installation.Nom) » : J-ed fonctionne sans elle.")
+        $res.Modeles = Get-TailleVolumeJed (Get-NomVolumeModelesJed $Installation.Nom) -SurAttente $SurAttente
+        if ($res.Modeles -ge 0) {
+            $lignes.Add("Ses modèles sont gardés ($(Format-TailleJed $res.Modeles)) : si vous remettez l'IA locale, elle les retrouve.")
+            $lignes.Add('Pour libérer cette place : « Faire du ménage », ligne des modèles d''IA locale (à cocher vous-même).')
+        }
+    }
+    $lignes.Add("Copie du fichier .env d'avant : $($res.CopieEnv)")
+    & $SurLigne ($lignes -join "`n")
+    if ($iaJournal) { $lignes.Add("Détail complet de l'opération (sortie de Docker) : $iaJournal") }
+    $res.Message = $lignes -join "`n"
+    return $res
+}
+
+function Get-InstallationMelangeeJed($Installations) {
+    <# R20 : installation de la liste (en service) dont les conteneurs viennent aussi d'autres dossiers, ou $null. #>
+    foreach ($i in @($Installations)) { if ($i -and $i.Valide -and @($i.Melange).Count -gt 0) { return $i } }
+    return $null
+}
+
+function Repair-MelangeJed {
+    <# R20 (recette 2.0.4) : un « docker compose up -d » lancé depuis un ancien dossier y rattache des conteneurs ;
+       un conteneur non recréé (par exemple « ollama ») garde l'étiquette de son dossier d'origine. Remise en ordre
+       depuis le dossier en service de $Installation : les conteneurs des services facultatifs que ce dossier
+       n'utilise pas (IA locale, relais du réseau local) sont retirés (leurs volumes sont gardés), puis tous les
+       conteneurs sont recréés depuis ce dossier (« up -d --force-recreate »). Données intactes. Journal
+       « remise-en-ordre-<date>.log ». Renvoie Ok, Message, Journal. #>
+    param($Installation, [scriptblock]$SurAttente, [scriptblock]$SurLigne)
+    $res = [pscustomobject]@{ Ok = $false; Message = ''; Journal = '' }
+    $d = $Installation.Dossier
+    $ordreAffiche = $SurLigne
+    $ordreVu = @{}
+    $ordreJournal = New-JournalOperationJed $d 'remise-en-ordre' "Remise en ordre des conteneurs : « $($Installation.Nom) »"
+    $ordreEncodage = New-Object System.Text.UTF8Encoding($true)
+    $res.Journal = $ordreJournal
+    $SurLigne = {
+        param($l)
+        if ($ordreJournal) { try { [System.IO.File]::AppendAllText($ordreJournal, "$l`r`n", $ordreEncodage) } catch { } }
+        $visible = Get-LigneVisibleDockerJed $l $ordreVu
+        if ($null -ne $visible -and $ordreAffiche) { & $ordreAffiche $visible }
+    }
+    & $SurLigne "Dossier en service : $d"
+    $profils = @("$((Read-EnvJed (Join-CheminJed $d '.env'))['COMPOSE_PROFILES'])" -split ',' | ForEach-Object { $_.Trim() })
+    foreach ($facultatif in @(@('ollama', 'ollama'), @('reseau', 'caddy'))) {
+        if ($profils -contains $facultatif[0]) { continue }
+        $null = Invoke-DockerJed $d @('compose', '--profile', $facultatif[0], 'rm', '-s', '-f', $facultatif[1]) -SurAttente $SurAttente -SurLigne $SurLigne
+    }
+    $up = Invoke-DockerJed $d @('compose', 'up', '-d', '--force-recreate') -SurAttente $SurAttente -SurLigne $SurLigne
+    $apres = Get-DossiersConteneursJed $Installation.Nom -SurAttente $SurAttente
+    $lignes = @()
+    if ($up.Code -ne 0) {
+        $lignes += "J-ed n'a pas redémarré depuis $d."
+    } elseif ($apres.Ok -and $apres.Dossiers.Count -le 1) {
+        $res.Ok = $true
+        $lignes += "Remis en ordre : tous les conteneurs de « $($Installation.Nom) » viennent maintenant de $d. Données intactes."
+    } else {
+        $lignes += "Des conteneurs viennent encore d'un autre dossier : $(@($apres.Dossiers) -join ' ; ')."
+    }
+    & $SurLigne ($lignes -join "`n")
+    if ($ordreJournal) { $lignes += "Détail complet (sortie de Docker) : $ordreJournal" }
+    $res.Message = $lignes -join "`n"
+    return $res
+}
+
+function Remove-ModelesIaJed {
+    <# 2.0.5 (lot 3, D6) : efface le volume des modèles d'IA locale de l'installation $Nom, seulement si son dossier en
+       service ($Dossier) n'utilise plus l'IA locale et si aucun conteneur ne s'en sert. Le seul effacement de volume
+       de l'assistant : nom fixe (<nom>_ollama-models), jamais forcé. Renvoie Ok, Message. #>
+    param([string]$Nom, [string]$Dossier, [scriptblock]$SurAttente)
+    $res = [pscustomobject]@{ Ok = $false; Message = '' }
+    $volume = Get-NomVolumeModelesJed $Nom
+    if (-not $Nom -or (Test-IaLocaleJed $Dossier)) { $res.Message = 'l''IA locale fait de nouveau partie de cette installation : modèles gardés'; return $res }
+    $ps = Invoke-DockerJed '' @('ps', '-a', '-q', '--filter', "volume=$volume") -SurAttente $SurAttente
+    if ($ps.Code -ne 0) { $res.Message = 'Docker ne répond pas : modèles gardés'; return $res }
+    if ("$($ps.Texte)".Trim()) { $res.Message = 'un conteneur se sert encore de ces modèles : gardés'; return $res }
+    $r = Invoke-DockerJed '' @('volume', 'rm', $volume) -SurAttente $SurAttente
+    $res.Ok = ($r.Code -eq 0)
+    if (-not $res.Ok) { $res.Message = "$($r.Texte)".Trim() }
+    return $res
+}
+
+function Get-CommandeRemiseEnOrdreJed([string]$Dossier) {
+    <# R20 : la correction à la main, pour l'aide et les messages (une commande, depuis le dossier en service). #>
+    return "docker compose --project-directory `"$Dossier`" -f `"$(Join-CheminJed $Dossier 'docker-compose.yml')`" up -d --force-recreate"
+}
+
+# --- Démarrer avec l'ordinateur (2.0.5, lot 3 ; D5) ---------------------------------------------------------------
+# L'assistant dit seulement si c'est réglé (lecture seule) ; il ne change pas les réglages de Docker Desktop.
+
+function Get-DemarrageDockerDesktopJed([string]$DossierReglages = '') {
+    <# Docker Desktop démarre-t-il avec la session Windows ? $true, $false, ou $null (réglage introuvable). Lit
+       %APPDATA%\Docker\settings-store.json (versions récentes), sinon settings.json (anciennes) : clé AutoStart. #>
+    if (-not $DossierReglages) {
+        if (-not $env:APPDATA) { return $null }
+        $DossierReglages = Join-CheminJed $env:APPDATA 'Docker'
+    }
+    foreach ($nom in @('settings-store.json', 'settings.json')) {
+        $f = Join-CheminJed $DossierReglages $nom
+        if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { continue }
+        try { $json = [System.IO.File]::ReadAllText($f) | ConvertFrom-Json } catch { continue }
+        foreach ($cle in @('AutoStart', 'autoStart')) {
+            $p = $json.PSObject.Properties[$cle]
+            if ($p -and $p.Value -is [bool]) { return [bool]$p.Value }
+        }
+    }
+    return $null
+}
+
+function Get-DemarrageDockerLinuxJed {
+    <# Docker Engine démarre-t-il avec l'ordinateur (systemctl is-enabled docker) ? $true, $false, ou $null. #>
+    if (-not (Get-Command systemctl -ErrorAction SilentlyContinue)) { return $null }
+    $ErrorActionPreference = 'Continue'   # voir Invoke-DockerJed (Windows PowerShell 5.1)
+    $t = "$(& systemctl is-enabled docker 2>$null)".Trim()
+    if ($t -eq 'enabled') { return $true }
+    if ($t -in @('disabled', 'masked')) { return $false }
+    return $null
+}
+
+function Test-DockerDemarreJed {
+    <# 'pret' si Docker répond ; 'demarre' s'il est en train de démarrer (Windows : Docker Desktop est lancé ; Linux :
+       service docker « activating ») ; sinon 'arrete' ; 'absent' sans commande docker. #>
+    param([scriptblock]$SurAttente)
+    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { return 'absent' }
+    $info = Invoke-DockerJed '' @('info') -SurAttente $SurAttente
+    if ($info.Code -eq 0) { return 'pret' }
+    if ($info.Texte -match '(?i)permission denied') { return 'arrete' }
+    if ($script:SousLinux) {
+        if (Get-Command systemctl -ErrorAction SilentlyContinue) {
+            $ErrorActionPreference = 'Continue'
+            $t = "$(& systemctl is-active docker 2>$null)".Trim()
+            if ($t -in @('activating', 'reloading')) { return 'demarre' }
+        }
+        return 'arrete'
+    }
+    if (Get-Process -Name 'Docker Desktop', 'com.docker.backend' -ErrorAction SilentlyContinue) { return 'demarre' }
+    return 'arrete'
+}
+
+function Wait-DockerJed {
+    <# D5 (remarque de l'utilisateur : le démarrage de Docker peut être long) : attend que Docker réponde, au plus
+       $Secondes, tant qu'il est en train de démarrer. Renvoie l'état final (Test-DockerDemarreJed). $SurAttente est
+       appelé souvent (la fenêtre reste vivante) ; $SurEtape reçoit le temps écoulé. #>
+    param([int]$Secondes = 300, [scriptblock]$SurAttente, [scriptblock]$SurEtape)
+    $debut = [DateTime]::Now
+    while ($true) {
+        $etat = Test-DockerDemarreJed -SurAttente $SurAttente
+        if ($etat -ne 'demarre') { return $etat }
+        $ecoule = [int]([DateTime]::Now - $debut).TotalSeconds
+        if ($ecoule -ge $Secondes) { return $etat }
+        if ($SurEtape) { & $SurEtape "Docker démarre… ($ecoule s ; après l'allumage, cela peut prendre plusieurs minutes)" }
+        for ($k = 0; $k -lt 20; $k++) {
+            Start-Sleep -Milliseconds 250
+            if ($SurAttente) { & $SurAttente }
+        }
+    }
 }
 
 # --- Clés d'API après une restauration (2.0.4, lot 1) ----------------------------------------------------

@@ -335,10 +335,13 @@ function Update-ListeJed {
             if ($s) { $sauvegarde = $s.Texte } elseif ($i.DossierSauvegardes) { $sauvegarde = 'aucune' }
             [void]$item.SubItems.Add($i.Version)
             [void]$item.SubItems.Add("$($i.Port)")
-            [void]$item.SubItems.Add($i.Etat)
+            $etatAffiche = $i.Etat
+            if (@($i.Melange).Count) { $etatAffiche = "$($i.Etat) — dossiers mélangés" }   # 2.0.5 (R20)
+            [void]$item.SubItems.Add($etatAffiche)
             [void]$item.SubItems.Add($sauvegarde)
             if ($i.Etat -eq 'en marche') { $item.ForeColor = $script:Couleurs['ok'] }
             if ($s -and $s.Jours -gt 7) { $item.BackColor = $script:Fonds['attention'] }
+            if (@($i.Melange).Count) { $item.BackColor = $script:Fonds['attention'] }
         } else {
             [void]$item.SubItems.Add('?')
             [void]$item.SubItems.Add('')
@@ -375,6 +378,26 @@ function Get-ChoixJed {
             "Les deux dossiers utilisent les mêmes données : démarrer ou mettre à jour l'ancien dossier remplacerait la version en service. " +
             "Choisissez plutôt l'autre ligne de la liste.`n`nContinuer quand même avec l'ancien dossier ?"
         if (-not (Confirm-ChoixJed $texte 'Ancien dossier')) { return $null }
+    }
+    if (@($i.Melange).Count) {
+        # 2.0.5 (R20, recette 2.0.4) : des conteneurs de cette installation viennent d'un autre dossier (un
+        # « docker compose up -d » lancé depuis un ancien dossier). La remise en ordre est proposée d'abord.
+        $texte = "Des conteneurs de « $($i.Nom) » viennent d'un autre dossier que son dossier en service (dossiers mélangés) :`n" +
+            (@($i.Melange) -join "`n") + "`n`nDossier en service : $($i.Dossier)`n`n" +
+            "Remettre en ordre maintenant ? Les conteneurs sont recréés depuis le dossier en service (une à deux minutes) ; " +
+            "les données ne sont pas touchées.`n`nOui : remettre en ordre (conseillé). Non : continuer sans remettre en ordre."
+        if (Confirm-ChoixJed $texte 'Dossiers mélangés') {
+            $aRemettre = $i
+            [void](Start-OperationJed "Remettre en ordre : « $($i.Nom) »" {
+                param($surLigne, $surAttente, $surEtape)
+                & $surEtape 'Remise en ordre (conteneurs recréés depuis le dossier en service)…'
+                $r = Repair-MelangeJed $aRemettre -SurAttente $surAttente -SurLigne $surLigne
+                if ($r.Ok) { return New-ResultatJed 'ok' 'Remis en ordre' $r.Message $r.Journal $null }
+                return Add-ExplicationJed (New-ResultatJed 'erreur' 'Remise en ordre incomplète' $r.Message $r.Journal $null) @($r.Message)
+            })
+            Update-ListeJed
+            return $null
+        }
     }
     return $i
 }
@@ -970,7 +993,7 @@ function Show-RestaurationJed {
         $surReprise = {
             param($origine)
             return Confirm-ChoixJed ("Des clés d'API de cette sauvegarde ne sont pas lisibles dans « $($cible.Nom) ».`n`n" +
-                "Elles viennent de « $($origine.Nom) ». Reprendre sa clé de chiffrement ?`n`n" +
+                "« $($origine.Nom) » sait les lire (même clé de chiffrement). Reprendre sa clé de chiffrement ?`n`n" +
                 "Oui (conseillé) : les clés d'API restent utilisables, personne n'a rien à ressaisir. Une copie du fichier .env " +
                 "est gardée.`nNon : chaque utilisateur concerné sera prévenu de ressaisir ses clés.") 'Clés d''API'
         }
@@ -1117,7 +1140,7 @@ function Start-SauvegardeJed {
 }
 
 function Show-MaintenanceJed {
-    $f = New-FenetreJed 'Opérations de maintenance' 620 516
+    $f = New-FenetreJed 'Opérations de maintenance' 620 562
     $f.Controls.Add((New-EtiquetteJed 'Pour l''installation choisie dans la liste :' 16 14 570 24))
     $bSauver = New-BoutonJed 'Créer une sauvegarde' 16 46 270 36
     $bDossier = New-BoutonJed 'Dossier des sauvegardes' 296 46 290 36
@@ -1139,12 +1162,15 @@ function Show-MaintenanceJed {
     # 2.0.5 (lot 2) : faire du ménage (anciens dossiers à la Corbeille, images inutilisées, cache de Docker).
     $bMenage = New-BoutonJed 'Faire du ménage…' 306 276 280 36
     $bMenage.Add_Click({ Show-MenageJed })
-    $note = New-EtiquetteJed 'Restaurer : choisissez d''abord, dans la liste, l''installation dont vient la sauvegarde (son dossier des sauvegardes s''ouvre). Réinitialiser l''essai : seulement une installation d''essai. Exporter / Importer : passer J-ed sur un autre ordinateur. Place occupée : rien n''est modifié. Ménage : une liste à cocher, rien n''est fait sans votre accord.' 16 324 570 76
+    # 2.0.5 (lot 3, R16) : ajouter ou retirer l'IA locale (Ollama), comme le mode réseau.
+    $bIa = New-BoutonJed 'IA locale : ajouter ou retirer' 16 322 570 36
+    $bIa.Add_Click({ Show-IaLocaleJed })
+    $note = New-EtiquetteJed 'Restaurer : choisissez d''abord, dans la liste, l''installation dont vient la sauvegarde (son dossier des sauvegardes s''ouvre). Réinitialiser l''essai : seulement une installation d''essai. Exporter / Importer : passer J-ed sur un autre ordinateur. Place occupée : rien n''est modifié. Ménage : une liste à cocher, rien n''est fait sans votre accord.' 16 370 570 76
     $bRestaurer.Add_Click({ Show-RestaurationJed })
     $bMotDePasse.Add_Click({ Show-MotDePasseJed })
     $bMigration.Add_Click({ Start-VerificationMigrationJed })
     $bEssai.Add_Click({ Start-ReinitialisationJed })
-    $bFermer = New-BoutonJed 'Fermer' 416 416 170
+    $bFermer = New-BoutonJed 'Fermer' 416 462 170
     $bFermer.Add_Click({ $f.Close() })
     $bSauver.Add_Click({ Start-SauvegardeJed })
     $bDossier.Add_Click({
@@ -1156,8 +1182,47 @@ function Show-MaintenanceJed {
         }
         Open-DossierJed $i.DossierSauvegardes
     })
-    $f.Controls.AddRange(@($bSauver, $bDossier, $bRestaurer, $bMotDePasse, $bMigration, $bEssai, $bReseau, $bExporter, $bImporter, $bPlace, $bMenage, $note, $bFermer))
+    $f.Controls.AddRange(@($bSauver, $bDossier, $bRestaurer, $bMotDePasse, $bMigration, $bEssai, $bReseau, $bExporter, $bImporter, $bPlace, $bMenage, $bIa, $note, $bFermer))
     [void]$f.ShowDialog()
+}
+
+function Show-IaLocaleJed {
+    <# 2.0.5 (lot 3, R16, R19, D6) : ajouter ou retirer l'IA locale de l'installation choisie, depuis son dossier en
+       service (celui que Docker désigne). Confirmation, puis Set-IaLocaleJed dans la fenêtre de déroulement. #>
+    $i = Get-ChoixJed
+    if (-not $i) { return }
+    $attenteIa = { [System.Windows.Forms.Application]::DoEvents() }
+    $s = Get-DossierServiceJed $i -SurAttente $attenteIa
+    if (-not $s.Ok) { Show-ErreurJed $s.Raison 'IA locale'; return }
+    $active = Test-IaLocaleJed $s.Dossier
+    if (-not $active) {
+        $texte = "Ajouter l'IA locale (Ollama) à « $($i.Nom) » ?`n`n" +
+            "Ce qui sera fait : une copie du fichier .env, « ollama » ajouté à sa ligne COMPOSE_PROFILES, puis J-ed relancé " +
+            "depuis son dossier en service :`n$($s.Dossier)`n`n" +
+            "La première fois, Docker télécharge l'image d'Ollama (plus d'un Go : plusieurs minutes). Ensuite, dans J-ed, " +
+            "Traduction → Moteurs locaux, choisissez et téléchargez un modèle. Un modèle moyen occupe environ 4 Go de mémoire pendant un résumé."
+    } else {
+        $taille = Get-TailleVolumeJed (Get-NomVolumeModelesJed $i.Nom) -SurAttente $attenteIa
+        $modeles = 'Ses modèles sont gardés'
+        if ($taille -ge 0) { $modeles += " ($(Format-TailleJed $taille))" }
+        $texte = "Retirer l'IA locale de « $($i.Nom) » ?`n`n" +
+            "Ce qui sera fait : une copie du fichier .env, « ollama » retiré de sa ligne COMPOSE_PROFILES, l'IA locale arrêtée, " +
+            "puis J-ed relancé depuis son dossier en service :`n$($s.Dossier)`n`n" +
+            "$modeles : si vous la remettez, elle les retrouve. Pour libérer cette place plus tard : « Faire du ménage »."
+    }
+    if (-not (Confirm-ChoixJed $texte 'IA locale')) { return }
+    $iaInstallation = $i
+    $iaActiver = (-not $active)
+    $titreIa = "Retirer l'IA locale : « $($i.Nom) »"
+    if ($iaActiver) { $titreIa = "Ajouter l'IA locale : « $($i.Nom) »" }
+    [void](Start-OperationJed $titreIa {
+        param($surLigne, $surAttente, $surEtape)
+        & $surEtape 'Modification du réglage (copie du fichier .env gardée)…'
+        $r = Set-IaLocaleJed $iaInstallation $iaActiver -SurAttente $surAttente -SurLigne $surLigne -SurEtape $surEtape
+        if ($r.Ok) { return New-ResultatJed 'ok' 'IA locale' $r.Message $r.Journal $null }
+        return Add-ExplicationJed (New-ResultatJed 'erreur' 'IA locale : rien n''a changé' $r.Message $r.Journal $null) @($r.Message)
+    })
+    Update-ListeJed
 }
 
 function Show-MenageJed {
@@ -1178,7 +1243,7 @@ function Show-MenageJed {
         return
     }
     $f = New-FenetreJed 'Faire du ménage' 820 600
-    $intro = New-EtiquetteJed 'Cochez ce que vous voulez enlever. Les dossiers vont à la Corbeille (récupérables). Jamais enlevés : les sauvegardes, les données dans Docker, le dossier en service.' 16 12 770 44
+    $intro = New-EtiquetteJed 'Cochez ce que vous voulez enlever. Les dossiers vont à la Corbeille (récupérables). Jamais enlevés : les sauvegardes, les données de J-ed dans Docker, le dossier en service (les modèles d''IA locale seulement si vous cochez leur ligne).' 16 12 770 44
     $liste = New-Object System.Windows.Forms.CheckedListBox
     $liste.Location = New-Object System.Drawing.Point(16, 60)
     $liste.Size = New-Object System.Drawing.Size(770, 250)
@@ -1217,7 +1282,12 @@ function Show-MenageJed {
         $n = 0
         for ($k = 0; $k -lt $cands.Count; $k++) { $cands[$k].Coche = $liste.GetItemChecked($k); if ($cands[$k].Coche) { $n++ } }
         if (-not $n) { Show-InfoJed 'Aucune ligne cochée : rien n''est fait.' 'Faire du ménage'; return }
-        if (-not (Confirm-ChoixJed "Enlever les $n ligne(s) cochée(s) ? Les dossiers vont à la Corbeille." 'Faire du ménage')) { return }
+        $question = "Enlever les $n ligne(s) cochée(s) ? Les dossiers vont à la Corbeille."
+        # 2.0.5 (lot 3, D6) : les modèles d'IA locale, eux, sont effacés pour de bon.
+        if (@($cands | Where-Object { $_.Coche -and $_.Type -eq 'modeles' }).Count) {
+            $question += "`n`nAttention : les modèles d'IA locale cochés sont effacés pour de bon (ils se téléchargent de nouveau si besoin)."
+        }
+        if (-not (Confirm-ChoixJed $question 'Faire du ménage')) { return }
         $f.Tag = 'faire'
         $f.Close()
     })
@@ -1266,7 +1336,7 @@ function Start-CompteRenduJed {
 
 # --- Réseau local (2.0.4, lot 2b) -------------------------------------------------------------------------
 # Montrer J-ed aux autres ordinateurs du réseau (HTTPS, port 8443), ou revenir au mode local. Toute la logique est
-# dans le module (Start-ModeReseauJed, Close-ModeReseauJed) ; ici, seulement les fenêtres.
+# dans le module (Start-ModeReseauJed, Stop-ModeReseauJed) ; ici, seulement les fenêtres.
 
 function Get-TexteBoutonReseauJed {
     # Libellé du 7e bouton des Opérations de maintenance, selon l'installation choisie dans la liste.
@@ -1460,9 +1530,10 @@ function Start-RetourLocalJed($Installation) {
     [void](Start-OperationJed "Revenir au mode local : « $($Installation.Nom) »" {
         param($surLigne, $surAttente, $surEtape)
         & $surEtape 'Retour au mode local (une minute environ)…'
-        $c = Close-ModeReseauJed $Installation -SurAttente $surAttente -SurLigne $surLigne
-        if ($c.Ok) { return New-ResultatJed 'ok' 'Mode local' $c.Message $null $null }
-        return Add-ExplicationJed (New-ResultatJed 'erreur' 'Retour au mode local incomplet' $c.Message $null $null) @($c.Message)
+        # 2.0.5 (R28) : même résumé et même journal que l'ouverture.
+        $c = Stop-ModeReseauJed $Installation -SurAttente $surAttente -SurLigne $surLigne
+        if ($c.Ok) { return New-ResultatJed 'ok' 'Mode local' $c.Message $c.Journal $null }
+        return Add-ExplicationJed (New-ResultatJed 'erreur' 'Retour au mode local incomplet' $c.Message $c.Journal $null) @($c.Message)
     })
 }
 
@@ -1688,6 +1759,11 @@ function Show-AssistantJed {
     $bFermer.Add_Click({ $f.Close() })
     $f.Add_Shown({
         [System.Windows.Forms.Application]::DoEvents()
+        # 2.0.5 (lot 3, D5) : juste après l'allumage, Docker peut mettre plusieurs minutes à répondre ; l'assistant
+        # l'attend (au plus 5 minutes) au lieu de conclure à une panne.
+        $attenteDocker = { [System.Windows.Forms.Application]::DoEvents() }
+        $etapeDocker = { param($t) $script:EtiquettePrerequis.Text = $t; [System.Windows.Forms.Application]::DoEvents() }
+        $null = Wait-DockerJed -Secondes 300 -SurAttente $attenteDocker -SurEtape $etapeDocker
         $bilan = Update-BilanJed
         Update-ListeJed
         if ($bilan.Erreurs -gt 0) { Show-PrerequisJed }

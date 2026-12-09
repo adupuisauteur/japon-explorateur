@@ -46,8 +46,35 @@ et, si vous la choisissez, des traductions par IA. Plus lente qu'une IA en ligne
 **Activer l'IA locale** (administrateur, une seule fois par installation). Une installation **importée** d'un
 autre ordinateur où l'IA locale servait l'a déjà : passez à « Choisir un modèle ».
 
-Le principe : dans le fichier `.env` du dossier de l'installation, la ligne `COMPOSE_PROFILES` doit contenir
-`ollama`, par exemple :
+Le plus simple (2.0.5) : dans l'**assistant J-ed**, choisissez l'installation, puis **Opérations de maintenance →
+IA locale : ajouter ou retirer** (sous Linux : choix `10`, puis `12`). L'assistant garde une copie du fichier
+`.env`, ajoute `ollama` à sa ligne `COMPOSE_PROFILES` (rien d'autre ne change), relance J-ed **depuis son dossier
+en service** et écrit un journal (`ia-locale-….log`) dans ce dossier. En cas d'échec, il remet le fichier comme
+avant. La première fois, Docker télécharge l'image d'Ollama (plus d'un Go : plusieurs minutes).
+
+**Retirer l'IA locale** se fait par le même bouton. Ses **modèles sont gardés** (l'assistant dit la place qu'ils
+prennent) : si vous la remettez plus tard, elle les retrouve. Pour libérer cette place,
+[Faire du ménage](aide:faire-du-menage) propose une ligne « Modèles d'IA locale », **non cochée** : il faut la cocher
+vous-même, et les modèles sont alors effacés pour de bon.
+
+**Le dossier en service.** Après une mise à jour, l'ordinateur garde l'ancien dossier (`jed-2.0.4` à côté de
+`jed-2.0.5`, par exemple, ou un dossier terminé par `-2`, `-3`…). Seul le **dossier en service** compte : c'est
+celui d'où Docker a lancé J-ed. L'assistant le trouve tout seul ; dans sa liste, c'est la ligne **« en marche »**,
+les autres sont marquées **« ancien dossier »**. Si vous faites le réglage à la main, faites-le dans ce dossier-là :
+un `docker compose up -d` lancé depuis un ancien dossier y rattache des conteneurs de J-ed. L'assistant le
+signale alors (**« dossiers mélangés »**) et propose de **remettre en ordre** : les conteneurs sont recréés depuis le
+dossier en service, sans toucher aux données. Pour voir, dans un terminal, d'où viennent les conteneurs (la liste
+est longue : cherchez `working_dir`) :
+
+```
+docker ps --format "{{.Names}}  {{.Labels}}"
+```
+
+[Attendu : une ligne par conteneur ; pour ceux de J-ed, `com.docker.compose.project.working_dir=` est suivi du
+même dossier, le dossier en service]
+
+**À la main** (si vous préférez, ou sans l'assistant). Le principe : dans le fichier `.env` du dossier en service,
+la ligne `COMPOSE_PROFILES` doit contenir `ollama`, par exemple :
 
 ```
 COMPOSE_PROFILES=argos,ollama
@@ -55,24 +82,24 @@ COMPOSE_PROFILES=argos,ollama
 
 Une seule ligne `COMPOSE_PROFILES` dans tout le fichier : s'il y en a deux, seule la dernière compte (la
 vérification le signale). Les lignes qui commencent par `#` sont des commentaires : elles ne comptent pas. Ensuite,
-J-ed est relancé avec `docker compose up -d` : la première fois, Docker télécharge l'image d'Ollama (plus d'un Go).
-Les mises à jour gardent ce réglage.
+J-ed est relancé avec `docker compose up -d`, **depuis le dossier en service**. Les mises à jour gardent ce
+réglage.
 
 **Sous Windows**, pas à pas :
 
-1. Ouvrez le dossier de l'installation dans l'Explorateur : celui qui contient `docker-compose.yml` et `.env`.
+1. Ouvrez le dossier en service dans l'Explorateur : celui qui contient `docker-compose.yml` et `.env`.
 2. Faites une copie du fichier `.env` (copier, coller : `.env - Copie`) : elle permet de revenir en arrière.
 3. Clic droit sur `.env` → Ouvrir avec → Bloc-notes. Ajoutez `,ollama` au bout de la ligne
    `COMPOSE_PROFILES=…` (sans espace), enregistrez, fermez.
 4. Dans la barre d'adresse de l'Explorateur, tapez `powershell` puis Entrée : une fenêtre s'ouvre dans ce dossier.
    Tapez `docker compose up -d`. À la fin, une ligne `…-ollama-1  Started` apparaît.
 
-**Sous Linux**, dans un terminal, une commande à la fois (remplacez `jed-2.0.4` par le dossier de votre installation,
-dans `~/J-ed`) :
+**Sous Linux**, dans un terminal, une commande à la fois (remplacez `jed-2.0.5` par le dossier en service, dans
+`~/J-ed`) :
 
-1. Aller dans le dossier de l'installation (rien ne s'affiche) :
+1. Aller dans le dossier en service (rien ne s'affiche) :
    ```
-   cd ~/J-ed/jed-2.0.4
+   cd ~/J-ed/jed-2.0.5
    ```
 2. Garder une copie du fichier (rien ne s'affiche) :
    ```

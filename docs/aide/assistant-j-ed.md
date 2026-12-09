@@ -33,11 +33,18 @@ de l'archive) : il explique comment installer WSL et Docker Desktop.
   utilise les mêmes données que la version en service : n'agissez pas dessus (l'assistant le rappelle). Quand la
   nouvelle version vous convient, vous pouvez le supprimer.
 - Si Docker Desktop n'est pas encore démarré, l'état des installations est inconnu (« ? (Docker arrêté) ») ; la liste
-  est relue dès que les prérequis sont de nouveau vérifiés.
+  est relue dès que les prérequis sont de nouveau vérifiés. Juste après l'allumage, Docker peut mettre plusieurs
+  minutes à démarrer : l'assistant affiche alors **« Docker démarre… »** et attend (voir
+  [Démarrer J-ed avec l'ordinateur](aide:demarrer-avec-l-ordinateur)).
+- **« Dossiers mélangés »** (2.0.5) : des conteneurs d'une installation viennent d'un ancien dossier (un
+  `docker compose up -d` lancé depuis lui). La liste garde une seule ligne « en marche », celle du dossier en
+  service ; quand vous la choisissez, l'assistant propose de **remettre en ordre** (conteneurs recréés depuis le
+  dossier en service, données intactes, journal `remise-en-ordre-….log`).
 - Pour l'installation choisie : **Démarrer**, **Arrêter** (les données restent intactes), **Ouvrir J-ed**,
   **Vérifier** (avec ou sans tests et sources ; un rapport est écrit), **Créer les raccourcis**.
-- **Prérequis** : vérifiés au démarrage (Windows, mémoire, virtualisation, WSL, Docker Desktop, place libre). Ce
-  qui manque s'affiche en rouge, avec un bouton **Comment faire ?**.
+- **Prérequis** : vérifiés au démarrage (Windows, mémoire, virtualisation, WSL, Docker Desktop, place libre, et
+  depuis la 2.0.5 : Docker Desktop démarre-t-il avec la session Windows ?). Ce qui manque s'affiche en rouge, avec
+  un bouton **Comment faire ?**.
 
 ## Mettre à jour
 
@@ -97,6 +104,9 @@ jeu d'essai** (notices fictives ; voir [Essayer J-ed](aide:essayer-j-ed)).
   traduction hors ligne, l'IA locale et les images de Docker. Rien n'est modifié. Voir [Place occupée](aide:place-occupee).
 - **Faire du ménage** (2.0.5) : anciens dossiers à la Corbeille, images inutilisées, cache de Docker ; une liste à
   cocher, rien n'est fait sans votre accord. Voir [Faire du ménage](aide:faire-du-menage).
+- **IA locale : ajouter ou retirer** (2.0.5) : seule la ligne `COMPOSE_PROFILES` du `.env` change (copie gardée),
+  J-ed est relancé depuis son dossier en service, un journal `ia-locale-….log` est écrit ; retirer l'IA locale garde
+  ses modèles. Voir [Argos et IA locale](aide:moteurs-locaux).
 
 ## Derrière un proxy
 

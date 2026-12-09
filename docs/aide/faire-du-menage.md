@@ -25,19 +25,24 @@ Ce qui peut être proposé :
 - **Images de J-ed** que plus aucun conteneur n'utilise, en particulier celles gardées avant une mise à jour.
 - **Cache de construction** de Docker : proposé **non coché** ; le vider fait gagner de la place, mais la prochaine
   mise à jour sera plus longue.
+- **Modèles d'IA locale** d'une installation qui **n'utilise plus** l'IA locale (2.0.5) : proposés **non cochés**.
+  C'est la seule ligne qui efface des données de Docker : un volume ne va pas à la Corbeille, les modèles sont
+  effacés **pour de bon** (ils se téléchargent de nouveau si vous remettez l'IA locale). L'assistant le rappelle avant
+  de commencer. Voir [Argos et IA locale](aide:moteurs-locaux).
 
 ## Ce qui n'est jamais touché
 
 - les **sauvegardes** (ni dans Docker, ni dans le dossier des sauvegardes) ;
-- les **données dans Docker** (base, fichiers, traduction hors ligne, IA locale) ;
+- les **données de J-ed dans Docker** (base, fichiers, traduction hors ligne) ; les modèles d'IA locale seulement
+  si vous cochez leur ligne ;
 - le **dossier en service** de chaque installation : c'est **Docker** qui le désigne (le dossier d'où ses conteneurs
   ont été lancés), jamais une supposition d'après les numéros de version ;
 - un dossier qui contient une sauvegarde ou le dossier des sauvegardes d'une installation.
 
 ## Pourquoi un dossier n'est pas proposé
 
-- **Les conteneurs d'une installation viennent de plusieurs dossiers** : l'assistant ne sait pas lequel est en
-  service. Arrêtez puis démarrez l'installation depuis son dossier en service, puis recommencez.
+- **Les conteneurs d'une installation viennent de plusieurs dossiers** (« dossiers mélangés ») : choisissez cette
+  installation dans la liste, l'assistant propose de la **remettre en ordre** ; puis recommencez le ménage.
 - **L'installation n'a plus de conteneurs, mais des données dans Docker** : démarrez-la une fois, puis recommencez.
 - **Le disque n'a pas de Corbeille** (clé USB, disque réseau) : le dossier serait effacé pour de bon, il n'est donc
   pas proposé. Sous Ubuntu, la Corbeille passe par la commande `gio` ; si elle manque :

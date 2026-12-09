@@ -65,9 +65,10 @@ class HelpContentTests(AppTestCase):
         pages = {p.slug: p for p in self.reg.pages.values() if p.section == "Installation et mises à jour"}
         self.assertEqual(set(pages), {"mettre-a-jour", "verifier-l-installation", "depannage-apres-mise-a-jour",
                                       "essayer-j-ed", "assistant-j-ed", "montrer-j-ed-sur-le-reseau",
-                                      "changer-d-ordinateur", "place-occupee", "faire-du-menage"})
+                                      "changer-d-ordinateur", "place-occupee", "faire-du-menage",
+                                      "demarrer-avec-l-ordinateur"})
         # rc1 : procédure de test et jeu d'essai ; 2.0.2 : page de l'assistant J-ed ; 2.0.4 : mode réseau local, migration ;
-        # 2.0.5 : place occupée (lot 1), faire du ménage (lot 2)
+        # 2.0.5 : place occupée (lot 1), faire du ménage (lot 2), démarrer avec l'ordinateur (lot 3)
         self.assertTrue(all(p.audience == "admin" for p in pages.values()))
         self.assertIn("mettre-a-jour.ps1", pages["mettre-a-jour"].body)
 

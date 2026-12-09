@@ -938,8 +938,35 @@ et, si vous la choisissez, des traductions par IA. Plus lente qu'une IA en ligne
 **Activer l'IA locale** (administrateur, une seule fois par installation). Une installation **importée** d'un
 autre ordinateur où l'IA locale servait l'a déjà : passez à « Choisir un modèle ».
 
-Le principe : dans le fichier `.env` du dossier de l'installation, la ligne `COMPOSE_PROFILES` doit contenir
-`ollama`, par exemple :
+Le plus simple (2.0.5) : dans l'**assistant J-ed**, choisissez l'installation, puis **Opérations de maintenance →
+IA locale : ajouter ou retirer** (sous Linux : choix `10`, puis `12`). L'assistant garde une copie du fichier
+`.env`, ajoute `ollama` à sa ligne `COMPOSE_PROFILES` (rien d'autre ne change), relance J-ed **depuis son dossier
+en service** et écrit un journal (`ia-locale-….log`) dans ce dossier. En cas d'échec, il remet le fichier comme
+avant. La première fois, Docker télécharge l'image d'Ollama (plus d'un Go : plusieurs minutes).
+
+**Retirer l'IA locale** se fait par le même bouton. Ses **modèles sont gardés** (l'assistant dit la place qu'ils
+prennent) : si vous la remettez plus tard, elle les retrouve. Pour libérer cette place,
+[Faire du ménage](#faire-du-menage) propose une ligne « Modèles d'IA locale », **non cochée** : il faut la cocher
+vous-même, et les modèles sont alors effacés pour de bon.
+
+**Le dossier en service.** Après une mise à jour, l'ordinateur garde l'ancien dossier (`jed-2.0.4` à côté de
+`jed-2.0.5`, par exemple, ou un dossier terminé par `-2`, `-3`…). Seul le **dossier en service** compte : c'est
+celui d'où Docker a lancé J-ed. L'assistant le trouve tout seul ; dans sa liste, c'est la ligne **« en marche »**,
+les autres sont marquées **« ancien dossier »**. Si vous faites le réglage à la main, faites-le dans ce dossier-là :
+un `docker compose up -d` lancé depuis un ancien dossier y rattache des conteneurs de J-ed. L'assistant le
+signale alors (**« dossiers mélangés »**) et propose de **remettre en ordre** : les conteneurs sont recréés depuis le
+dossier en service, sans toucher aux données. Pour voir, dans un terminal, d'où viennent les conteneurs (la liste
+est longue : cherchez `working_dir`) :
+
+```
+docker ps --format "{{.Names}}  {{.Labels}}"
+```
+
+[Attendu : une ligne par conteneur ; pour ceux de J-ed, `com.docker.compose.project.working_dir=` est suivi du
+même dossier, le dossier en service]
+
+**À la main** (si vous préférez, ou sans l'assistant). Le principe : dans le fichier `.env` du dossier en service,
+la ligne `COMPOSE_PROFILES` doit contenir `ollama`, par exemple :
 
 ```
 COMPOSE_PROFILES=argos,ollama
@@ -947,24 +974,24 @@ COMPOSE_PROFILES=argos,ollama
 
 Une seule ligne `COMPOSE_PROFILES` dans tout le fichier : s'il y en a deux, seule la dernière compte (la
 vérification le signale). Les lignes qui commencent par `#` sont des commentaires : elles ne comptent pas. Ensuite,
-J-ed est relancé avec `docker compose up -d` : la première fois, Docker télécharge l'image d'Ollama (plus d'un Go).
-Les mises à jour gardent ce réglage.
+J-ed est relancé avec `docker compose up -d`, **depuis le dossier en service**. Les mises à jour gardent ce
+réglage.
 
 **Sous Windows**, pas à pas :
 
-1. Ouvrez le dossier de l'installation dans l'Explorateur : celui qui contient `docker-compose.yml` et `.env`.
+1. Ouvrez le dossier en service dans l'Explorateur : celui qui contient `docker-compose.yml` et `.env`.
 2. Faites une copie du fichier `.env` (copier, coller : `.env - Copie`) : elle permet de revenir en arrière.
 3. Clic droit sur `.env` → Ouvrir avec → Bloc-notes. Ajoutez `,ollama` au bout de la ligne
    `COMPOSE_PROFILES=…` (sans espace), enregistrez, fermez.
 4. Dans la barre d'adresse de l'Explorateur, tapez `powershell` puis Entrée : une fenêtre s'ouvre dans ce dossier.
    Tapez `docker compose up -d`. À la fin, une ligne `…-ollama-1  Started` apparaît.
 
-**Sous Linux**, dans un terminal, une commande à la fois (remplacez `jed-2.0.4` par le dossier de votre installation,
-dans `~/J-ed`) :
+**Sous Linux**, dans un terminal, une commande à la fois (remplacez `jed-2.0.5` par le dossier en service, dans
+`~/J-ed`) :
 
-1. Aller dans le dossier de l'installation (rien ne s'affiche) :
+1. Aller dans le dossier en service (rien ne s'affiche) :
    ```
-   cd ~/J-ed/jed-2.0.4
+   cd ~/J-ed/jed-2.0.5
    ```
 2. Garder une copie du fichier (rien ne s'affiche) :
    ```
@@ -1245,11 +1272,18 @@ de l'archive) : il explique comment installer WSL et Docker Desktop.
   utilise les mêmes données que la version en service : n'agissez pas dessus (l'assistant le rappelle). Quand la
   nouvelle version vous convient, vous pouvez le supprimer.
 - Si Docker Desktop n'est pas encore démarré, l'état des installations est inconnu (« ? (Docker arrêté) ») ; la liste
-  est relue dès que les prérequis sont de nouveau vérifiés.
+  est relue dès que les prérequis sont de nouveau vérifiés. Juste après l'allumage, Docker peut mettre plusieurs
+  minutes à démarrer : l'assistant affiche alors **« Docker démarre… »** et attend (voir
+  [Démarrer J-ed avec l'ordinateur](#demarrer-avec-l-ordinateur)).
+- **« Dossiers mélangés »** (2.0.5) : des conteneurs d'une installation viennent d'un ancien dossier (un
+  `docker compose up -d` lancé depuis lui). La liste garde une seule ligne « en marche », celle du dossier en
+  service ; quand vous la choisissez, l'assistant propose de **remettre en ordre** (conteneurs recréés depuis le
+  dossier en service, données intactes, journal `remise-en-ordre-….log`).
 - Pour l'installation choisie : **Démarrer**, **Arrêter** (les données restent intactes), **Ouvrir J-ed**,
   **Vérifier** (avec ou sans tests et sources ; un rapport est écrit), **Créer les raccourcis**.
-- **Prérequis** : vérifiés au démarrage (Windows, mémoire, virtualisation, WSL, Docker Desktop, place libre). Ce
-  qui manque s'affiche en rouge, avec un bouton **Comment faire ?**.
+- **Prérequis** : vérifiés au démarrage (Windows, mémoire, virtualisation, WSL, Docker Desktop, place libre, et
+  depuis la 2.0.5 : Docker Desktop démarre-t-il avec la session Windows ?). Ce qui manque s'affiche en rouge, avec
+  un bouton **Comment faire ?**.
 
 ### Mettre à jour
 
@@ -1309,6 +1343,9 @@ jeu d'essai** (notices fictives ; voir [Essayer J-ed](#essayer-j-ed)).
   traduction hors ligne, l'IA locale et les images de Docker. Rien n'est modifié. Voir [Place occupée](#place-occupee).
 - **Faire du ménage** (2.0.5) : anciens dossiers à la Corbeille, images inutilisées, cache de Docker ; une liste à
   cocher, rien n'est fait sans votre accord. Voir [Faire du ménage](#faire-du-menage).
+- **IA locale : ajouter ou retirer** (2.0.5) : seule la ligne `COMPOSE_PROFILES` du `.env` change (copie gardée),
+  J-ed est relancé depuis son dossier en service, un journal `ia-locale-….log` est écrit ; retirer l'IA locale garde
+  ses modèles. Voir [Argos et IA locale](#moteurs-locaux).
 
 ### Derrière un proxy
 
@@ -1673,19 +1710,24 @@ Ce qui peut être proposé :
 - **Images de J-ed** que plus aucun conteneur n'utilise, en particulier celles gardées avant une mise à jour.
 - **Cache de construction** de Docker : proposé **non coché** ; le vider fait gagner de la place, mais la prochaine
   mise à jour sera plus longue.
+- **Modèles d'IA locale** d'une installation qui **n'utilise plus** l'IA locale (2.0.5) : proposés **non cochés**.
+  C'est la seule ligne qui efface des données de Docker : un volume ne va pas à la Corbeille, les modèles sont
+  effacés **pour de bon** (ils se téléchargent de nouveau si vous remettez l'IA locale). L'assistant le rappelle avant
+  de commencer. Voir [Argos et IA locale](#moteurs-locaux).
 
 ### Ce qui n'est jamais touché
 
 - les **sauvegardes** (ni dans Docker, ni dans le dossier des sauvegardes) ;
-- les **données dans Docker** (base, fichiers, traduction hors ligne, IA locale) ;
+- les **données de J-ed dans Docker** (base, fichiers, traduction hors ligne) ; les modèles d'IA locale seulement
+  si vous cochez leur ligne ;
 - le **dossier en service** de chaque installation : c'est **Docker** qui le désigne (le dossier d'où ses conteneurs
   ont été lancés), jamais une supposition d'après les numéros de version ;
 - un dossier qui contient une sauvegarde ou le dossier des sauvegardes d'une installation.
 
 ### Pourquoi un dossier n'est pas proposé
 
-- **Les conteneurs d'une installation viennent de plusieurs dossiers** : l'assistant ne sait pas lequel est en
-  service. Arrêtez puis démarrez l'installation depuis son dossier en service, puis recommencez.
+- **Les conteneurs d'une installation viennent de plusieurs dossiers** (« dossiers mélangés ») : choisissez cette
+  installation dans la liste, l'assistant propose de la **remettre en ordre** ; puis recommencez le ménage.
 - **L'installation n'a plus de conteneurs, mais des données dans Docker** : démarrez-la une fois, puis recommencez.
 - **Le disque n'a pas de Corbeille** (clé USB, disque réseau) : le dossier serait effacé pour de bon, il n'est donc
   pas proposé. Sous Ubuntu, la Corbeille passe par la commande `gio` ; si elle manque :
@@ -1702,6 +1744,56 @@ sudo apt install libglib2.0-bin
 Les anciens dossiers d'une **installation protégée** (celle de vos données réelles) sont montrés **non cochés**, avec
 un avertissement : cochez-les seulement si vous êtes sûr. Même alors, seuls les dossiers vont à la Corbeille ; les
 données dans Docker ne sont pas touchées.
+
+Voir aussi [L'assistant J-ed](#assistant-j-ed) et [Sauvegardes et restauration](#sauvegardes).
+
+## Démarrer J-ed avec l'ordinateur
+
+Retrouver J-ed prêt après l'allumage de l'ordinateur, et savoir pourquoi il faut parfois patienter quelques minutes.
+
+J-ed fonctionne dans **Docker**. Quand Docker démarre avec l'ordinateur, J-ed redémarre **tout seul** avec lui :
+il n'y a rien d'autre à régler. Une seule exception : une installation arrêtée avec **Arrêter** reste arrêtée
+jusqu'à ce que vous choisissiez **Démarrer**.
+
+L'**assistant J-ed** dit, dans les **prérequis**, si c'est déjà réglé (ligne « Démarrage avec Windows » ou
+« Démarrage avec l'ordinateur »). Il ne change pas ce réglage lui-même : c'est à vous de décider.
+
+### Sous Windows
+
+Dans **Docker Desktop** : la roue dentée (**Settings**), puis **General**, cochez **Start Docker Desktop when you
+sign in to your computer**, puis **Apply**. Docker Desktop démarre alors à chaque ouverture de votre session
+Windows, et J-ed avec lui.
+
+Si l'assistant écrit « Inconnu », il n'a pas trouvé le fichier de réglages de Docker Desktop (son emplacement
+dépend de la version) : regardez directement la case dans Docker Desktop.
+
+### Sous Ubuntu
+
+Docker Engine démarre en général avec l'ordinateur dès son installation. Pour le vérifier :
+
+```
+systemctl is-enabled docker
+```
+
+[Attendu : `enabled`]
+
+Si la réponse est `disabled`, cette commande le fait démarrer avec l'ordinateur (mot de passe de votre compte
+demandé) :
+
+```
+sudo systemctl enable docker
+```
+
+[Attendu : une ligne « Created symlink… », ou rien]
+
+### Après l'allumage : patienter quelques minutes
+
+Juste après l'allumage, Docker puis J-ed peuvent mettre **plusieurs minutes** à être prêts (davantage sur un
+ordinateur modeste) : la page de J-ed ne répond pas encore, c'est normal. Attendez, puis rechargez la page.
+
+Si l'assistant est ouvert pendant ce temps, il affiche **« Docker démarre… »** et attend (jusqu'à cinq minutes)
+au lieu de signaler une panne. Les sauvegardes automatiques attendent aussi que J-ed soit démarré depuis un moment
+avant de rattraper une sauvegarde manquée.
 
 Voir aussi [L'assistant J-ed](#assistant-j-ed) et [Sauvegardes et restauration](#sauvegardes).
 
@@ -1757,7 +1849,8 @@ un retour au mode local et si vous montrez J-ed de nouveau plus tard.
 
 **Opérations de maintenance → Revenir au mode local** (le même bouton change de nom quand J-ed est montré). Les
 autres ordinateurs ne peuvent plus ouvrir J-ed ; sur l'ordinateur de J-ed, rien ne change. Rien n'est effacé. La
-règle du pare-feu est gardée : plus rien n'écoute sur ce port.
+règle du pare-feu est gardée : plus rien n'écoute sur ce port. Comme à l'ouverture, l'écran montre un résumé et le
+détail va dans le journal `reseau-local-….log` du dossier de l'installation (2.0.5).
 
 ### Si l'adresse IP change
 

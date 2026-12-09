@@ -53,7 +53,8 @@ un retour au mode local et si vous montrez J-ed de nouveau plus tard.
 
 **Opérations de maintenance → Revenir au mode local** (le même bouton change de nom quand J-ed est montré). Les
 autres ordinateurs ne peuvent plus ouvrir J-ed ; sur l'ordinateur de J-ed, rien ne change. Rien n'est effacé. La
-règle du pare-feu est gardée : plus rien n'écoute sur ce port.
+règle du pare-feu est gardée : plus rien n'écoute sur ce port. Comme à l'ouverture, l'écran montre un résumé et le
+détail va dans le journal `reseau-local-….log` du dossier de l'installation (2.0.5).
 
 ## Si l'adresse IP change
 

@@ -42,6 +42,35 @@ Note de version : décisions D1 à D8 prises par l'utilisateur le 8 décembre 20
   Installation protégée : ses dossiers sont montrés décochés, avec un avertissement.
 - Aide « Faire du ménage » (nouvelle page). Essais : E12 (vrai Docker) et W11 (Corbeille de Windows, PowerShell 5.1).
 
+**Lot 3 — IA locale, dossiers mélangés, démarrage avec l'ordinateur, petites corrections**
+- **« IA locale : ajouter ou retirer »** dans les Opérations de maintenance (fenêtre Windows, menu Linux, choix 12 ;
+  R16) : copie du `.env` (`.env.avant-ia-locale-<date>`), seule la ligne `COMPOSE_PROFILES` change, J-ed relancé
+  depuis le **dossier en service** désigné par Docker (R19), résumé à l'écran et journal complet
+  `ia-locale-<date>.log` ; en cas d'échec, le `.env` est remis comme avant. Retirer l'IA locale arrête et retire son
+  conteneur et **garde ses modèles** (D6), dont la place est montrée. Une installation arrêtée n'est pas démarrée :
+  seul le réglage change.
+- **Ménage** : une ligne « Modèles d'IA locale » pour une installation qui ne l'utilise plus, **jamais cochée
+  d'office** (demande de l'utilisateur du 9 décembre). Seul effacement de volume de l'assistant : volume
+  `<nom>_ollama-models` seulement, jamais forcé, refusé si un conteneur s'en sert ou si l'IA locale est revenue ; la
+  confirmation le rappelle (effacés pour de bon).
+- **Dossiers mélangés** (R20) : quand les conteneurs d'une installation viennent de deux dossiers (un
+  `docker compose up -d` lancé depuis un ancien dossier), la liste n'a plus qu'une ligne « en marche » (la version la
+  plus récente) avec un avertissement ; l'autre dossier devient « ancien dossier ». En choisissant l'installation,
+  l'assistant propose de **remettre en ordre** : conteneurs des services facultatifs non utilisés retirés (volumes
+  gardés), puis tous recréés depuis le dossier en service (`up -d --force-recreate`), journal `remise-en-ordre-<date>.log`.
+- **Démarrer avec l'ordinateur** (D5) : les prérequis disent si Docker Desktop démarre avec la session Windows
+  (lecture de son fichier de réglages, « inconnu » s'il est introuvable) ou si Docker démarre avec Ubuntu
+  (`systemctl is-enabled docker`) ; l'assistant ne change rien. Juste après l'allumage, l'assistant affiche
+  « Docker démarre… » et attend (5 minutes au plus) au lieu de signaler une panne. Nouvelle page d'aide.
+- **Retour au mode local** (R28) : même résumé à l'écran et même journal `reseau-local-<date>.log` que l'ouverture.
+- **Menu Linux** (R22) : « 0 : retour » à chaque question de chemin, de nom et de port ; à « Archive de J-ed », plus
+  de choix proposé d'office (l'archive de l'assistant est proposée au chemin). **R23** : à la reprise de la clé de
+  chiffrement, « « X » sait les lire (même clé de chiffrement) ».
+- Aide : « Démarrer J-ed avec l'ordinateur » (nouvelle page), « Argos et IA locale » (activer par l'assistant ;
+  reconnaître le dossier en service), « L'assistant J-ed », « Faire du ménage », « Montrer J-ed depuis un autre PC » ;
+  pages « Avant de commencer ». Essais Docker : E7c (journal du retour), E13 (IA locale ajoutée puis retirée avec la
+  vraie image, modèles gardés puis enlevés par le ménage).
+
 ## 2.0.4 — 8 décembre 2026
 
 **J-ed sur le réseau local, sur un autre ordinateur, et des sessions maîtrisées.** « Montrer J-ed sur le réseau
