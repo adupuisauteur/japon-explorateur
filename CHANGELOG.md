@@ -34,6 +34,9 @@ Note de version : décisions D1 à D8 prises par l'utilisateur le 8 décembre 20
   supposition d'après les versions : une mise à jour ratée laisse un dossier plus récent qui ne sert pas. Rien n'est
   proposé si les conteneurs viennent de plusieurs dossiers, si Docker ne répond pas, ou pour une installation sans
   conteneur mais avec des données ; Docker est interrogé de nouveau juste avant chaque dossier.
+- Les dossiers **voisins** du dossier en service qui portent le même nom d'installation sont aussi examinés : une
+  installation faite ou mise à jour par les scripts n'est pas toujours dans la liste de l'assistant (vu par les Essais
+  Docker du 9 décembre).
 - **Jamais** : les sauvegardes, les volumes (données), le dossier en service, un dossier qui contient une sauvegarde
   ou le dossier des sauvegardes. Pas de Corbeille (clé USB, disque réseau, `gio` absent sous Ubuntu) : pas proposé.
   Installation protégée : ses dossiers sont montrés décochés, avec un avertissement.

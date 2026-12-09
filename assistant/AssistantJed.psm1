@@ -1312,6 +1312,20 @@ function Find-MenageJed {
             continue
         } elseif ($c.Dossiers.Count -eq 1) {
             $cleService = Get-CleCheminJed $c.Dossiers[0]
+            # Essais Docker du 09/12 : une installation faite ou mise à jour par les scripts n'est pas toujours dans la
+            # liste de l'assistant. Une mise à jour range la nouvelle version à côté de l'ancienne : les dossiers
+            # voisins du dossier en service qui portent le même nom d'installation sont donc ajoutés au groupe.
+            $connus = @{}
+            foreach ($g in $groupe) { $connus[(Get-CleCheminJed $g.Dossier)] = $true }
+            $parentService = Split-Path -Parent $c.Dossiers[0]
+            if ($parentService -and (Test-Path -LiteralPath $parentService -PathType Container)) {
+                foreach ($voisin in @(Get-ChildItem -LiteralPath $parentService -Directory -ErrorAction SilentlyContinue)) {
+                    if ($connus.ContainsKey((Get-CleCheminJed $voisin.FullName))) { continue }
+                    if (-not (Test-Path -LiteralPath (Join-CheminJed $voisin.FullName 'docker-compose.yml'))) { continue }
+                    $iv = Get-InstallationJed $voisin.FullName
+                    if ($iv.Valide -and $iv.Nom -eq $nom) { $groupe += $iv; $connus[(Get-CleCheminJed $iv.Dossier)] = $true }
+                }
+            }
             $aProposer = @($groupe | Where-Object { (Get-CleCheminJed $_.Dossier) -ne $cleService })
         } else {
             $vol = Get-VolumesProjetJed $nom -SurAttente $SurAttente

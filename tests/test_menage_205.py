@@ -71,6 +71,14 @@ class TrouverTests(MenageTestCase):
         self.assertGreaterEqual(dossiers[str(self.ancien)]["Taille"], 5000)
         self.assertIn("non utilisé", dossiers[str(self.ancien)]["Libelle"])
 
+    def test_old_folder_next_to_the_one_in_service_is_found_even_if_not_in_the_list(self):
+        # Essais Docker du 09/12 : installation mise à jour par les scripts, l'ancien dossier n'est pas dans la liste.
+        autre_nom = self.make_install("voisin-autre", "autre-installation", version="2.0.4")
+        r = self.trouver(self.service, images_ls="", ps_images="")
+        proposes = {c["Cible"] for c in r["Candidats"] if c["Type"] == "dossier"}
+        self.assertEqual(proposes, {str(self.ancien), str(self.rate)}, "voisins du même nom seulement")
+        self.assertNotIn(str(autre_nom), proposes)
+
     def test_nothing_for_an_installation_whose_containers_come_from_two_folders(self):
         r = self.trouver(ps_labels=labels(self.service, self.ancien), images_ls="", ps_images="")
         self.assertEqual([c for c in r["Candidats"] if c["Type"] == "dossier"], [])

@@ -241,7 +241,10 @@ function Save-JournauxDocker {
 
 function Terminer {
     Save-JournauxDocker
+    # Sans les journaux déjà rangés dans $Journaux (copie sur eux-mêmes : « Cannot overwrite the item with itself »).
+    $cleJournaux = [System.IO.Path]::GetFullPath($Journaux).TrimEnd('/', '\')
     Get-ChildItem -LiteralPath $Dossier -Recurse -Filter '*.log' -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.DirectoryName.TrimEnd('/', '\') -ne $cleJournaux } |
         ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $Journaux -Force }
     Write-Host ''
     if ($script:Echecs.Count -eq 0) {
