@@ -88,6 +88,37 @@ class RotationTests(AppTestCase):
         self.assertTrue(Path(manuelle.path).exists())
 
 
+class MemeSecondeTests(AppTestCase):
+    """Défaut vu par les Essais Docker du 09/12 (présent depuis la 2.0.0) : deux sauvegardes commencées dans la même
+    seconde avaient le même nom ; la seconde écrasait la première, puis la rotation effaçait le fichier commun."""
+
+    def test_two_backups_in_the_same_second_get_two_files_and_rotation_keeps_the_last(self):
+        fige = timezone.localtime()
+        with mock.patch("apps.backups.services.shutil.which", return_value=None), \
+                mock.patch("apps.backups.services.timezone.localtime", return_value=fige):
+            manuelle = create_backup("full", user=self.admin)
+            a = create_backup("full", scheduled=True)
+            b = create_backup("full", scheduled=True)
+        noms = [Path(j.path).name for j in (manuelle, a, b)]
+        self.assertEqual(len(set(noms)), 3, noms)
+        # La deuxième automatique prend « -2 » avant « .tar » (la manuelle a déjà un autre nom, sans « auto »).
+        self.assertRegex(noms[2], r"^sauvegarde-\d{8}-\d{6}-full-auto-.*-2\.tar$")
+        self.assertEqual(noms[2], noms[1][:-len(".tar")] + "-2.tar")
+        _rotate(1)
+        self.assertEqual(list(BackupJob.objects.filter(status="done", scheduled=True)), [b])
+        self.assertTrue(Path(b.path).exists())
+        self.assertTrue(Path(manuelle.path).exists())
+        self.assertFalse(Path(a.path).exists())
+
+    def test_rotation_never_removes_a_file_used_by_another_backup(self):
+        d = settings.BACKUP_DIR / "partage"
+        garde = _faux_job(d, "commun.tar", True, timedelta(hours=1))
+        vieux = _faux_job(d, "commun.tar", True, timedelta(days=3))
+        _rotate(1)
+        self.assertFalse(BackupJob.objects.filter(pk=vieux.pk).exists())
+        self.assertTrue(Path(garde.path).exists())
+
+
 @mock.patch("apps.backups.services.create_backup")
 class RattrapageTests(AppTestCase):
     def lancer(self, depuis_demarrage=3600):

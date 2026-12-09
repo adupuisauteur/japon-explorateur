@@ -131,7 +131,7 @@ def create_backup(kind="full", user=None, scheduled=False):
                 "automatique": bool(scheduled),
             }
             (tmp / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-            archive = settings.BACKUP_DIR / nom_sauvegarde(stamp, kind, automatique=scheduled)
+            archive = chemin_libre(settings.BACKUP_DIR / nom_sauvegarde(stamp, kind, automatique=scheduled))
             with tarfile.open(archive, "w") as tar:
                 for p in parts + [tmp / "manifest.json"]:
                     tar.add(p, arcname=p.name)
@@ -180,6 +180,18 @@ def _record_failure(exc, operation, severity="error"):
     record_exception(exc, module="application", operation=operation, severity=severity)
 
 
+def chemin_libre(archive):
+    """2.0.5 : deux sauvegardes commencées dans la même seconde avaient le même nom ; la seconde écrasait la
+    première (défaut présent depuis la 2.0.0, vu par les Essais Docker du 09/12). Si le nom est pris (fichier ou
+    sauvegarde connue), « -2 », « -3 »… est ajouté avant « .tar » : le nom reste « sauvegarde-*.tar »."""
+    archive = Path(archive)
+    candidat, n = archive, 1
+    while candidat.exists() or BackupJob.objects.filter(path=str(candidat)).exists():
+        n += 1
+        candidat = archive.with_name(f"{archive.stem}-{n}{archive.suffix}")
+    return candidat
+
+
 def _rotate(keep):
     """Garde les `keep` dernières sauvegardes automatiques réussies et efface les plus anciennes.
 
@@ -189,7 +201,9 @@ def _rotate(keep):
     done = list(BackupJob.objects.filter(status="done", scheduled=True).order_by("-created_at"))
     for old in done[keep:]:
         try:
-            if old.path and os.path.exists(old.path):
+            # Jamais un fichier dont une autre sauvegarde gardée se sert (garde-fou, voir chemin_libre).
+            partage = BackupJob.objects.filter(path=old.path).exclude(pk=old.pk).exists()
+            if old.path and os.path.exists(old.path) and not partage:
                 os.remove(old.path)
         except OSError:
             continue

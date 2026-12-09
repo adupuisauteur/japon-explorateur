@@ -15,6 +15,10 @@ Note de version : décisions D1 à D8 prises par l'utilisateur le 8 décembre 20
 - **Seules les sauvegardes automatiques sont effacées** par la rotation (D2b, 14 gardées par défaut) : une
   sauvegarde manuelle, dont celle d'avant une mise à jour ou une restauration, n'est plus jamais effacée par J-ed.
   Jusqu'à la 2.0.4, la rotation comptait et effaçait aussi les sauvegardes manuelles.
+- **Deux sauvegardes commencées dans la même seconde** avaient le même nom : la seconde écrasait la première, et la
+  rotation pouvait ensuite effacer le fichier commun (défaut présent depuis la 2.0.0, vu par les Essais Docker du
+  9 décembre). Le nom pris reçoit maintenant « -2 », « -3 »… avant « .tar », et la rotation n'efface jamais un
+  fichier dont une autre sauvegarde se sert.
 - **« Place occupée »** dans les Opérations de maintenance (fenêtre Windows et menu Linux, choix 10) : dossier en
   service et anciens dossiers, données, traduction hors ligne et IA locale dans Docker, dossier des sauvegardes
   (automatiques, manuelles, sans indication), images de J-ed, cache de construction, place libre. Lecture seule.
