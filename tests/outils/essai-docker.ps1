@@ -563,7 +563,8 @@ Write-Host $r.Texte
 Verifier ($r.Texte -match 'PREMIER=faite' -and $r.Texte -match 'SECOND=faite') 'rattrapage : sauvegarde faite quand la dernière a plus de 24 heures'
 Verifier ($r.Texte -match 'TROISIEME=.{1,2}_jour') 'rattrapage : rien de plus quand la dernière est récente'
 Verifier ($r.Texte -match 'AUTOS=1\b') 'rotation : une seule sauvegarde automatique gardée (réglage à 1)'
-Verifier ($r.Texte -match 'NOMAUTO=sauvegarde-\d{8}-\d{6}-full-auto-[0-9][0-9.]*(rc\d+)?-linux\.tar') 'nom de la sauvegarde automatique avec « auto »'
+# Les deux sauvegardes automatiques peuvent commencer dans la même seconde : la seconde prend alors « -2 » (b78e966).
+Verifier ($r.Texte -match 'NOMAUTO=sauvegarde-\d{8}-\d{6}-full-auto-[0-9][0-9.]*(rc\d+)?-linux(-\d+)?\.tar') 'nom de la sauvegarde automatique avec « auto »'
 $m = [regex]::Match($r.Texte, 'MANUELLES=(\d+)/(\d+)')
 Verifier ($m.Success -and [int]$m.Groups[2].Value -ge 1 -and $m.Groups[1].Value -eq $m.Groups[2].Value) "rotation : aucune sauvegarde manuelle effacée ($($m.Value))"
 Docker-Dans $B @('compose', 'exec', '-T', 'web', 'python', 'manage.py', 'shell', '-c',
@@ -574,7 +575,8 @@ Write-Host $textePlace
 Verifier ([bool]$place.Ok) 'place occupée : Docker a répondu (docker system df --verbose)'
 $ib = @($place.Installations | Select-Object -First 1)
 Verifier ($ib.Count -eq 1 -and $ib[0].Volumes['Données (base, fichiers, sauvegardes internes)'] -gt 0) 'place occupée : taille des données lue dans Docker'
-Verifier ($ib.Count -eq 1 -and $ib[0].Sauvegardes.Trouve -and $ib[0].Sauvegardes.Auto.Nombre -ge 1) 'place occupée : sauvegardes automatiques comptées dans le dossier des sauvegardes'
+# Les deux rattrapages ont chacun leur copie dans le dossier des sauvegardes (jamais le même nom : b78e966).
+Verifier ($ib.Count -eq 1 -and $ib[0].Sauvegardes.Trouve -and $ib[0].Sauvegardes.Auto.Nombre -ge 2) 'place occupée : les deux sauvegardes automatiques comptées dans le dossier des sauvegardes'
 Verifier ($null -ne $place.Images -and $place.Images.Nombre -ge 1) 'place occupée : images de J-ed comptées'
 Verifier ($place.Cache -ge 0 -and $place.Disque.Libre -gt 0) 'place occupée : cache de construction et place libre lus'
 
