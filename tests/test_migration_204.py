@@ -476,7 +476,8 @@ class ArchiveTropAncienneTests(l203.LinuxTestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         dossier = next(self.dest.glob("J-ed-migration-jed-essai-*"))
         vieille = self.zip(self.tmp / "ailleurs", "2.0.3")
-        propre = self.zip(self.home / "Downloads", "2.0.4")
+        # L'archive de cet assistant : celle de la version du dépôt (2.0.5 depuis la 2.0.5-rc1).
+        propre = self.zip(self.home / "Downloads", (ROOT / "VERSION").read_text(encoding="utf-8").strip())
         avant = sorted((self.home / "J-ed").iterdir()) if (self.home / "J-ed").exists() else []
         r = l203.MenuTests.menu(self, "10", "9", str(dossier), self.MOT, "", "2", str(vieille), "0", "", "0", "0",
                                 fake_compose_ls=self.en_marche, FAKE_ACTUEL=str(self.tmp / "aucune"))

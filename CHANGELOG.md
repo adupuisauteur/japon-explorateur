@@ -1,8 +1,19 @@
 # Historique des versions
 
-## 2.0.5 — en préparation (« pur débutant » : l'entretien)
+## 2.0.5 — version candidate rc1 du 9 décembre 2026 (« pur débutant » : l'entretien)
 
-Note de version : décisions D1 à D8 prises par l'utilisateur le 8 décembre 2026. Aucune migration de la base.
+Note de version : décisions D1 à D8 prises par l'utilisateur le 8 décembre 2026, précisées le 9 décembre. **Aucune
+migration de la base** : la mise à jour depuis la 2.0.4 garde tout ; retour à la 2.0.4 possible. 1324 tests.
+
+En bref : sauvegarde automatique rattrapée quand l'ordinateur dort la nuit (« auto » dans le nom, seules les
+automatiques effacées par la rotation) ; « Place occupée » ; « Faire du ménage » (Corbeille) ; « IA locale : ajouter
+ou retirer » ; démarrage avec l'ordinateur et « Docker démarre… » ; « Désinstaller… » ; dossiers mélangés remis en
+ordre ; **restauration des sauvegardes des versions précédentes** (défaut présent depuis la 2.0.4, corrigé) ; petites
+corrections de la recette 2.0.4 (R22, R23, R28). Les lots, en détail :
+
+**Version candidate rc1** : `VERSION` et images 2.0.5 ; README ; « Quoi de neuf » ; Essais Docker « depuis la 2.0.4
+publiée, mise à jour par le menu » (dont proxy des réglages d'Ubuntu, le cas de la machine de l'utilisateur) ; tests
+de version 2.0.5.
 
 **Lot 1 — sauvegarde automatique et place occupée**
 - **Sauvegarde automatique rattrapée** (D1) : J-ed essaie chaque heure ; s'il n'a fait aucune sauvegarde complète

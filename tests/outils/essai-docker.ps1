@@ -53,7 +53,7 @@
 param(
     [string]$Dossier,
     [int]$Port = 8061,
-    [ValidateSet('complet', 'depuis-2.0.2', 'depuis-2.0.3')][string]$Scenario = 'complet',
+    [ValidateSet('complet', 'depuis-2.0.2', 'depuis-2.0.3', 'depuis-2.0.4')][string]$Scenario = 'complet',
     [string]$Proxy = '',
     [switch]$ProxyDansUbuntu,
     [switch]$MachineDEssai

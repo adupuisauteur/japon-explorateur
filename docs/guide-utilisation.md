@@ -1,6 +1,6 @@
 # J-ed — Guide d'utilisation et de réglages
 
-J-ed 2.0.4. Ce guide reprend l'aide intégrée (menu à votre nom → Aide).
+J-ed 2.0.5. Ce guide reprend l'aide intégrée (menu à votre nom → Aide).
 
 # Premiers pas
 
@@ -68,44 +68,28 @@ Les nouveautés de la dernière version.
 Voici ce qui change dans la dernière version. Les versions précédentes sont décrites dans
 l'**Historique des versions** (Administration).
 
-### Version 2.0.4 (8 décembre 2026)
+### Version 2.0.5 (version candidate, 9 décembre 2026)
 
-Montrer J-ed aux autres ordinateurs de la maison ou du bureau, le passer sur un autre ordinateur, et savoir où votre
-compte est connecté. Vos données sont gardées : la mise à jour ajoute seulement les réglages des sessions.
+Entretenir J-ed sans connaissance technique. Vos données sont gardées : la mise à jour ne change rien à la base.
 
-- **Montrer J-ed sur le réseau local** (assistant J-ed, Opérations de maintenance) : les autres ordinateurs du réseau
-  ouvrent J-ed par une adresse comme `https://nom-du-pc.local:8443`, en connexion chiffrée, chaque personne avec son
-  propre compte. L'assistant règle le pare-feu de Windows (avec votre accord) et pose sur le Bureau le certificat et
-  un mode d'emploi pour les autres ordinateurs ; « Revenir au mode local » referme. Une seule installation ouverte au
-  réseau à la fois (aide « Montrer J-ed depuis un autre PC »).
-- **Mes sessions ouvertes** (menu à votre nom) : où votre compte est connecté ; fermer une session, ou toutes les
-  autres. **Par défaut, une seule session par compte** : se connecter ailleurs ferme la session précédente, qui le
-  dit à sa prochaine page.
-- **Attention, même sur un seul ordinateur** : ouvrir J-ed avec le même compte dans un **deuxième navigateur** (par
-  exemple Firefox après Edge) ferme la session du premier. Si vous travaillez ainsi, l'administrateur peut autoriser
-  plusieurs sessions (Paramètres, pour tous, ou dans la fiche d'un compte).
-- **Depuis un autre ordinateur du réseau**, une session se ferme après 30 minutes sans activité (réglable dans les
-  Paramètres), avec un avertissement 5 minutes avant et un bouton « Rester connecté ». Jamais sur l'ordinateur où
-  J-ed est installé.
-- **Passer J-ed sur un autre ordinateur** : « Exporter l'installation » prépare un dossier (clé USB, disque externe)
-  avec une sauvegarde vérifiée, les deux clés secrètes protégées par un mot de passe et, si vous le voulez, la
-  traduction hors ligne et les modèles d'IA locale. Sur l'autre ordinateur, « Importer une installation » contrôle
-  chaque fichier et recrée J-ed à l'identique, clés d'API comprises, IA locale aussi si l'ancienne installation s'en
-  servait. De Windows vers Linux aussi, et l'inverse (aide « Passer J-ed sur un autre ordinateur »).
-- **Prévenir avant un changement d'ordinateur** (Administration → Sauvegardes) : chaque compte qui a des clés d'API
-  reçoit une notification l'invitant à en garder une copie.
-- **Clés d'API « à ressaisir »** : une clé qui ne peut pas être lue après une restauration (par exemple sur un autre
-  ordinateur) n'est jamais effacée ; elle porte l'étiquette « À ressaisir » et son titulaire est prévenu. Sur le même
-  ordinateur, l'assistant propose de reprendre la clé de chiffrement de l'installation d'origine : rien à ressaisir.
-- **Activer l'IA locale** : l'aide « Moteurs locaux » le montre pas à pas, sous Windows et sous Linux. Sous Linux,
-  le fichier de réglages `.env` est maintenant écrit comme les autres fichiers Linux : il se modifie sans surprise
-  avec les outils habituels.
-- **Plus sûr après un changement d'ordinateur** : l'historique des installations et les vérifications distinguent
-  ce qui vient de l'ancien ordinateur ; vous êtes prévenu des bonnes clés d'API à ressaisir ; le navigateur ne
-  remplit plus de lui-même les champs de clé avec un mot de passe mémorisé.
-- **Nom des sauvegardes** : il dit la version de J-ed et le système (par exemple
-  `sauvegarde-20261204-101500-full-2.0.4-windows.tar`) ; avant une restauration, l'assistant affiche d'où vient la
-  sauvegarde.
+- **Sauvegarde automatique, même si l'ordinateur dort la nuit** : si J-ed n'a fait aucune sauvegarde complète depuis
+  24 heures, il en fait une dans l'heure qui suit son démarrage. Les sauvegardes automatiques portent « auto » dans
+  leur nom ; J-ed n'efface jamais une sauvegarde que vous avez faite vous-même (il garde les 14 dernières
+  automatiques).
+- **Restaurer une sauvegarde d'une version plus ancienne** (par exemple de la 2.0.2 ou de la 2.0.3) fonctionne de
+  nouveau : J-ed remplace toute la base par celle de la sauvegarde, puis la met à niveau.
+- Dans l'**assistant J-ed** (Opérations de maintenance) :
+  - **Place occupée** : ce que prennent les installations, les sauvegardes et Docker, sans rien modifier ;
+  - **Faire du ménage** : anciens dossiers à la Corbeille, images inutilisées ; une liste à cocher, rien n'est fait
+    sans votre accord ;
+  - **IA locale : ajouter ou retirer**, sans toucher au fichier `.env` ; retirée, elle garde ses modèles ;
+  - **Désinstaller…** : toujours après une dernière sauvegarde ; en gardant les données (retour en arrière possible),
+    ou tout effacer (il faut taper `SUPPRIMER`).
+- **Démarrer avec l'ordinateur** : l'assistant dit si Docker démarre avec l'ordinateur, et attend « Docker
+  démarre… » au lieu de signaler une panne juste après l'allumage (aide « Démarrer J-ed avec l'ordinateur »).
+- **Dossiers mélangés** : si des conteneurs viennent d'un ancien dossier, l'assistant le signale et propose de
+  remettre en ordre, sans toucher aux données.
+- Sous Linux, le menu propose « 0 : retour » à chaque question.
 
 ## Les notifications
 
@@ -2272,6 +2256,29 @@ Les mots de J-ed, en une phrase chacun.
 ## Historique des versions
 
 Évolutions et améliorations de J-ed, version par version.
+
+### Version 2.0.5 (version candidate, 9 décembre 2026)
+
+Entretenir J-ed sans connaissance technique. Vos données sont gardées : la mise à jour ne change rien à la base.
+
+- **Sauvegarde automatique, même si l'ordinateur dort la nuit** : si J-ed n'a fait aucune sauvegarde complète depuis
+  24 heures, il en fait une dans l'heure qui suit son démarrage. Les sauvegardes automatiques portent « auto » dans
+  leur nom ; J-ed n'efface jamais une sauvegarde que vous avez faite vous-même (il garde les 14 dernières
+  automatiques).
+- **Restaurer une sauvegarde d'une version plus ancienne** (par exemple de la 2.0.2 ou de la 2.0.3) fonctionne de
+  nouveau : J-ed remplace toute la base par celle de la sauvegarde, puis la met à niveau.
+- Dans l'**assistant J-ed** (Opérations de maintenance) :
+  - **Place occupée** : ce que prennent les installations, les sauvegardes et Docker, sans rien modifier ;
+  - **Faire du ménage** : anciens dossiers à la Corbeille, images inutilisées ; une liste à cocher, rien n'est fait
+    sans votre accord ;
+  - **IA locale : ajouter ou retirer**, sans toucher au fichier `.env` ; retirée, elle garde ses modèles ;
+  - **Désinstaller…** : toujours après une dernière sauvegarde ; en gardant les données (retour en arrière possible),
+    ou tout effacer (il faut taper `SUPPRIMER`).
+- **Démarrer avec l'ordinateur** : l'assistant dit si Docker démarre avec l'ordinateur, et attend « Docker
+  démarre… » au lieu de signaler une panne juste après l'allumage (aide « Démarrer J-ed avec l'ordinateur »).
+- **Dossiers mélangés** : si des conteneurs viennent d'un ancien dossier, l'assistant le signale et propose de
+  remettre en ordre, sans toucher aux données.
+- Sous Linux, le menu propose « 0 : retour » à chaque question.
 
 ### Version 2.0.4 (8 décembre 2026)
 

@@ -12,16 +12,11 @@ def read(name):
 
 
 class Version204Tests(SimpleTestCase):
-    def test_version_is_204(self):
-        self.assertEqual(read("VERSION").strip(), "2.0.4")
-        self.assertEqual(settings.APP_VERSION, "2.0.4")
-        compose = read("docker-compose.yml")
-        self.assertIn("image: japon-explorateur:2.0.4", compose)
-        self.assertIn("image: japon-explorateur-argos:2.0.4", compose)
+    # 2.0.5 : le numéro de version courant est vérifié par tests/test_version_205.py ; ici, la 2.0.4 reste décrite.
 
-    def test_changelog_and_history_describe_204_first(self):
+    def test_changelog_and_history_describe_204(self):
         changelog = read("CHANGELOG.md")
-        self.assertLess(changelog.index("## 2.0.4"), changelog.index("## 2.0.3"), "la 2.0.4 en tête")
+        self.assertLess(changelog.index("## 2.0.4"), changelog.index("## 2.0.3"))
         history = read("docs/aide/historique-des-versions.md")
         self.assertLess(history.index("## Version 2.0.4"), history.index("## Version 2.0.3"))
         for text in (changelog, history):
@@ -40,7 +35,7 @@ class Version204Tests(SimpleTestCase):
 
     def test_readme(self):
         readme = read("README.md")
-        self.assertIn("**Version 2.0.4", readme)
+        self.assertIn("**2.0.4** du 8 décembre 2026", readme)
         for texte in ("Montrer J-ed depuis un autre PC", "Passer J-ed sur un autre ordinateur",
                       "Exporter / Importer l'installation"):
             self.assertIn(texte, readme)
@@ -56,15 +51,12 @@ class EssaisDepuis203Tests(SimpleTestCase):
     def test_workflow_has_the_203_scenarios(self):
         flux = read(".github/workflows/essais-docker.yml")
         self.assertIn("scenario: depuis-2.0.3", flux)
-        bloc = flux[flux.index("fichier: ubuntu-26.04-depuis-2.0.3-proxy-ubuntu"):]
-        bloc = bloc[:bloc.index("\n\n")]
-        self.assertIn("scenario: depuis-2.0.3", bloc)
-        self.assertIn("ubuntu: true", bloc)                 # proxy des réglages d'Ubuntu, comme sur la machine réelle
         self.assertIn("scenario: depuis-2.0.2", flux)       # la 2.0.2 reste essayée
+        # 2.0.5 : le scénario « proxy des réglages d'Ubuntu » part de la 2.0.4 (test_version_205).
 
     def test_tool_accepts_both_published_versions(self):
         source = (ROOT / "tests" / "outils" / "essai-docker.ps1").read_bytes().decode("utf-8-sig")
-        self.assertIn("[ValidateSet('complet', 'depuis-2.0.2', 'depuis-2.0.3')]", source)
+        self.assertIn("'depuis-2.0.2', 'depuis-2.0.3'", source)
         self.assertIn("$Ancienne = $Scenario.Substring('depuis-'.Length)", source)
         # Le proxy « exporté » ne sert qu'à la 2.0.2, qui ne le donnait pas à la commande docker.
         self.assertIn("if ($Proxy -and $Ancienne -eq '2.0.2')", source)

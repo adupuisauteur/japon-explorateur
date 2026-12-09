@@ -5,6 +5,29 @@ ordre: 20
 public: admin
 resume: Évolutions et améliorations de J-ed, version par version.
 ---
+## Version 2.0.5 (version candidate, 9 décembre 2026)
+
+Entretenir J-ed sans connaissance technique. Vos données sont gardées : la mise à jour ne change rien à la base.
+
+- **Sauvegarde automatique, même si l'ordinateur dort la nuit** : si J-ed n'a fait aucune sauvegarde complète depuis
+  24 heures, il en fait une dans l'heure qui suit son démarrage. Les sauvegardes automatiques portent « auto » dans
+  leur nom ; J-ed n'efface jamais une sauvegarde que vous avez faite vous-même (il garde les 14 dernières
+  automatiques).
+- **Restaurer une sauvegarde d'une version plus ancienne** (par exemple de la 2.0.2 ou de la 2.0.3) fonctionne de
+  nouveau : J-ed remplace toute la base par celle de la sauvegarde, puis la met à niveau.
+- Dans l'**assistant J-ed** (Opérations de maintenance) :
+  - **Place occupée** : ce que prennent les installations, les sauvegardes et Docker, sans rien modifier ;
+  - **Faire du ménage** : anciens dossiers à la Corbeille, images inutilisées ; une liste à cocher, rien n'est fait
+    sans votre accord ;
+  - **IA locale : ajouter ou retirer**, sans toucher au fichier `.env` ; retirée, elle garde ses modèles ;
+  - **Désinstaller…** : toujours après une dernière sauvegarde ; en gardant les données (retour en arrière possible),
+    ou tout effacer (il faut taper `SUPPRIMER`).
+- **Démarrer avec l'ordinateur** : l'assistant dit si Docker démarre avec l'ordinateur, et attend « Docker
+  démarre… » au lieu de signaler une panne juste après l'allumage (aide « Démarrer J-ed avec l'ordinateur »).
+- **Dossiers mélangés** : si des conteneurs viennent d'un ancien dossier, l'assistant le signale et propose de
+  remettre en ordre, sans toucher aux données.
+- Sous Linux, le menu propose « 0 : retour » à chaque question.
+
 ## Version 2.0.4 (8 décembre 2026)
 
 Montrer J-ed aux autres ordinateurs de la maison ou du bureau, le passer sur un autre ordinateur, et savoir où votre
