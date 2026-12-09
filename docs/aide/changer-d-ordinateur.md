@@ -80,7 +80,7 @@ Clé USB, disque externe ou dossier partagé. Copiez **un seul fichier**, le `.t
 
 Suivez le guide « Avant de commencer » (Windows ou Linux), puis faites une **nouvelle installation** avec l'assistant
 ou le menu. Prenez la même version de J-ed que l'ancien ordinateur, ou une plus récente : une sauvegarde d'une version
-plus ancienne est mise à niveau au démarrage, jamais l'inverse.
+plus ancienne est mise à niveau juste après la restauration (depuis la 2.0.5), jamais l'inverse.
 
 À la fin de l'installation, **ne créez pas de compte** dans J-ed : la sauvegarde apporte vos comptes. Fermez
 simplement la fenêtre de fin d'installation.

@@ -278,16 +278,76 @@ def _restore_json(archive_dir):
 
 
 def _restore_pg(dump):
+    """Remplace TOUTE la base par celle de la sauvegarde, en une seule transaction (tout ou rien).
+
+    2.0.5 (constat du 09/12) : jusqu'à la 2.0.4, « pg_restore --clean » ne remplaçait que les tables présentes dans la
+    sauvegarde. Une sauvegarde d'une version plus ancienne (2.0.2, 2.0.3) ne se restaurait donc plus dans une 2.0.4 :
+    les tables ajoutées depuis (sessions) dépendent de la table des comptes, que PostgreSQL refusait de remplacer ;
+    sans ce lien, J-ed aurait buté au démarrage en voulant recréer des tables déjà là. Désormais, le schéma est vidé
+    puis la sauvegarde rechargée telle quelle, dans la même transaction (psql --single-transaction) ; la mise à niveau
+    (« migrate ») suit, dans restore_backup.
+    """
     db = settings.DATABASES["default"]
     env = dict(os.environ, PGPASSWORD=str(db.get("PASSWORD") or ""))
-    # --single-transaction + --exit-on-error : tout ou rien.
-    cmd = ["pg_restore", "--clean", "--if-exists", "--no-owner", "--single-transaction", "--exit-on-error",
-           "-h", str(db.get("HOST") or "localhost"), "-p", str(db.get("PORT") or 5432),
-           "-U", str(db.get("USER") or "postgres"), "-d", str(db["NAME"]), str(dump)]
-    connection.close()
-    result = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=3600)
+    connexion = ["-h", str(db.get("HOST") or "localhost"), "-p", str(db.get("PORT") or 5432),
+                 "-U", str(db.get("USER") or "postgres")]
+    with tempfile.TemporaryDirectory() as tmp:
+        script = Path(tmp) / "restauration.sql"
+        with open(script, "wb") as out:
+            # Schéma « public » remis comme celui d'une base neuve (propriétaire et droits par défaut), pour que les
+            # sauvegardes suivantes restent identiques à celles d'avant.
+            out.write(b"DROP SCHEMA IF EXISTS public CASCADE;\n"
+                      b"CREATE SCHEMA public;\n"
+                      b"ALTER SCHEMA public OWNER TO pg_database_owner;\n"
+                      b"GRANT USAGE ON SCHEMA public TO PUBLIC;\n"
+                      b"COMMENT ON SCHEMA public IS 'standard public schema';\n")
+            out.flush()
+            lu = subprocess.run(["pg_restore", "--no-owner", "-f", "-", str(dump)], stdout=out, stderr=subprocess.PIPE,
+                                text=False, timeout=3600)
+        if lu.returncode != 0:
+            raise RuntimeError("Sauvegarde illisible (pg_restore), base inchangée : "
+                               + lu.stderr.decode("utf-8", "replace")[-1500:])
+        connection.close()
+        cmd = ["psql", "-X", "-q", "--single-transaction", "-v", "ON_ERROR_STOP=1", *connexion,
+               "-d", str(db["NAME"]), "-f", str(script)]
+        result = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=3600)
     if result.returncode != 0:
         raise RuntimeError("pg_restore a échoué, base inchangée : " + result.stderr[-1500:])
+
+
+def _version_tuple(texte):
+    """« 2.0.4-rc1 » → (2, 0, 4) ; None si illisible."""
+    import re
+
+    m = re.match(r"\s*(\d+)\.(\d+)(?:\.(\d+))?", str(texte or ""))
+    return tuple(int(x or 0) for x in m.groups()) if m else None
+
+
+def verifier_version_sauvegarde(manifest):
+    """2.0.5 : refuse une sauvegarde faite par une version PLUS RÉCENTE de J-ed que celle-ci (sa base contiendrait
+    des tables et des étapes de mise à niveau inconnues ici). Une sauvegarde plus ancienne est acceptée : la base est
+    mise à niveau juste après la restauration. Lève ValueError, avant toute modification."""
+    origine = _version_tuple(manifest.get("application_version"))
+    ici = _version_tuple(settings.APP_VERSION)
+    if origine and ici and origine > ici:
+        raise ValueError(
+            f"Cette sauvegarde vient de J-ed {manifest.get('application_version')}, plus récent que cette installation "
+            f"(J-ed {settings.APP_VERSION}) : mettez d'abord cette installation à jour. Rien n'a été modifié.")
+
+
+def mettre_a_niveau_base(log):
+    """2.0.5 : après la restauration d'une sauvegarde plus ancienne, ajoute les tables et colonnes des versions
+    suivantes (les mêmes étapes qu'une mise à jour). Sans effet pour une sauvegarde de la même version."""
+    from django.db.migrations.executor import MigrationExecutor
+
+    connection.close()
+    executor = MigrationExecutor(connection)
+    a_faire = executor.migration_plan(executor.loader.graph.leaf_nodes())
+    if not a_faire:
+        return
+    management.call_command("migrate", interactive=False, verbosity=0)
+    log.append(f"Base mise au niveau de cette version de J-ed ({len(a_faire)} étape(s) : la sauvegarde vient d'une "
+               "version plus ancienne).")
 
 
 def restore_backup(path, *, restore_db=True, restore_files=True, stdout=None, marquer_cles=False):
@@ -310,6 +370,8 @@ def restore_backup(path, *, restore_db=True, restore_files=True, stdout=None, ma
         for name, meta in manifest["files"].items():
             if _sha256(tmp / name) != meta["sha256"]:
                 raise ValueError(f"Archive corrompue : {name}")
+        if restore_db:
+            verifier_version_sauvegarde(manifest)
         if restore_files and (tmp / "files.tar.gz").exists():
             with tarfile.open(tmp / "files.tar.gz") as ft:  # extraction préalable : contrôle de lisibilité
                 ft.extractall(tmp / "media", filter="data")
@@ -326,6 +388,10 @@ def restore_backup(path, *, restore_db=True, restore_files=True, stdout=None, ma
             shutil.copytree(tmp / "media" / "files", media, dirs_exist_ok=True)
             log.append("Fichiers de la sauvegarde restaurés (ajoutés ou remplacés ; les fichiers créés depuis "
                        "la sauvegarde sont conservés).")
+    if restore_db:
+        # 2.0.5 : une sauvegarde plus ancienne arrive avec la base de sa version ; la mettre à niveau avant de s'en
+        # servir (ci-dessous : tables des sauvegardes et des sessions, journal).
+        mettre_a_niveau_base(log)
     BackupJob.objects.filter(path=str(path)).update(restored_at=timezone.now())
     if restore_db:
         # 2.0.4 (lot 2 bis) : les sessions ouvertes d'une autre installation (ou d'un autre moment) n'ont pas de sens

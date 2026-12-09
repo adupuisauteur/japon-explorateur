@@ -36,6 +36,13 @@ exports et un manifeste d'empreintes.
 remplacés ; les plus récents sont conservés. J-ed crée d'abord une **sauvegarde de sécurité**, puis demande de taper
 `RESTAURER`. Tout ce qui a été saisi après la sauvegarde restaurée est perdu.
 
+**Une sauvegarde d'une version plus ancienne** de J-ed (par exemple faite par la 2.0.2) se restaure dans une version
+plus récente : toute la base est remplacée par celle de la sauvegarde, puis J-ed la met à niveau, comme lors d'une
+mise à jour (les tables ajoutées depuis sont créées vides, les nouveaux réglages prennent leur valeur par défaut).
+Depuis la 2.0.5 seulement : avec la 2.0.4, une sauvegarde de la 2.0.2 ou de la 2.0.3 était refusée, sans dommage
+(« base inchangée »). L'inverse est refusé : une sauvegarde faite par une version **plus récente** que
+l'installation ; mettez d'abord l'installation à jour.
+
 Le **guide d'installation** décrit aussi la restauration en ligne de commande, quand J-ed ne démarre plus.
 
 ## Clés d'API après une restauration

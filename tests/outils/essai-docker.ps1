@@ -384,6 +384,29 @@ if ($Scenario -like 'depuis-*') {
     $liste = $menu -join "`n"
     Write-Host $liste
     Verifier ($liste -match "jed-essai-ci\s+$([regex]::Escape($Version))\s+port\s+\d+\s+en marche") "le menu liste « jed-essai-ci » en $Version, en marche"
+
+    # 2.0.5 (constat du 09/12) : une sauvegarde faite par la version publiée (celle que la mise à jour fait avant
+    # d'arrêter l'ancienne version, avec le code de l'ancienne version) se restaure dans la nouvelle, puis la base est
+    # mise à niveau. Jusqu'à la 2.0.4, pg_restore échouait (« cannot drop constraint accounts_user_pkey »).
+    Etape "D5 Restaurer dans la $Version une sauvegarde faite par la $Ancienne, comme le fait l'assistant"
+    $ancienneSauv = Get-ChildItem -LiteralPath $SauvA -Filter 'sauvegarde-*.tar' -File | Sort-Object LastWriteTime | Select-Object -First 1
+    Verifier ([bool]$ancienneSauv) "sauvegarde faite par la $Ancienne avant la mise à jour ($(if ($ancienneSauv) { $ancienneSauv.Name }))"
+    if ($ancienneSauv) {
+        $plus = Docker-Dans $B @('compose', 'exec', '-T', 'web', 'python', 'manage.py', 'shell', '-c',
+            'from apps.catalog.models import Catalogue; from apps.catalog.services import upsert_record; upsert_record(Catalogue.objects.order_by("pk").first(), {"source_id": "D5-APRES", "original_title": "notice fictive"}); print("AJOUT=" + "fait")')
+        Verifier ($plus.Texte -match 'AJOUT=fait') 'une notice ajoutée après la mise à jour (elle doit disparaître)'
+        $x = Invoke-RestaurationJed (Get-InstallationJed $B) $ancienneSauv.FullName -SurLigne { param($l) Write-Host "  $l" }
+        Verifier ([bool]$x.Ok) "sauvegarde de la $Ancienne restaurée dans la $Version : $($x.Message)"
+        Verifier (Test-Sante $B) 'J-ed répond après la restauration'
+        Verifier ((Get-NombreNotices $B) -eq $Notices) "les notices de la sauvegarde ($Notices), sans celle ajoutée après"
+        $plan = Docker-Dans $B @('compose', 'exec', '-T', 'web', 'python', 'manage.py', 'migrate', '--check')
+        Verifier ($plan.Code -eq 0) "base au niveau de la $Version (aucune étape de mise à niveau en attente) $($plan.Texte)"
+        $sess = Docker-Dans $B @('compose', 'exec', '-T', 'web', 'python', 'manage.py', 'shell', '-c',
+            'from apps.accounts.models import SessionOuverte; print("SESSIONS=%d" % SessionOuverte.objects.count())')
+        Verifier ($sess.Texte -match 'SESSIONS=\d+') 'les tables ajoutées depuis (sessions) existent'
+        $code = Lancer ([System.IO.Path]::Combine($B, 'verifier-j-ed.ps1')) @('-Dossier', $B)
+        Verifier ($code -eq 0) "« Vérifier » sans problème après la restauration (code $code, attendu 0)"
+    }
     Terminer
 }
 

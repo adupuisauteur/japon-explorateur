@@ -1074,6 +1074,12 @@ exports et un manifeste d'empreintes.</p>
 <p><strong>Restaurer…</strong> remplace la base actuelle par celle de la sauvegarde. Les fichiers de la sauvegarde sont ajoutés ou
 remplacés ; les plus récents sont conservés. J-ed crée d'abord une <strong>sauvegarde de sécurité</strong>, puis demande de taper
 <code>RESTAURER</code>. Tout ce qui a été saisi après la sauvegarde restaurée est perdu.</p>
+<p><strong>Une sauvegarde d'une version plus ancienne</strong> de J-ed (par exemple faite par la 2.0.2) se restaure dans une version
+plus récente : toute la base est remplacée par celle de la sauvegarde, puis J-ed la met à niveau, comme lors d'une
+mise à jour (les tables ajoutées depuis sont créées vides, les nouveaux réglages prennent leur valeur par défaut).
+Depuis la 2.0.5 seulement : avec la 2.0.4, une sauvegarde de la 2.0.2 ou de la 2.0.3 était refusée, sans dommage
+(« base inchangée »). L'inverse est refusé : une sauvegarde faite par une version <strong>plus récente</strong> que
+l'installation ; mettez d'abord l'installation à jour.</p>
 <p>Le <strong>guide d'installation</strong> décrit aussi la restauration en ligne de commande, quand J-ed ne démarre plus.</p>
 <h3 id="sauvegardes--cles-dapi-apres-une-restauration">Clés d'API après une restauration</h3>
 <p>Les clés d'API (IA, DeepL, Google) sont chiffrées avec la clé <code>AI_KEYS_ENCRYPTION_KEY</code> du fichier <code>.env</code>, qui n'est
@@ -1824,7 +1830,7 @@ de J-ed, système.</p>
 <h3 id="changer-d-ordinateur--4-installer-j-ed-sur-le-nouvel-ordinateur">4. Installer J-ed sur le nouvel ordinateur</h3>
 <p>Suivez le guide « Avant de commencer » (Windows ou Linux), puis faites une <strong>nouvelle installation</strong> avec l'assistant
 ou le menu. Prenez la même version de J-ed que l'ancien ordinateur, ou une plus récente : une sauvegarde d'une version
-plus ancienne est mise à niveau au démarrage, jamais l'inverse.</p>
+plus ancienne est mise à niveau juste après la restauration (depuis la 2.0.5), jamais l'inverse.</p>
 <p>À la fin de l'installation, <strong>ne créez pas de compte</strong> dans J-ed : la sauvegarde apporte vos comptes. Fermez
 simplement la fenêtre de fin d'installation.</p>
 <h3 id="changer-d-ordinateur--5-recopier-les-deux-cles-secretes">5. Recopier les deux clés secrètes</h3>

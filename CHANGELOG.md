@@ -71,6 +71,18 @@ Note de version : décisions D1 à D8 prises par l'utilisateur le 8 décembre 20
   pages « Avant de commencer ». Essais Docker : E7c (journal du retour), E13 (IA locale ajoutée puis retirée avec la
   vraie image, modèles gardés puis enlevés par le ménage).
 
+**Lot 3 bis — restaurer une sauvegarde d'une version plus ancienne (constat du 9 décembre)**
+- **Défaut présent depuis la 2.0.4, corrigé** : une sauvegarde faite par la 2.0.2 ou la 2.0.3 ne se restaurait pas
+  dans une 2.0.4 (« pg_restore a échoué, base inchangée » : les tables des sessions, ajoutées en 2.0.4, dépendent de
+  la table des comptes, que la restauration voulait remplacer). Constaté avec une vraie sauvegarde de la 2.0.2 ; aucune
+  donnée n'était touchée, la restauration s'arrêtait avant.
+- La restauration **remplace maintenant toute la base** par celle de la sauvegarde, dans une seule transaction
+  (tout ou rien), puis la **met à niveau** tout de suite (les mêmes étapes qu'une mise à jour : tables et réglages
+  des versions suivantes ajoutés). Une sauvegarde faite par une version **plus récente** que l'installation est
+  refusée avant toute modification. La sauvegarde de sécurité faite avant chaque restauration ne change pas.
+- Essais Docker : **D5**, une sauvegarde faite par la 2.0.2 ou la 2.0.3 publiée (avant la mise à jour) restaurée dans
+  la nouvelle version (notices, base à niveau, « Vérifier »). Aide « Sauvegardes et restauration ».
+
 ## 2.0.4 — 8 décembre 2026
 
 **J-ed sur le réseau local, sur un autre ordinateur, et des sessions maîtrisées.** « Montrer J-ed sur le réseau
