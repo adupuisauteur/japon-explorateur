@@ -548,9 +548,9 @@ if ($ReseauOuvert) {
 
     Etape 'E7c Mode « réseau local » : retour au mode local'
     # 2.0.5 (R28) : même résumé et même journal que l'ouverture.
-    $c = Stop-ModeReseauJed (Get-InstallationJed $B) -SurLigne { param($l) Write-Host "  $l" }
-    Verifier ([bool]$c.Ok) "retour au mode local : $($c.Message)"
-    Verifier ($c.Journal -and (Test-Path -LiteralPath $c.Journal) -and ([System.IO.File]::ReadAllText($c.Journal) -match '(?i)caddy')) "retour au mode local : journal complet ($($c.Journal))"
+    $retour = Stop-ModeReseauJed (Get-InstallationJed $B) -SurLigne { param($l) Write-Host "  $l" }
+    Verifier ([bool]$retour.Ok) "retour au mode local : $($retour.Message)"
+    Verifier ($retour.Journal -and (Test-Path -LiteralPath $retour.Journal) -and ([System.IO.File]::ReadAllText($retour.Journal) -match '(?i)caddy')) "retour au mode local : journal complet ($($retour.Journal))"
     $etatB = Get-EtatReseauJed (Get-InstallationJed $B)
     Verifier ((-not $etatB.Ouvert) -and (-not $etatB.Incoherent)) '.env remis en mode local'
     & curl --noproxy '*' -sS -m 10 --cacert $CertReseau -o /dev/null "https://${IpReseau}:8443/sante/" 2>&1 | Out-Null
@@ -718,7 +718,7 @@ Etape 'E12 Faire du ménage : ancien dossier à la Corbeille, images inutilisée
 $installationsMenage = Find-InstallationsJed
 $trouve = Find-MenageJed $installationsMenage
 Write-Host "Avis : $($trouve.Avis -join ' | ')"
-foreach ($c in $trouve.Candidats) { Write-Host ("  [{0}] {1} ({2})" -f $(if ($c.Coche) { 'x' } else { ' ' }), $c.Libelle, (Format-TailleJed $c.Taille)) }
+foreach ($cand in $trouve.Candidats) { Write-Host ("  [{0}] {1} ({2})" -f $(if ($cand.Coche) { 'x' } else { ' ' }), $cand.Libelle, (Format-TailleJed $cand.Taille)) }
 Verifier ([bool]$trouve.Ok) 'ménage : Docker a répondu'
 $propA = @($trouve.Candidats | Where-Object { $_.Type -eq 'dossier' -and (Get-CleCheminJed $_.Cible) -eq (Get-CleCheminJed $A) })
 Verifier ($propA.Count -eq 1 -and $propA[0].Coche) 'ménage : l''ancien dossier (avant la mise à jour) est proposé, coché'
@@ -726,8 +726,8 @@ Verifier (-not @($trouve.Candidats | Where-Object { $_.Type -eq 'dossier' -and (
 $avantSauv = @(Get-ChildItem -LiteralPath $SauvA -Filter 'sauvegarde-*.tar' -File).Count
 $avantVol = (Get-VolumesProjetJed 'jed-essai-ci').Count
 # Seulement les lignes de cette installation, les images gardées avant une mise à jour et le cache.
-foreach ($c in $trouve.Candidats) {
-    $c.Coche = (($c.Type -eq 'dossier' -and $c.Nom -eq 'jed-essai-ci') -or ($c.Type -eq 'image' -and $c.Cible -match 'avant-maj') -or $c.Type -eq 'cache')
+foreach ($cand in $trouve.Candidats) {
+    $cand.Coche = (($cand.Type -eq 'dossier' -and $cand.Nom -eq 'jed-essai-ci') -or ($cand.Type -eq 'image' -and $cand.Cible -match 'avant-maj') -or $cand.Type -eq 'cache')
 }
 $aGio = [bool](Get-Command gio -ErrorAction SilentlyContinue)
 $fait = Invoke-MenageJed $trouve.Candidats $Dossier
@@ -753,12 +753,12 @@ Verifier (Test-Sante $B) 'ménage : J-ed répond toujours (page de santé)'
 if ($Scenario -eq 'complet') {
     Etape 'E13 IA locale : ajoutée puis retirée (modèles gardés), puis modèles enlevés par le ménage'
     $instB = Get-InstallationJed $B
-    $envB = [System.IO.Path]::Combine($B, '.env')
-    $avantIa = @([System.IO.File]::ReadAllLines($envB))
+    $fichierEnvB = [System.IO.Path]::Combine($B, '.env')
+    $avantIa = @([System.IO.File]::ReadAllLines($fichierEnvB))
     $ia = Set-IaLocaleJed $instB $true -SurLigne { param($l) Write-Host "  $l" } -SurEtape { param($t) Write-Host "  [$t]" }
     Verifier ([bool]$ia.Ok) "IA locale ajoutée : $($ia.Message)"
     Verifier (Test-IaLocaleJed $B) 'IA locale : « ollama » dans COMPOSE_PROFILES'
-    $apresIa = @([System.IO.File]::ReadAllLines($envB))
+    $apresIa = @([System.IO.File]::ReadAllLines($fichierEnvB))
     $autres = { param($l) @($l | Where-Object { $_ -notmatch '^COMPOSE_PROFILES=' }) -join "`n" }
     Verifier ((& $autres $avantIa) -eq (& $autres $apresIa)) 'IA locale : seule la ligne COMPOSE_PROFILES a changé'
     Verifier ($ia.CopieEnv -and (Test-Path -LiteralPath $ia.CopieEnv)) "IA locale : copie du .env gardée ($($ia.CopieEnv))"
@@ -773,7 +773,7 @@ if ($Scenario -eq 'complet') {
     $ia2 = Set-IaLocaleJed (Get-InstallationJed $B) $false -SurLigne { param($l) Write-Host "  $l" } -SurEtape { param($t) Write-Host "  [$t]" }
     Verifier ([bool]$ia2.Ok) "IA locale retirée : $($ia2.Message)"
     Verifier (-not (Test-IaLocaleJed $B)) 'IA locale : « ollama » retiré de COMPOSE_PROFILES'
-    Verifier ((& $autres $avantIa) -eq (& $autres @([System.IO.File]::ReadAllLines($envB)))) 'IA locale : les autres lignes du .env sont intactes'
+    Verifier ((& $autres $avantIa) -eq (& $autres @([System.IO.File]::ReadAllLines($fichierEnvB)))) 'IA locale : les autres lignes du .env sont intactes'
     $conteneurOllama = (Invoke-DockerJed '' @('ps', '-a', '-q', '--filter', 'label=com.docker.compose.project=jed-essai-ci', '--filter', 'label=com.docker.compose.service=ollama')).Texte
     Verifier (-not "$conteneurOllama".Trim()) 'IA locale : son conteneur est arrêté et retiré'
     $volModeles = Get-NomVolumeModelesJed 'jed-essai-ci'
@@ -785,7 +785,7 @@ if ($Scenario -eq 'complet') {
     $trouve = Find-MenageJed (Find-InstallationsJed)
     $ligneModeles = @($trouve.Candidats | Where-Object { $_.Type -eq 'modeles' -and $_.Cible -eq $volModeles })
     Verifier ($ligneModeles.Count -eq 1 -and -not $ligneModeles[0].Coche) 'ménage : les modèles d''IA locale sont proposés, non cochés'
-    foreach ($c in $trouve.Candidats) { $c.Coche = ($c.Type -eq 'modeles' -and $c.Cible -eq $volModeles) }
+    foreach ($cand in $trouve.Candidats) { $cand.Coche = ($cand.Type -eq 'modeles' -and $cand.Cible -eq $volModeles) }
     $fait = Invoke-MenageJed $trouve.Candidats $Dossier
     $fait.Lignes | ForEach-Object { Write-Host "  $_" }
     $volApres = (Get-VolumesProjetJed 'jed-essai-ci')
@@ -794,6 +794,7 @@ if ($Scenario -eq 'complet') {
     Verifier (Test-Sante $B) 'ménage des modèles : J-ed répond toujours'
 }
 
+# Attention : PowerShell ne distingue pas $c et $C (la copie) ; jamais « $c » dans cet outil.
 # --- E14 Désinstaller (2.0.5, lot 4) -----------------------------------------------------------------------------
 # Sur la copie C (jamais sur B) : (a) en gardant les données, puis retour en arrière (dossier remis depuis la Corbeille,
 # « up -d ») avec les mêmes données ; puis (b) tout effacer : volumes de C seulement. B et ses volumes intacts.
