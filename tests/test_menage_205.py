@@ -174,9 +174,8 @@ class FaireTests(MenageTestCase):
         self.assertIn("image rm japon-explorateur:2.0.4-avant-maj", self.appels())
         self.assertIn("builder prune --force", self.appels())
         self.assertFalse([a for a in self.appels() if a.startswith(("volume rm", "compose down"))])
-        liste = self.liste.read_text(encoding="utf-8")
-        self.assertNotIn(str(self.ancien) + "\r\n", liste)
-        self.assertIn(str(self.service), liste)
+        # 2.0.5 (lot 4) : la liste restait sur une seule ligne (« a b c »), et ce test ne le voyait pas.
+        self.assertEqual(self.liste.read_text(encoding="utf-8").splitlines(), [str(self.service), str(self.rate)])
         self.assertGreater(r["Gagne"], 1100000000)
         journal = Path(r["Journal"])
         self.assertTrue(journal.name.startswith("menage-") and journal.exists())

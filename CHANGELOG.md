@@ -82,6 +82,10 @@ Note de version : décisions D1 à D8 prises par l'utilisateur le 8 décembre 20
   refusée avant toute modification. La sauvegarde de sécurité faite avant chaque restauration ne change pas.
 - Essais Docker : **D5**, une sauvegarde faite par la 2.0.2 ou la 2.0.3 publiée (avant la mise à jour) restaurée dans
   la nouvelle version (notices, base à niveau, « Vérifier »). Aide « Sauvegardes et restauration ».
+- **Défaut du lot 2 corrigé** : après un ménage, la liste des installations de l'assistant était réécrite sur une
+  seule ligne ; les installations que Docker ne connaît plus (arrêtées par « down ») en disparaissaient. Le test du
+  ménage, trop peu exigeant, ne le voyait pas ; il compare maintenant la liste ligne par ligne. Outil d'essai : les
+  contrôles des volumes de E12 et E13 comptaient mal (même piège de PowerShell).
 
 ## 2.0.4 — 8 décembre 2026
 

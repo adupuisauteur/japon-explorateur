@@ -243,7 +243,10 @@ function Remove-InstallationListeJed {
     param([string]$Fichier, [string]$Dossier)
     if (-not $Fichier -or -not (Test-Path -LiteralPath $Fichier)) { return }
     $cle = Get-CleCheminJed $Dossier
-    $gardes = @(Read-ListeInstallationsJed $Fichier | Where-Object { (Get-CleCheminJed $_) -ne $cle })
+    # 2.0.5 : défaut du lot 2 corrigé. Read-ListeInstallationsJed renvoie « ,$tableau » : passé directement au tube,
+    # le tableau arrivait en UN seul élément, et la liste était réécrite sur une seule ligne (« a b c »).
+    $toutes = Read-ListeInstallationsJed $Fichier
+    $gardes = @($toutes | Where-Object { (Get-CleCheminJed $_) -ne $cle })
     $texte = ''
     foreach ($g in $gardes) { $texte += "$g`r`n" }
     [System.IO.File]::WriteAllText($Fichier, $texte, $script:Utf8SansBom)

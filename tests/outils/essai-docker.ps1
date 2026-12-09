@@ -724,7 +724,7 @@ $propA = @($trouve.Candidats | Where-Object { $_.Type -eq 'dossier' -and (Get-Cl
 Verifier ($propA.Count -eq 1 -and $propA[0].Coche) 'ménage : l''ancien dossier (avant la mise à jour) est proposé, coché'
 Verifier (-not @($trouve.Candidats | Where-Object { $_.Type -eq 'dossier' -and (Get-CleCheminJed $_.Cible) -eq (Get-CleCheminJed $B) }).Count) 'ménage : le dossier en service n''est pas proposé'
 $avantSauv = @(Get-ChildItem -LiteralPath $SauvA -Filter 'sauvegarde-*.tar' -File).Count
-$avantVol = @(Get-VolumesProjetJed 'jed-essai-ci').Count
+$avantVol = (Get-VolumesProjetJed 'jed-essai-ci').Count
 # Seulement les lignes de cette installation, les images gardées avant une mise à jour et le cache.
 foreach ($c in $trouve.Candidats) {
     $c.Coche = (($c.Type -eq 'dossier' -and $c.Nom -eq 'jed-essai-ci') -or ($c.Type -eq 'image' -and $c.Cible -match 'avant-maj') -or $c.Type -eq 'cache')
@@ -742,7 +742,7 @@ if ($aGio) {
 }
 Verifier (Test-Path -LiteralPath ([System.IO.Path]::Combine($B, '.env'))) 'ménage : le dossier en service est intact'
 Verifier (@(Get-ChildItem -LiteralPath $SauvA -Filter 'sauvegarde-*.tar' -File).Count -eq $avantSauv) "ménage : sauvegardes intactes ($avantSauv)"
-Verifier (@(Get-VolumesProjetJed 'jed-essai-ci').Count -eq $avantVol -and $avantVol -gt 0) "ménage : volumes intacts ($avantVol)"
+Verifier ((Get-VolumesProjetJed 'jed-essai-ci').Count -eq $avantVol -and $avantVol -gt 0) "ménage : volumes intacts ($avantVol)"
 $imagesApres = (Invoke-DockerJed '' @('image', 'ls', '--format', '{{.Repository}}:{{.Tag}}')).Texte
 Verifier ($imagesApres -notmatch 'avant-maj') 'ménage : images gardées avant une mise à jour enlevées'
 Verifier (Test-Sante $B) 'ménage : J-ed répond toujours (page de santé)'
@@ -777,18 +777,18 @@ if ($Scenario -eq 'complet') {
     $conteneurOllama = (Invoke-DockerJed '' @('ps', '-a', '-q', '--filter', 'label=com.docker.compose.project=jed-essai-ci', '--filter', 'label=com.docker.compose.service=ollama')).Texte
     Verifier (-not "$conteneurOllama".Trim()) 'IA locale : son conteneur est arrêté et retiré'
     $volModeles = Get-NomVolumeModelesJed 'jed-essai-ci'
-    Verifier (@(Get-VolumesProjetJed 'jed-essai-ci') -contains $volModeles) "IA locale : modèles gardés (volume $volModeles)"
+    Verifier ((Get-VolumesProjetJed 'jed-essai-ci') -contains $volModeles) "IA locale : modèles gardés (volume $volModeles)"
     Verifier ($ia2.Message -match 'modèles sont gardés') 'IA locale : la place des modèles gardés est dite'
     Verifier (Test-Sante $B) 'IA locale retirée : J-ed répond toujours'
 
-    $avantVol = @(Get-VolumesProjetJed 'jed-essai-ci').Count
+    $avantVol = (Get-VolumesProjetJed 'jed-essai-ci').Count
     $trouve = Find-MenageJed (Find-InstallationsJed)
     $ligneModeles = @($trouve.Candidats | Where-Object { $_.Type -eq 'modeles' -and $_.Cible -eq $volModeles })
     Verifier ($ligneModeles.Count -eq 1 -and -not $ligneModeles[0].Coche) 'ménage : les modèles d''IA locale sont proposés, non cochés'
     foreach ($c in $trouve.Candidats) { $c.Coche = ($c.Type -eq 'modeles' -and $c.Cible -eq $volModeles) }
     $fait = Invoke-MenageJed $trouve.Candidats $Dossier
     $fait.Lignes | ForEach-Object { Write-Host "  $_" }
-    $volApres = @(Get-VolumesProjetJed 'jed-essai-ci')
+    $volApres = (Get-VolumesProjetJed 'jed-essai-ci')
     Verifier ([bool]$fait.Ok -and -not ($volApres -contains $volModeles)) 'ménage : modèles d''IA locale enlevés'
     Verifier ($volApres.Count -eq $avantVol - 1) "ménage : les autres volumes sont intacts ($($volApres.Count))"
     Verifier (Test-Sante $B) 'ménage des modèles : J-ed répond toujours'
