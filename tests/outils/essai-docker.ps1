@@ -794,4 +794,52 @@ if ($Scenario -eq 'complet') {
     Verifier (Test-Sante $B) 'ménage des modèles : J-ed répond toujours'
 }
 
+# --- E14 Désinstaller (2.0.5, lot 4) -----------------------------------------------------------------------------
+# Sur la copie C (jamais sur B) : (a) en gardant les données, puis retour en arrière (dossier remis depuis la Corbeille,
+# « up -d ») avec les mêmes données ; puis (b) tout effacer : volumes de C seulement. B et ses volumes intacts.
+Etape 'E14 Désinstaller la copie : en gardant les données (puis retour en arrière), puis tout effacer'
+$marque = Docker-Dans $C @('compose', 'exec', '-T', 'web', 'python', 'manage.py', 'shell', '-c',
+    'from apps.catalog.models import Catalogue; from apps.catalog.services import upsert_record; upsert_record(Catalogue.objects.order_by("pk").first(), {"source_id": "E14", "original_title": "notice fictive"}); print("AJOUT=" + "fait")')
+Verifier ($marque.Texte -match 'AJOUT=fait') 'une notice fictive dans la copie'
+$noticesC = Get-NombreNotices $C
+$volB = (Get-VolumesProjetJed 'jed-essai-ci')
+$volC = (Get-VolumesProjetJed 'jed-essai-ci-copie')
+$derniere = [System.IO.Path]::Combine($Dossier, 'derniere-sauvegarde')
+New-Item -ItemType Directory -Force -Path $derniere | Out-Null
+$plan = Get-PlanDesinstallationJed (Get-InstallationJed $C) (Find-InstallationsJed)
+Format-PlanDesinstallationJed $plan | ForEach-Object { Write-Host "  $_" }
+Verifier ([bool]$plan.Ok -and @($plan.Dossiers | Where-Object { (Get-CleCheminJed $_.Dossier) -eq (Get-CleCheminJed $C) }).Count -eq 1) "plan : la copie et son dossier ($($plan.Raison))"
+Verifier (@($plan.Volumes).Count -eq @($volC).Count -and @($volC).Count -gt 0) "plan : ses $(@($volC).Count) volume(s), et seulement eux"
+Verifier ((Test-DestinationSauvegardeFinaleJed $C $plan) -ne '') 'la dernière sauvegarde ne peut pas aller dans le dossier qui part'
+$s = Save-SauvegardeFinaleJed $plan.Installation $derniere -SurLigne { param($l) Write-Host "  $l" }
+Verifier ([bool]$s.Ok -and (Test-Path -LiteralPath $s.Chemin)) "dernière sauvegarde copiée hors de Docker : $($s.Message)"
+$x = Invoke-DesinstallationJed $plan $s.Chemin -DossierJournal $Dossier -SurLigne { param($l) Write-Host "  $l" }
+$restes = (Invoke-DockerJed '' @('ps', '-a', '-q', '--filter', 'label=com.docker.compose.project=jed-essai-ci-copie')).Texte
+Verifier (-not "$restes".Trim()) '(a) : plus aucun conteneur de la copie'
+Verifier (@((Get-VolumesProjetJed 'jed-essai-ci-copie')).Count -eq @($volC).Count) '(a) : ses données sont gardées dans Docker'
+$aGio = [bool](Get-Command gio -ErrorAction SilentlyContinue)
+$corbeilleC = [System.IO.Path]::Combine($HOME, '.local', 'share', 'Trash', 'files', (Split-Path -Leaf $C))
+if ($aGio) {
+    Verifier ([bool]$x.Ok -and -not (Test-Path -LiteralPath $C) -and (Test-Path -LiteralPath $corbeilleC)) "(a) : dossier de la copie dans la Corbeille d'Ubuntu ($($x.Gardes -join ' ; '))"
+    Move-Item -LiteralPath $corbeilleC -Destination $C   # retour en arrière : le dossier remis depuis la Corbeille
+} else {
+    Verifier ((Test-Path -LiteralPath $C) -and ($x.Gardes -join ' ') -match 'gio') '(a) sans Corbeille : dossier gardé, raison dite'
+}
+Verifier (-not ((Read-ListeInstallationsJed (Get-FichierListeJed)) | Where-Object { (Get-CleCheminJed $_) -eq (Get-CleCheminJed $C) })) '(a) : la copie n''est plus dans la liste de l''assistant'
+Verifier (Test-Sante $B) '(a) : J-ed (B) répond toujours'
+$u = Docker-Dans $C @('compose', 'up', '-d')
+Verifier ($u.Code -eq 0 -and (Test-Sante $C 300)) 'retour en arrière : la copie redémarre depuis son dossier'
+Verifier ((Get-NombreNotices $C) -eq $noticesC) "retour en arrière : mêmes données ($noticesC notices)"
+
+$plan = Get-PlanDesinstallationJed (Get-InstallationJed $C) (Find-InstallationsJed)
+$s = Save-SauvegardeFinaleJed $plan.Installation $derniere -Migration -MotDePasse ('Essai-' + [guid]::NewGuid().ToString('N')) `
+    -SurLigne { param($l) Write-Host "  $l" } -SurEtape { param($t) Write-Host "  [$t]" }
+Verifier ([bool]$s.Ok -and (Test-Path -LiteralPath $s.Chemin -PathType Container)) "(b) : dossier de migration comme dernière sauvegarde : $($s.Chemin)"
+$x = Invoke-DesinstallationJed $plan $s.Chemin -ToutEffacer -DossierJournal $Dossier -SurLigne { param($l) Write-Host "  $l" }
+Verifier (@((Get-VolumesProjetJed 'jed-essai-ci-copie')).Count -eq 0) "(b) : données de la copie effacées ($($x.Gardes -join ' ; '))"
+Verifier (@((Get-VolumesProjetJed 'jed-essai-ci')).Count -eq @($volB).Count) "(b) : données de B intactes ($(@($volB).Count) volume(s))"
+Verifier (Test-Sante $B) '(b) : J-ed (B) répond toujours'
+Verifier ((Get-NombreNotices $B) -gt 0) '(b) : notices de B intactes'
+Verifier ((Test-Path -LiteralPath $s.Chemin) -and (Test-Path -LiteralPath $derniere)) '(b) : dernières sauvegardes gardées'
+
 Terminer

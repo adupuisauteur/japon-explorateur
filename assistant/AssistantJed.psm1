@@ -3096,6 +3096,356 @@ function Get-CommandeRemiseEnOrdreJed([string]$Dossier) {
     return "docker compose --project-directory `"$Dossier`" -f `"$(Join-CheminJed $Dossier 'docker-compose.yml')`" up -d --force-recreate"
 }
 
+# --- Désinstaller (2.0.5, lot 4 ; D7, décisions de l'utilisateur du 09/12) --------------------------------------
+# Toujours une dernière sauvegarde vérifiée, hors de Docker, d'abord (dossier de migration avec les clés secrètes, ou
+# copie de la sauvegarde seulement : au choix de la personne). (a) « en gardant les données » : conteneurs retirés,
+# raccourcis retirés, dossiers à la Corbeille, installation retirée de la liste, images inutilisées enlevées ; les
+# volumes restent : on revient en arrière en remettant le dossier depuis la Corbeille (« Ajouter une installation… »,
+# « Démarrer »). Une NOUVELLE installation du même nom reste refusée tant que ces données existent (isolation). (b) « tout effacer » : en plus, les volumes de CETTE installation (mot SUPPRIMER tapé ; nom de
+# l'installation tapé aussi si elle est protégée). Une installation montrée sur le réseau local revient d'abord au
+# mode local. Jamais : le dossier des sauvegardes, la dernière sauvegarde, les autres installations.
+
+function Get-RaccourcisInstallationJed {
+    <# Raccourcis « J-ed - <nom> » de cette installation qui existent (Windows : .url du Bureau et du menu Démarrer ;
+       Linux : .desktop du menu Applications et du Bureau). $Dossiers : pour les essais. #>
+    param($Installation, [string[]]$Dossiers)
+    if (-not $Dossiers) {
+        if ($script:SousLinux) { $Dossiers = @((Get-DossierApplicationsJed), (Get-DossierBureauLinuxJed)) }
+        else { $Dossiers = @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs')) }
+    }
+    $noms = @((Get-NomRaccourciJed $Installation) + '.url')
+    $noms += "j-ed-$("$($Installation.Nom)" -replace '[^A-Za-z0-9-]', '-').desktop"
+    $trouves = New-Object System.Collections.Generic.List[string]
+    foreach ($d in @($Dossiers | Where-Object { $_ })) {
+        foreach ($n in $noms) {
+            $f = Join-CheminJed $d $n
+            if (Test-Path -LiteralPath $f -PathType Leaf) { $trouves.Add($f) }
+        }
+    }
+    return ,$trouves.ToArray()
+}
+
+function Get-RaccourcisAssistantJed {
+    <# Raccourcis « Assistant J-ed » qui existent, avec le dossier qu'ils lancent (Cible). Windows : .lnk (cible lue
+       par WScript.Shell) ; Linux : .desktop (ligne Path=). $Dossiers : pour les essais. #>
+    param([string[]]$Dossiers)
+    if (-not $Dossiers) {
+        if ($script:SousLinux) { $Dossiers = @((Get-DossierApplicationsJed), (Get-DossierBureauLinuxJed)) }
+        else { $Dossiers = @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs')) }
+    }
+    $res = New-Object System.Collections.Generic.List[object]
+    foreach ($d in @($Dossiers | Where-Object { $_ })) {
+        $lnk = Join-CheminJed $d 'Assistant J-ed.lnk'
+        if (Test-Path -LiteralPath $lnk -PathType Leaf) {
+            $cible = ''
+            try { $cible = Split-Path -Parent ((New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath) } catch { }
+            $res.Add([pscustomobject]@{ Fichier = $lnk; Cible = $cible })
+        }
+        $desktop = Join-CheminJed $d 'j-ed-assistant.desktop'
+        if (Test-Path -LiteralPath $desktop -PathType Leaf) {
+            $cible = ''
+            foreach ($l in [System.IO.File]::ReadAllLines($desktop)) { if ($l -match '^Path=(.+)$') { $cible = $Matches[1].Trim() } }
+            $res.Add([pscustomobject]@{ Fichier = $desktop; Cible = $cible })
+        }
+    }
+    return ,$res.ToArray()
+}
+
+function Get-PlanDesinstallationJed {
+    <# Ce que la désinstallation ferait, sans rien modifier. Renvoie Ok, Raison, Nom, Service (dossier en service),
+       Dossiers (Dossier, Version, Taille, Garde : raison de le garder, '' s'il va à la Corbeille), Volumes (Nom,
+       Taille), Raccourcis, Protegee, Reseau (montrée sur le réseau local), Autres (installations qui restent). #>
+    param($Installation, $Installations, [scriptblock]$SurAttente, [string[]]$DossiersRaccourcis)
+    $res = [pscustomobject]@{ Ok = $false; Raison = ''; Nom = $Installation.Nom; Service = ''; Dossiers = @(); Volumes = @()
+        TailleVolumes = [int64]0; Raccourcis = @(); Protegee = $false; Reseau = $false; Autres = @(); Installation = $null }
+    $valides = @($Installations | Where-Object { $_ -and $_.Valide })
+    $nom = $Installation.Nom
+    if (-not $nom) { $res.Raison = 'Installation sans nom de projet : rien ne peut être fait.'; return $res }
+    $c = Get-DossiersConteneursJed $nom -SurAttente $SurAttente
+    if (-not $c.Ok) {
+        $res.Raison = "Docker ne répond pas : rien ne peut être fait. Si l'ordinateur vient de démarrer, Docker peut mettre plusieurs minutes à être prêt : recommencez un peu plus tard."
+        return $res
+    }
+    if ($c.Dossiers.Count -gt 1) {
+        $res.Raison = "Les conteneurs de « $nom » viennent de plusieurs dossiers (dossiers mélangés) : remettez-les d'abord en ordre (choisissez l'installation dans la liste, l'assistant le propose)."
+        return $res
+    }
+    $res.Service = $Installation.Dossier
+    if ($c.Dossiers.Count -eq 1) { $res.Service = $c.Dossiers[0] }
+    $groupe = @($valides | Where-Object { $_.Nom -eq $nom })
+    $connus = @{}
+    foreach ($g in $groupe) { $connus[(Get-CleCheminJed $g.Dossier)] = $true }
+    if (-not $connus.ContainsKey((Get-CleCheminJed $res.Service))) {
+        $s = Get-InstallationJed $res.Service
+        if ($s.Valide) { $groupe += $s; $connus[(Get-CleCheminJed $s.Dossier)] = $true }
+    }
+    # Comme le ménage : les dossiers voisins du dossier en service qui portent le même nom (anciennes versions).
+    $parent = Split-Path -Parent $res.Service
+    if ($parent -and (Test-Path -LiteralPath $parent -PathType Container)) {
+        foreach ($v in @(Get-ChildItem -LiteralPath $parent -Directory -ErrorAction SilentlyContinue)) {
+            if ($connus.ContainsKey((Get-CleCheminJed $v.FullName))) { continue }
+            if (-not (Test-Path -LiteralPath (Join-CheminJed $v.FullName 'docker-compose.yml'))) { continue }
+            $iv = Get-InstallationJed $v.FullName
+            if ($iv.Valide -and $iv.Nom -eq $nom) { $groupe += $iv; $connus[(Get-CleCheminJed $iv.Dossier)] = $true }
+        }
+    }
+    $res.Installation = @($groupe | Where-Object { (Get-CleCheminJed $_.Dossier) -eq (Get-CleCheminJed $res.Service) } | Select-Object -First 1)[0]
+    if (-not $res.Installation) { $res.Installation = $Installation }
+    $dossiers = New-Object System.Collections.Generic.List[object]
+    foreach ($g in $groupe) {
+        $garde = Test-DossierSansSauvegardeJed $g.Dossier $valides
+        if (-not $garde) { $garde = Test-CorbeilleJed $g.Dossier }
+        $dossiers.Add([pscustomobject]@{ Dossier = $g.Dossier; Version = $g.Version; Taille = (Get-TailleDossierJed $g.Dossier); Garde = $garde })
+        if ($g.Protegee) { $res.Protegee = $true }
+    }
+    $res.Dossiers = $dossiers.ToArray()
+    $vol = Get-VolumesProjetJed $nom -SurAttente $SurAttente
+    if ($null -eq $vol) { $res.Raison = "Docker ne répond pas (volumes) : rien ne peut être fait."; return $res }
+    $tailles = @{}
+    $df = Invoke-DockerJed '' @('system', 'df', '--verbose') -SurAttente $SurAttente
+    if ($df.Code -eq 0) { $tailles = (Read-DfDockerJed $df.Texte).Volumes }
+    $volumes = New-Object System.Collections.Generic.List[object]
+    foreach ($v in @($vol | Where-Object { "$_".StartsWith("$($nom)_") })) {
+        $t = [int64]-1
+        if ($tailles.ContainsKey($v)) { $t = [int64]$tailles[$v]; if ($t -gt 0) { $res.TailleVolumes += $t } }
+        $volumes.Add([pscustomobject]@{ Nom = $v; Taille = $t })
+    }
+    $res.Volumes = $volumes.ToArray()
+    $res.Raccourcis = Get-RaccourcisInstallationJed $res.Installation -Dossiers $DossiersRaccourcis
+    $res.Reseau = [bool](Get-EtatReseauJed $res.Installation).Ouvert
+    $res.Autres = @($valides | Where-Object { $_.Nom -ne $nom })
+    $res.Ok = $true
+    return $res
+}
+
+function Format-PlanDesinstallationJed($Plan) {
+    <# Récapitulatif lisible du plan (fenêtre et menu), avant le choix entre (a) et (b). #>
+    $l = New-Object System.Collections.Generic.List[string]
+    $l.Add("Installation « $($Plan.Nom) » ; dossier en service : $($Plan.Service)")
+    if ($Plan.Protegee) { $l.Add('ATTENTION : installation protégée (vos données réelles).') }
+    if ($Plan.Reseau) { $l.Add('Elle est montrée sur le réseau local : elle reviendra d''abord au mode local.') }
+    $l.Add('Toujours, et d''abord : une dernière sauvegarde vérifiée, copiée hors de Docker.')
+    $l.Add('Dans les deux cas :')
+    $l.Add('  - J-ed est arrêté, ses conteneurs retirés ;')
+    foreach ($d in @($Plan.Dossiers)) {
+        if ($d.Garde) { $l.Add("  - dossier GARDÉ ($($d.Garde)) : $($d.Dossier)") }
+        else { $l.Add("  - à la Corbeille (récupérable) : $($d.Dossier) (J-ed $($d.Version), $(Format-TailleJed $d.Taille))") }
+    }
+    foreach ($r in @($Plan.Raccourcis)) { $l.Add("  - raccourci retiré : $r") }
+    $l.Add('  - installation retirée de la liste ; images de J-ed de ses versions enlevées si plus rien ne s''en sert.')
+    $l.Add("(a) En gardant les données : $(@($Plan.Volumes).Count) volume(s) gardé(s) dans Docker ($(Format-TailleJed $Plan.TailleVolumes)). Retour en arrière possible : remettre le dossier depuis la Corbeille, « Ajouter une installation… », puis « Démarrer ».")
+    $l.Add('(b) Tout effacer : en plus, ces données sont effacées pour de bon :')
+    foreach ($v in @($Plan.Volumes)) { $l.Add("  - $($v.Nom) ($(Format-TailleJed $v.Taille))") }
+    $l.Add('Jamais touchés : le dossier des sauvegardes, la dernière sauvegarde, les autres installations.')
+    return ,$l.ToArray()
+}
+
+function Test-DestinationSauvegardeFinaleJed([string]$Destination, $Plan) {
+    <# La dernière sauvegarde ne doit pas aller dans un dossier qui part à la Corbeille. '' si la destination
+       convient, sinon la raison. #>
+    if (-not $Destination) { return 'Choisissez où mettre la dernière sauvegarde.' }
+    if (-not (Test-Path -LiteralPath $Destination -PathType Container)) { return "Dossier introuvable : $Destination" }
+    $cle = Get-CleCheminJed $Destination
+    foreach ($d in @($Plan.Dossiers)) {
+        $k = Get-CleCheminJed $d.Dossier
+        if ($cle -eq $k -or $cle.StartsWith($k + [System.IO.Path]::DirectorySeparatorChar)) {
+            return "Ce dossier est dans l'installation qui va être désinstallée ($($d.Dossier)) : choisissez-en un autre (clé USB, disque externe, dossier des sauvegardes…)."
+        }
+    }
+    return ''
+}
+
+function Save-SauvegardeFinaleJed {
+    <# Dernière sauvegarde avant la désinstallation, au choix de la personne : -Migration (dossier de migration :
+       sauvegarde vérifiée et les deux clés secrètes, mot de passe proposé ; Export-InstallationJed), sinon copie de
+       la sauvegarde seulement (vérifiée, empreinte de la copie contrôlée). Renvoie Ok, Chemin, Message. #>
+    param($Installation, [string]$Destination, [switch]$Migration, [string]$MotDePasse = '', [scriptblock]$SurAttente,
+          [scriptblock]$SurLigne, [scriptblock]$SurEtape)
+    $res = [pscustomobject]@{ Ok = $false; Chemin = ''; Message = '' }
+    if ($Migration) {
+        $x = Export-InstallationJed -Installation $Installation -Destination $Destination -MotDePasse $MotDePasse `
+            -SurAttente $SurAttente -SurLigne $SurLigne -SurEtape $SurEtape
+        $res.Ok = [bool]$x.Ok
+        $res.Chemin = $x.Dossier
+        $res.Message = $x.Message
+        return $res
+    }
+    if ($SurEtape) { & $SurEtape 'Dernière sauvegarde (vérifiée)…' }
+    $s = Invoke-SauvegardeJed $Installation -SurAttente $SurAttente -SurLigne $SurLigne
+    if (-not $s.Ok) { $res.Message = $s.Message; return $res }
+    $copie = Join-CheminJed $Destination (Split-Path -Leaf $s.Fichier)
+    if ($s.Copie -and (Get-CleCheminJed $s.Copie) -ne (Get-CleCheminJed $copie)) {
+        Copy-Item -LiteralPath $s.Copie -Destination $copie -Force
+    } elseif (-not $s.Copie) {
+        $cp = Invoke-DockerJed $Installation.Dossier @('compose', 'cp', "web:$($s.Fichier)", $copie) -SurAttente $SurAttente
+        if ($cp.Code -ne 0) { $res.Message = "Sauvegarde faite, mais sa copie dans $Destination a échoué.`n$($cp.Texte)"; return $res }
+    }
+    $sha = Invoke-DockerJed $Installation.Dossier @('compose', 'exec', '-T', 'web', 'sha256sum', $s.Fichier) -SurAttente $SurAttente
+    if (-not (Test-Path -LiteralPath $copie) -or $sha.Code -ne 0 -or
+        (($sha.Texte -split '\s+')[0]).ToLowerInvariant() -ne (Get-FileHash -LiteralPath $copie -Algorithm SHA256).Hash.ToLowerInvariant()) {
+        $res.Message = "La copie de la dernière sauvegarde ($copie) ne correspond pas à l'original : rien d'autre n'est fait."
+        return $res
+    }
+    $res.Ok = $true
+    $res.Chemin = $copie
+    $res.Message = "Dernière sauvegarde vérifiée : $copie"
+    return $res
+}
+
+function Remove-VolumesInstallationJed {
+    <# 2.0.5 (lot 4, D7 : accord explicite de l'utilisateur du 08/12) : « Tout effacer » efface les volumes de
+       l'installation $Nom, et seulement eux : volumes portant l'étiquette de ce projet ET dont le nom commence par
+       « <nom>_ », sans forcer, aucun conteneur ne s'en servant. Renvoie Ok, Faits, Gardes (raisons). #>
+    param([string]$Nom, [scriptblock]$SurAttente)
+    $res = [pscustomobject]@{ Ok = $false; Faits = @(); Gardes = @() }
+    if (-not $Nom -or $Nom -notmatch '^[a-z0-9][a-z0-9_-]*$') { $res.Gardes = @('nom d''installation incorrect'); return $res }
+    $vol = Get-VolumesProjetJed $Nom -SurAttente $SurAttente
+    if ($null -eq $vol) { $res.Gardes = @('Docker ne répond pas'); return $res }
+    $faits = New-Object System.Collections.Generic.List[string]
+    $gardes = New-Object System.Collections.Generic.List[string]
+    foreach ($v in @($vol | Where-Object { "$_".StartsWith("$($Nom)_") })) {
+        $ps = Invoke-DockerJed '' @('ps', '-a', '-q', '--filter', "volume=$v") -SurAttente $SurAttente
+        if ($ps.Code -ne 0 -or "$($ps.Texte)".Trim()) { $gardes.Add("$v : un conteneur s'en sert encore"); continue }
+        $r = Invoke-DockerJed '' @('volume', 'rm', $v) -SurAttente $SurAttente
+        if ($r.Code -eq 0) { $faits.Add($v) } else { $gardes.Add("$v : $("$($r.Texte)".Trim())") }
+    }
+    $res.Faits = $faits.ToArray()
+    $res.Gardes = $gardes.ToArray()
+    $res.Ok = ($gardes.Count -eq 0)
+    return $res
+}
+
+function Invoke-DesinstallationJed {
+    <# Désinstalle d'après $Plan (Get-PlanDesinstallationJed), une fois la dernière sauvegarde faite ($Sauvegarde :
+       son chemin, obligatoire). Ordre : retour au mode local s'il le faut ; conteneurs et réseau retirés (jamais
+       « down ») ; avec -ToutEffacer, volumes de cette installation ; images de J-ed que plus rien n'utilise ;
+       raccourcis ; dossiers à la Corbeille et liste. Journal « desinstallation-<date>.log » dans $DossierJournal.
+       Renvoie Ok, Lignes, Journal, Gardes. #>
+    param($Plan, [string]$Sauvegarde, [switch]$ToutEffacer, [string]$DossierJournal, [string]$FichierListe = (Get-FichierListeJed),
+          [string[]]$DossiersRaccourcis, [scriptblock]$SurLigne, [scriptblock]$SurAttente, [scriptblock]$SurEtape)
+    $res = [pscustomobject]@{ Ok = $false; Lignes = @(); Journal = ''; Gardes = @() }
+    if (-not $Plan -or -not $Plan.Ok) { $res.Lignes = @('Rien n''a été fait : le récapitulatif n''a pas pu être établi.'); return $res }
+    if (-not $Sauvegarde -or -not (Test-Path -LiteralPath $Sauvegarde)) {
+        $res.Lignes = @('Rien n''a été fait : la dernière sauvegarde est introuvable.')
+        return $res
+    }
+    $desAffiche = $SurLigne
+    $desVu = @{}
+    $desJournal = New-JournalOperationJed $DossierJournal 'desinstallation' "Désinstaller « $($Plan.Nom) »"
+    $desEncodage = New-Object System.Text.UTF8Encoding($true)
+    $res.Journal = $desJournal
+    $lignes = New-Object System.Collections.Generic.List[string]
+    $gardes = New-Object System.Collections.Generic.List[string]
+    $SurLigne = {
+        param($l)
+        if ($desJournal) { try { [System.IO.File]::AppendAllText($desJournal, "$l`r`n", $desEncodage) } catch { } }
+        $visible = Get-LigneVisibleDockerJed $l $desVu
+        if ($null -ne $visible -and $desAffiche) { & $desAffiche $visible }
+    }
+    $noter = { param([string]$t) $lignes.Add($t); & $SurLigne $t }
+    $nom = $Plan.Nom
+    & $noter "Dernière sauvegarde : $Sauvegarde"
+    if ($ToutEffacer) { & $noter 'Mode : tout effacer (données de cette installation comprises).' }
+    else { & $noter 'Mode : en gardant les données (volumes de Docker gardés).' }
+    # 1. Réseau local (décision du 09/12 : retour au mode local fait d'abord, sans question).
+    if ($Plan.Reseau) {
+        if ($SurEtape) { & $SurEtape 'Retour au mode local…' }
+        $c = Close-ModeReseauJed $Plan.Installation -SurAttente $SurAttente -SurLigne $SurLigne
+        if (-not $c.Ok) {
+            & $noter "Le retour au mode local a échoué : rien d'autre n'est fait.`n$($c.Message)"
+            $res.Lignes = $lignes.ToArray()
+            return $res
+        }
+        & $noter 'Revenue au mode local.'
+    }
+    # 2. Conteneurs (même arrêtés) et réseau du projet. Si un conteneur reste, on s'arrête là.
+    if ($SurEtape) { & $SurEtape 'Arrêt de J-ed et retrait de ses conteneurs…' }
+    $ids = Invoke-DockerJed '' @('ps', '-a', '-q', '--filter', "label=com.docker.compose.project=$nom") -SurAttente $SurAttente
+    $liste = @("$($ids.Texte)" -split "`r?`n" | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() })
+    if ($ids.Code -ne 0) { & $noter 'Docker ne répond pas : rien d''autre n''est fait.'; $res.Lignes = $lignes.ToArray(); return $res }
+    if ($liste.Count) {
+        $null = Invoke-DockerJed '' (@('rm', '-f') + $liste) -SurAttente $SurAttente -SurLigne $SurLigne
+        $reste = Invoke-DockerJed '' @('ps', '-a', '-q', '--filter', "label=com.docker.compose.project=$nom") -SurAttente $SurAttente
+        if ($reste.Code -ne 0 -or "$($reste.Texte)".Trim()) {
+            & $noter 'Des conteneurs de J-ed n''ont pas pu être retirés : rien d''autre n''est fait (dossiers et données gardés).'
+            $res.Lignes = $lignes.ToArray()
+            return $res
+        }
+    }
+    & $noter "Conteneurs retirés ($($liste.Count))."
+    $reseaux = Invoke-DockerJed '' @('network', 'ls', '-q', '--filter', "label=com.docker.compose.project=$nom") -SurAttente $SurAttente
+    foreach ($r in @("$($reseaux.Texte)" -split "`r?`n" | Where-Object { $_.Trim() })) {
+        $null = Invoke-DockerJed '' @('network', 'rm', $r.Trim()) -SurAttente $SurAttente
+    }
+    # 3. Données (seulement « tout effacer »).
+    if ($ToutEffacer) {
+        if ($SurEtape) { & $SurEtape 'Effacement des données de cette installation…' }
+        $v = Remove-VolumesInstallationJed $nom -SurAttente $SurAttente
+        foreach ($f in $v.Faits) { & $noter "Données effacées : $f" }
+        foreach ($g in $v.Gardes) { $gardes.Add($g); & $noter "PAS EFFACÉ : $g" }
+    }
+    # 4. Images de J-ed des versions de cette installation que plus aucun conteneur n'utilise, sauf celles d'une
+    #    version d'une autre installation de la liste (elle en a besoin pour redémarrer sans reconstruire).
+    $versions = @{}
+    foreach ($a in @($Plan.Autres)) { if ($a.Version) { $versions["$($a.Version)"] = $true } }
+    $siennes = @{}
+    foreach ($d in @($Plan.Dossiers)) { if ($d.Version) { $siennes["$($d.Version)"] = $true } }
+    $utilisees = @{}
+    $ps = Invoke-DockerJed '' @('ps', '-a', '--format', '{{.Image}}') -SurAttente $SurAttente
+    $img = Invoke-DockerJed '' @('image', 'ls', '--format', '{{.Repository}}|{{.Tag}}|{{.Size}}') -SurAttente $SurAttente
+    if ($ps.Code -eq 0 -and $img.Code -eq 0) {
+        foreach ($l in ("$($ps.Texte)" -split "`r?`n")) { if ($l.Trim()) { $utilisees[$l.Trim()] = $true } }
+        foreach ($ligne in ("$($img.Texte)" -split "`r?`n")) {
+            $m = @($ligne.Trim() -split '\|')
+            if ($m.Count -lt 3 -or $m[0] -notmatch '^japon-explorateur' -or $m[1] -eq '<none>') { continue }
+            $image = "$($m[0]):$($m[1])"
+            $versionImage = ($m[1] -replace '-avant-maj.*$', '')
+            if (-not $siennes.ContainsKey($versionImage) -or $utilisees.ContainsKey($image) -or $versions.ContainsKey($versionImage)) { continue }
+            $r = Invoke-DockerJed '' @('image', 'rm', $image) -SurAttente $SurAttente
+            if ($r.Code -eq 0) { & $noter "Image enlevée : $image" }
+        }
+    }
+    # 5. Raccourcis de cette installation ; « Assistant J-ed » seulement s'il lance un dossier qui part.
+    $partent = @{}
+    foreach ($d in @($Plan.Dossiers | Where-Object { -not $_.Garde })) { $partent[(Get-CleCheminJed $d.Dossier)] = $true }
+    foreach ($f in @($Plan.Raccourcis)) {
+        try { Remove-Item -LiteralPath $f -Force -ErrorAction Stop; & $noter "Raccourci retiré : $f" } catch { & $noter "Raccourci gardé ($f) : $($_.Exception.Message)" }
+    }
+    $assistantRetire = $false
+    $assistants = Get-RaccourcisAssistantJed -Dossiers $DossiersRaccourcis   # « ,tableau » : pas de @() autour
+    foreach ($a in $assistants) {
+        if (-not $a.Cible -or -not $partent.ContainsKey((Get-CleCheminJed $a.Cible))) { continue }
+        try { Remove-Item -LiteralPath $a.Fichier -Force -ErrorAction Stop; $assistantRetire = $true; & $noter "Raccourci retiré : $($a.Fichier)" } catch { }
+    }
+    if ($assistantRetire -and @($Plan.Autres).Count) {
+        & $noter 'Le raccourci « Assistant J-ed » lançait cette installation : recréez-le depuis une autre (« Créer les raccourcis »).'
+    }
+    # 6. Dossiers à la Corbeille (jamais effacés pour de bon), puis liste de l'assistant.
+    if ($SurEtape) { & $SurEtape 'Dossiers de l''installation à la Corbeille…' }
+    $ailleurs = Split-Path -Parent $DossierJournal
+    if (-not $ailleurs) { $ailleurs = [Environment]::GetFolderPath('UserProfile') }
+    try { Set-Location -LiteralPath $ailleurs; [Environment]::CurrentDirectory = $ailleurs } catch { }
+    foreach ($d in @($Plan.Dossiers)) {
+        if ($d.Garde) { $gardes.Add("$($d.Dossier) : $($d.Garde)"); & $noter "Dossier gardé ($($d.Garde)) : $($d.Dossier)"; continue }
+        $c = Send-CorbeilleJed $d.Dossier
+        if ($c.Ok) {
+            Remove-InstallationListeJed $FichierListe $d.Dossier
+            & $noter "Dossier envoyé à la Corbeille : $($d.Dossier)"
+        } else {
+            $gardes.Add("$($d.Dossier) : $($c.Message)")
+            & $noter "Dossier gardé ($($c.Message)) : $($d.Dossier)"
+        }
+    }
+    if (-not $ToutEffacer -and @($Plan.Volumes).Count) {
+        & $noter "Données gardées dans Docker ($(@($Plan.Volumes).Count) volume(s)). Pour revenir en arrière : remettez le dossier depuis la Corbeille, « Ajouter une installation… », puis « Démarrer »."
+    }
+    & $noter "Sauvegardes : non touchées. Dernière sauvegarde : $Sauvegarde"
+    $res.Gardes = $gardes.ToArray()
+    $res.Ok = ($gardes.Count -eq 0)
+    $res.Lignes = $lignes.ToArray()
+    return $res
+}
+
 # --- Démarrer avec l'ordinateur (2.0.5, lot 3 ; D5) ---------------------------------------------------------------
 # L'assistant dit seulement si c'est réglé (lecture seule) ; il ne change pas les réglages de Docker Desktop.
 

@@ -1163,9 +1163,12 @@ function Show-MaintenanceJed {
     $bMenage = New-BoutonJed 'Faire du ménage…' 306 276 280 36
     $bMenage.Add_Click({ Show-MenageJed })
     # 2.0.5 (lot 3, R16) : ajouter ou retirer l'IA locale (Ollama), comme le mode réseau.
-    $bIa = New-BoutonJed 'IA locale : ajouter ou retirer' 16 322 570 36
+    $bIa = New-BoutonJed 'IA locale : ajouter ou retirer' 16 322 280 36
     $bIa.Add_Click({ Show-IaLocaleJed })
-    $note = New-EtiquetteJed 'Restaurer : choisissez d''abord, dans la liste, l''installation dont vient la sauvegarde (son dossier des sauvegardes s''ouvre). Réinitialiser l''essai : seulement une installation d''essai. Exporter / Importer : passer J-ed sur un autre ordinateur. Place occupée : rien n''est modifié. Ménage : une liste à cocher, rien n''est fait sans votre accord.' 16 370 570 76
+    # 2.0.5 (lot 4) : désinstaller (dernière sauvegarde d'abord ; « tout effacer » demande de taper SUPPRIMER).
+    $bDesinstaller = New-BoutonJed 'Désinstaller…' 306 322 280 36
+    $bDesinstaller.Add_Click({ Show-DesinstallationJed })
+    $note = New-EtiquetteJed 'Restaurer : choisissez d''abord, dans la liste, l''installation dont vient la sauvegarde (son dossier des sauvegardes s''ouvre). Réinitialiser l''essai : seulement une installation d''essai. Exporter / Importer : passer J-ed sur un autre ordinateur. Place occupée : rien n''est modifié. Ménage : une liste à cocher, rien n''est fait sans votre accord. Désinstaller : toujours une dernière sauvegarde d''abord.' 16 370 570 76
     $bRestaurer.Add_Click({ Show-RestaurationJed })
     $bMotDePasse.Add_Click({ Show-MotDePasseJed })
     $bMigration.Add_Click({ Start-VerificationMigrationJed })
@@ -1182,7 +1185,7 @@ function Show-MaintenanceJed {
         }
         Open-DossierJed $i.DossierSauvegardes
     })
-    $f.Controls.AddRange(@($bSauver, $bDossier, $bRestaurer, $bMotDePasse, $bMigration, $bEssai, $bReseau, $bExporter, $bImporter, $bPlace, $bMenage, $bIa, $note, $bFermer))
+    $f.Controls.AddRange(@($bSauver, $bDossier, $bRestaurer, $bMotDePasse, $bMigration, $bEssai, $bReseau, $bExporter, $bImporter, $bPlace, $bMenage, $bIa, $bDesinstaller, $note, $bFermer))
     [void]$f.ShowDialog()
 }
 
@@ -1222,6 +1225,121 @@ function Show-IaLocaleJed {
         if ($r.Ok) { return New-ResultatJed 'ok' 'IA locale' $r.Message $r.Journal $null }
         return Add-ExplicationJed (New-ResultatJed 'erreur' 'IA locale : rien n''a changé' $r.Message $r.Journal $null) @($r.Message)
     })
+    Update-ListeJed
+}
+
+function Show-DesinstallationJed {
+    <# 2.0.5 (lot 4, D7 et décisions du 09/12) : « Désinstaller… ». Récapitulatif (rien n'est modifié), choix (a) en
+       gardant les données ou (b) tout effacer, choix de la dernière sauvegarde (dossier de migration avec les clés
+       secrètes, ou copie de la sauvegarde seulement), confirmations tapées (SUPPRIMER pour (b) ; nom de
+       l'installation si elle est protégée), puis sauvegarde et désinstallation dans la fenêtre de déroulement. #>
+    $i = Get-ChoixJed
+    if (-not $i) { return }
+    if ($i.Etat -ne 'en marche') { Show-InfoJed "« $($i.Nom) » est arrêtée : démarrez-la d'abord. La dernière sauvegarde se fait avec J-ed en marche." 'Désinstaller'; return }
+    $attenteDes = { [System.Windows.Forms.Application]::DoEvents() }
+    $script:Fenetre.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
+    try { $planDes = Get-PlanDesinstallationJed $i @($script:Installations) -SurAttente $attenteDes }
+    finally { $script:Fenetre.Cursor = [System.Windows.Forms.Cursors]::Default }
+    if (-not $planDes.Ok) { Show-ErreurJed $planDes.Raison 'Désinstaller'; return }
+    $f = New-FenetreJed "Désinstaller « $($i.Nom) »" 760 700
+    $recap = New-Object System.Windows.Forms.TextBox
+    $recap.Location = New-Object System.Drawing.Point(16, 14)
+    $recap.Size = New-Object System.Drawing.Size(710, 220)
+    $recap.Multiline = $true
+    $recap.ReadOnly = $true
+    $recap.ScrollBars = 'Both'
+    $recap.WordWrap = $false
+    $recap.Text = (Format-PlanDesinstallationJed $planDes) -join "`r`n"
+    $gQuoi = New-Object System.Windows.Forms.GroupBox
+    $gQuoi.Text = 'Que faire ?'
+    $gQuoi.Location = New-Object System.Drawing.Point(16, 244)
+    $gQuoi.Size = New-Object System.Drawing.Size(710, 86)
+    $rGarder = New-Object System.Windows.Forms.RadioButton
+    $rGarder.Text = '(a) Désinstaller en gardant les données dans Docker (conseillé)'
+    $rGarder.Location = New-Object System.Drawing.Point(12, 22); $rGarder.Size = New-Object System.Drawing.Size(680, 26)
+    $rGarder.Checked = $true
+    $rTout = New-Object System.Windows.Forms.RadioButton
+    $rTout.Text = '(b) Tout effacer : aussi les données de cette installation (il faudra taper SUPPRIMER)'
+    $rTout.Location = New-Object System.Drawing.Point(12, 50); $rTout.Size = New-Object System.Drawing.Size(680, 26)
+    $gQuoi.Controls.AddRange(@($rGarder, $rTout))
+    $gSauv = New-Object System.Windows.Forms.GroupBox
+    $gSauv.Text = 'Dernière sauvegarde (toujours faite d''abord)'
+    $gSauv.Location = New-Object System.Drawing.Point(16, 338)
+    $gSauv.Size = New-Object System.Drawing.Size(710, 86)
+    $rMigration = New-Object System.Windows.Forms.RadioButton
+    $rMigration.Text = 'Dossier de migration : la sauvegarde et les deux clés secrètes (conseillé, pour réinstaller J-ed ailleurs)'
+    $rMigration.Location = New-Object System.Drawing.Point(12, 22); $rMigration.Size = New-Object System.Drawing.Size(690, 26)
+    $rMigration.Checked = $true
+    $rCopie = New-Object System.Windows.Forms.RadioButton
+    $rCopie.Text = 'Copie de la sauvegarde seulement (les clés d''API ne seront pas lisibles ailleurs)'
+    $rCopie.Location = New-Object System.Drawing.Point(12, 50); $rCopie.Size = New-Object System.Drawing.Size(690, 26)
+    $gSauv.Controls.AddRange(@($rMigration, $rCopie))
+    $lDest = New-EtiquetteJed 'Où la mettre (clé USB, disque externe, dossier des sauvegardes…) :' 16 432 710 24
+    $tDest = New-ZoneTexteJed 16 458 580
+    $tDest.Text = Get-DossierBureauJed
+    if ($i.DossierSauvegardes -and (Test-Path -LiteralPath $i.DossierSauvegardes -PathType Container)) { $tDest.Text = $i.DossierSauvegardes }
+    $bChoisir = New-BoutonJed 'Choisir…' 606 456 120 30
+    $bChoisir.Add_Click({
+        $d = New-Object System.Windows.Forms.FolderBrowserDialog
+        $d.Description = 'Dossier où mettre la dernière sauvegarde'
+        if ($d.ShowDialog() -eq 'OK') { $tDest.Text = $d.SelectedPath }
+    })
+    $lMdp = New-EtiquetteJed 'Mot de passe du dossier de migration (conseillé ; il protège les clés secrètes) :' 16 496 710 24
+    $t1 = New-ZoneTexteJed 16 522 300
+    $t1.UseSystemPasswordChar = $true
+    $lMdp2 = New-EtiquetteJed 'Le même, une seconde fois :' 330 496 300 24
+    $t2 = New-ZoneTexteJed 330 522 300
+    $t2.UseSystemPasswordChar = $true
+    $majMdp = { $t1.Enabled = $rMigration.Checked; $t2.Enabled = $rMigration.Checked }
+    $rMigration.Add_CheckedChanged({ & $majMdp })
+    & $majMdp
+    $bOk = New-BoutonJed 'Désinstaller' 386 600 160 40
+    $bNon = New-BoutonJed 'Annuler' 566 600 160 40
+    $bNon.DialogResult = 'Cancel'
+    $f.CancelButton = $bNon
+    $bOk.Add_Click({
+        $raison = Test-DestinationSauvegardeFinaleJed $tDest.Text.Trim() $planDes
+        if ($raison) { Show-ErreurJed $raison 'Désinstaller'; return }
+        if ($rMigration.Checked -and $t1.Text -cne $t2.Text) { Show-ErreurJed 'Les deux saisies du mot de passe sont différentes.' 'Désinstaller'; return }
+        if ($rMigration.Checked -and -not $t1.Text -and -not (Confirm-ChoixJed 'Sans mot de passe, les clés secrètes seront lisibles dans le dossier de migration : gardez-le en lieu sûr. Continuer ?' 'Sans mot de passe')) { return }
+        $f.Tag = 'faire'
+        $f.Close()
+    })
+    $f.Controls.AddRange(@($recap, $gQuoi, $gSauv, $lDest, $tDest, $bChoisir, $lMdp, $t1, $lMdp2, $t2, $bOk, $bNon))
+    [void]$f.ShowDialog()
+    if ($f.Tag -ne 'faire') { $t1.Text = ''; $t2.Text = ''; return }
+    $toutDes = $rTout.Checked
+    $migrationDes = $rMigration.Checked
+    $mdpDes = $t1.Text
+    $t1.Text = ''; $t2.Text = ''
+    $destDes = $tDest.Text.Trim()
+    # Confirmations : nom tapé pour l'installation protégée (décision du 09/12) ; SUPPRIMER pour tout effacer (D7).
+    if ($planDes.Protegee -and -not (Read-ConfirmationJed ("« $($i.Nom) » est l'installation protégée (vos données réelles). " +
+            "Elle va être désinstallée, après une dernière sauvegarde.") $i.Nom 'Installation protégée')) { $mdpDes = $null; return }
+    if ($toutDes) {
+        $texte = "Tout effacer : les données de « $($i.Nom) » dans Docker seront effacées POUR DE BON " +
+            "($(@($planDes.Volumes).Count) volume(s), $(Format-TailleJed $planDes.TailleVolumes)), après la dernière sauvegarde."
+        if (-not (Read-ConfirmationJed $texte 'SUPPRIMER' 'Tout effacer')) { $mdpDes = $null; return }
+    } elseif (-not (Confirm-ChoixJed "Désinstaller « $($i.Nom) » en gardant ses données dans Docker, après une dernière sauvegarde ?" 'Désinstaller')) {
+        $mdpDes = $null; return
+    }
+    $journalDes = Split-Path -Parent $planDes.Service
+    [void](Start-OperationJed "Désinstaller « $($i.Nom) »" {
+        param($surLigne, $surAttente, $surEtape)
+        & $surEtape 'Dernière sauvegarde (vérifiée)…'
+        $s = Save-SauvegardeFinaleJed $planDes.Installation $destDes -Migration:$migrationDes -MotDePasse $mdpDes `
+            -SurAttente $surAttente -SurLigne $surLigne -SurEtape $surEtape
+        $mdpDes = $null
+        if (-not $s.Ok) {
+            return Add-ExplicationJed (New-ResultatJed 'erreur' 'Dernière sauvegarde impossible : rien n''a été désinstallé' $s.Message $null $null) @($s.Message)
+        }
+        & $surLigne $s.Message
+        $x = Invoke-DesinstallationJed $planDes $s.Chemin -ToutEffacer:$toutDes -DossierJournal $journalDes `
+            -SurLigne $surLigne -SurAttente $surAttente -SurEtape $surEtape
+        if ($x.Ok) { return New-ResultatJed 'ok' 'Désinstallation terminée' "Dernière sauvegarde : $($s.Chemin)" $x.Journal $s.Chemin }
+        return New-ResultatJed 'attention' 'Désinstallation terminée, avec des éléments gardés' (($x.Gardes + @('Voir le détail ci-dessus.')) -join "`n") $x.Journal $s.Chemin
+    })
+    $mdpDes = $null
     Update-ListeJed
 }
 

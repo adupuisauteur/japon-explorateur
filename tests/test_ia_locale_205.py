@@ -218,7 +218,8 @@ class MenageModelesTests(MenageTestCase):
 
     def test_the_only_volume_removal_of_the_module_is_the_models_one(self):
         module = MODULE.read_text(encoding="utf-8-sig")
-        self.assertEqual(module.count("'volume', 'rm'"), 1)
+        # 2.0.5 (lot 4, D7) : le second, celui de « Tout effacer », est vérifié dans test_desinstaller_205.
+        self.assertEqual(module.count("'volume', 'rm'"), 2)
         bloc = module[module.index("function Remove-ModelesIaJed"):module.index("function Get-CommandeRemiseEnOrdreJed")]
         self.assertIn("'volume', 'rm', $volume", bloc)
         self.assertIn("$volume = Get-NomVolumeModelesJed $Nom", bloc)

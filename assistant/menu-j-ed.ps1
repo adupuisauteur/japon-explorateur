@@ -358,6 +358,7 @@ function Show-Maintenance {
         Write-Host '  10. Place occupée (installations, sauvegardes, Docker)'
         Write-Host '  11. Faire du ménage (anciens dossiers, images inutilisées)'
         Write-Host '  12. IA locale : ajouter ou retirer'
+        Write-Host '  13. Désinstaller…'
         Write-Host '   0. Retour'
         switch (Read-Choix) {
             '1' { New-Sauvegarde }
@@ -379,10 +380,95 @@ function Show-Maintenance {
             '10' { Show-PlaceOccupee }
             '11' { Start-Menage }
             '12' { Set-IaLocale }
+            '13' { Uninstall-Installation }
             '0' { return }
             default { Write-Host 'Choix inconnu.' }
         }
     }
+}
+
+# --- Désinstaller (2.0.5, lot 4) ----------------------------------------------------------------------------------
+
+function Uninstall-Installation {
+    <# Comme la fenêtre : récapitulatif, (a) en gardant les données ou (b) tout effacer, dernière sauvegarde au choix
+       (dossier de migration ou copie), confirmations tapées, puis sauvegarde et désinstallation. #>
+    $i = Select-Installation 'à désinstaller'
+    if (-not $i) { return }
+    if ($i.Etat -ne 'en marche') {
+        Show-Resultat 'attention' 'Désinstaller' "« $($i.Nom) » est arrêtée : démarrez-la d'abord (3). La dernière sauvegarde se fait avec J-ed en marche."
+        Wait-Entree
+        return
+    }
+    Write-Titre "Désinstaller « $($i.Nom) »"
+    Write-Host 'Préparation du récapitulatif (rien n''est modifié)…'
+    $plan = Get-PlanDesinstallationJed $i @($script:Installations)
+    if (-not $plan.Ok) { Show-Resultat 'erreur' 'Désinstaller' $plan.Raison; Wait-Entree; return }
+    foreach ($l in (Format-PlanDesinstallationJed $plan)) {
+        if ($l -match '^ATTENTION|^\(b\)') { Write-Host $l -ForegroundColor Yellow } else { Write-Host $l }
+    }
+    Write-Host ''
+    Write-Host '   1. Désinstaller en gardant les données dans Docker (conseillé)'
+    Write-Host '   2. Tout effacer : aussi les données de cette installation'
+    Write-Host '   0. Retour'
+    $quoi = Read-Ligne 'Votre choix (0 : retour)'
+    if ($quoi -notin @('1', '2')) { Write-Host 'Rien n''a été fait.'; Wait-Entree; return }
+    $tout = ($quoi -eq '2')
+    Write-Host ''
+    Write-Host 'Dernière sauvegarde (toujours faite d''abord) :'
+    Write-Host '   1. Dossier de migration : la sauvegarde et les deux clés secrètes (conseillé, pour réinstaller J-ed ailleurs)'
+    Write-Host '   2. Copie de la sauvegarde seulement (les clés d''API ne seront pas lisibles ailleurs)'
+    Write-Host '   0. Retour'
+    $type = Read-Ligne 'Votre choix (0 : retour)'
+    if ($type -notin @('1', '2')) { Write-Host 'Rien n''a été fait.'; Wait-Entree; return }
+    $defaut = Get-DossierBureauJed
+    if ($i.DossierSauvegardes -and (Test-Path -LiteralPath $i.DossierSauvegardes -PathType Container)) { $defaut = $i.DossierSauvegardes }
+    $dest = ''
+    while ($true) {
+        $dest = Read-Chemin 'Où la mettre (clé USB, disque externe, dossier des sauvegardes… ; 0 : retour)' $defaut
+        if ($dest -eq '0') { Write-Host 'Rien n''a été fait.'; Wait-Entree; return }
+        $raison = Test-DestinationSauvegardeFinaleJed $dest $plan
+        if (-not $raison) { break }
+        Write-Host $raison -ForegroundColor Yellow
+    }
+    $mdp = ''
+    if ($type -eq '1') {
+        Write-Host 'Mot de passe (conseillé) : il protège les deux clés secrètes du dossier. Entrée seule : pas de mot de passe.'
+        while ($true) {
+            $m1 = Read-Secret 'Mot de passe'
+            if (-not $m1) {
+                if (Read-OuiNon 'Continuer sans mot de passe (gardez alors le dossier en lieu sûr) ?' $false) { break }
+                continue
+            }
+            $m2 = Read-Secret 'Le même, une seconde fois'
+            if ($m1 -ceq $m2) { $mdp = $m1; break }
+            Write-Host 'Les deux saisies sont différentes : recommencez.' -ForegroundColor Yellow
+        }
+        $m1 = $null; $m2 = $null
+    }
+    # Confirmations : nom tapé pour l'installation protégée ; SUPPRIMER pour tout effacer ; sinon oui/non (non par défaut).
+    if ($plan.Protegee) {
+        Write-Host "« $($i.Nom) » est l'installation protégée (vos données réelles)." -ForegroundColor Yellow
+        if ((Read-Ligne "Tapez son nom ($($i.Nom)) pour confirmer") -cne $i.Nom) { $mdp = $null; Write-Host 'Rien n''a été fait.'; Wait-Entree; return }
+    }
+    if ($tout) {
+        Write-Host "Les données de « $($i.Nom) » dans Docker seront effacées POUR DE BON ($(@($plan.Volumes).Count) volume(s), $(Format-TailleJed $plan.TailleVolumes))." -ForegroundColor Yellow
+        if ((Read-Ligne 'Tapez SUPPRIMER pour confirmer (toute autre réponse annule)') -cne 'SUPPRIMER') { $mdp = $null; Write-Host 'Rien n''a été fait.'; Wait-Entree; return }
+    } elseif (-not (Read-OuiNon "Désinstaller « $($i.Nom) » en gardant ses données, après une dernière sauvegarde ?" $false)) {
+        $mdp = $null; Write-Host 'Rien n''a été fait.'; Wait-Entree; return
+    }
+    Write-Titre "Désinstallation de « $($i.Nom) »"
+    $s = Save-SauvegardeFinaleJed $plan.Installation $dest -Migration:($type -eq '1') -MotDePasse $mdp `
+        -SurLigne { param($l) Write-Ligne $l } -SurEtape { param($t) Write-Host "== $t" -ForegroundColor Cyan }
+    $mdp = $null
+    if (-not $s.Ok) { Show-Resultat 'erreur' 'Dernière sauvegarde impossible : rien n''a été désinstallé' $s.Message; Wait-Entree; return }
+    Write-Niveau 'ok' $s.Message
+    $x = Invoke-DesinstallationJed $plan $s.Chemin -ToutEffacer:$tout -DossierJournal (Split-Path -Parent $plan.Service) `
+        -SurLigne { param($l) Write-Ligne $l } -SurEtape { param($t) Write-Host "== $t" -ForegroundColor Cyan }
+    if ($x.Journal) { Write-Host "Journal : $($x.Journal)" }
+    if ($x.Ok) { Show-Resultat 'ok' 'Désinstallation terminée' "Dernière sauvegarde : $($s.Chemin)" }
+    else { Show-Resultat 'attention' 'Désinstallation terminée, avec des éléments gardés' (($x.Gardes) -join "`n") }
+    Update-Installations
+    Wait-Entree
 }
 
 # --- IA locale : ajouter ou retirer (2.0.5, lot 3) --------------------------------------------------------------

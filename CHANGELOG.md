@@ -87,6 +87,22 @@ Note de version : décisions D1 à D8 prises par l'utilisateur le 8 décembre 20
   ménage, trop peu exigeant, ne le voyait pas ; il compare maintenant la liste ligne par ligne. Outil d'essai : les
   contrôles des volumes de E12 et E13 comptaient mal (même piège de PowerShell).
 
+**Lot 4 — désinstaller (D7 ; décisions de l'utilisateur du 9 décembre)**
+- **« Désinstaller… »** dans les Opérations de maintenance (fenêtre Windows, menu Linux, choix 13), pour une
+  installation en marche. Récapitulatif d'abord (rien n'est modifié), puis toujours une **dernière sauvegarde
+  vérifiée** copiée hors de Docker, au choix : **dossier de migration** (sauvegarde et clés secrètes, mot de passe
+  proposé ; conseillé) ou **copie de la sauvegarde seulement**. Elle ne peut pas aller dans un dossier qui part.
+- **(a) En gardant les données** : conteneurs et réseau retirés (jamais « down »), dossier et anciens dossiers à la
+  Corbeille (un dossier qui contient une sauvegarde est gardé), raccourcis retirés (« Assistant J-ed » seulement s'il
+  lançait cette installation), installation retirée de la liste, images de ses versions enlevées si plus rien ne
+  s'en sert ; données gardées : retour en arrière en remettant le dossier depuis la Corbeille.
+- **(b) Tout effacer** : en plus, les volumes de **cette installation seulement** (étiquette du projet et nom en
+  « <nom>_ », jamais forcés, refusés si un conteneur s'en sert), après le mot **`SUPPRIMER`** tapé. Installation
+  protégée : son **nom** tapé aussi. Installation montrée sur le réseau local : retour au mode local d'abord.
+- Journal `desinstallation-<date>.log`. Aide « Désinstaller J-ed » (nouvelle page). Essais Docker **E14** : la copie
+  désinstallée en gardant ses données, remise depuis la Corbeille avec les mêmes données, puis tout effacée ; B et
+  ses données intacts.
+
 ## 2.0.4 — 8 décembre 2026
 
 **J-ed sur le réseau local, sur un autre ordinateur, et des sessions maîtrisées.** « Montrer J-ed sur le réseau

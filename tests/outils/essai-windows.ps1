@@ -336,4 +336,19 @@ try {
     Verifier ($controlesW12.Count -gt 0) "prérequis relevés ($(@($controlesW12 | ForEach-Object { "$($_.Cle)=$($_.Niveau)" }) -join ', '))"
 } catch { Verifier $false "W12 : $($_.Exception.Message)" }
 
+# --- W13 Désinstaller : raccourcis de Windows (2.0.5, lot 4) ---------------------------------------------------------
+# Windows PowerShell 5.1 : les raccourcis « J-ed - <nom> » (.url) et « Assistant J-ed » (.lnk, cible lue par
+# WScript.Shell) sont retrouvés dans des dossiers d'essai, jamais sur le vrai Bureau de la machine.
+Etape 'W13 Désinstaller : raccourcis « J-ed - nom » et « Assistant J-ed » retrouvés (dossiers d''essai)'
+try {
+    $dossiersW13 = @([System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), 'jed-bureau-essai-' + [guid]::NewGuid().ToString('N').Substring(0, 8)))
+    $instW13 = Get-InstallationJed -Dossier $Install
+    $faitsW13 = New-RaccourcisJed $instW13 $Racine -Dossiers $dossiersW13
+    Verifier (@($faitsW13).Count -ge 2) "raccourcis d'essai créés ($(@($faitsW13).Count))"
+    $siensW13 = Get-RaccourcisInstallationJed $instW13 -Dossiers $dossiersW13
+    Verifier (@($siensW13).Count -eq 1 -and "$($siensW13[0])".EndsWith('.url')) "raccourci « $(Get-NomRaccourciJed $instW13) » retrouvé"
+    $assistantsW13 = Get-RaccourcisAssistantJed -Dossiers $dossiersW13
+    Verifier (@($assistantsW13).Count -eq 1 -and (Get-CleCheminJed $assistantsW13[0].Cible) -eq (Get-CleCheminJed $Racine)) "« Assistant J-ed » : cible lue ($($assistantsW13[0].Cible))"
+} catch { Verifier $false "W13 : $($_.Exception.Message)" }
+
 Terminer

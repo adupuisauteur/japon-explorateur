@@ -66,9 +66,9 @@ class HelpContentTests(AppTestCase):
         self.assertEqual(set(pages), {"mettre-a-jour", "verifier-l-installation", "depannage-apres-mise-a-jour",
                                       "essayer-j-ed", "assistant-j-ed", "montrer-j-ed-sur-le-reseau",
                                       "changer-d-ordinateur", "place-occupee", "faire-du-menage",
-                                      "demarrer-avec-l-ordinateur"})
+                                      "demarrer-avec-l-ordinateur", "desinstaller"})
         # rc1 : procédure de test et jeu d'essai ; 2.0.2 : page de l'assistant J-ed ; 2.0.4 : mode réseau local, migration ;
-        # 2.0.5 : place occupée (lot 1), faire du ménage (lot 2), démarrer avec l'ordinateur (lot 3)
+        # 2.0.5 : place occupée (lot 1), faire du ménage (lot 2), démarrer avec l'ordinateur (lot 3), désinstaller (lot 4)
         self.assertTrue(all(p.audience == "admin" for p in pages.values()))
         self.assertIn("mettre-a-jour.ps1", pages["mettre-a-jour"].body)
 

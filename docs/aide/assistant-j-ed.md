@@ -107,6 +107,8 @@ jeu d'essai** (notices fictives ; voir [Essayer J-ed](aide:essayer-j-ed)).
 - **IA locale : ajouter ou retirer** (2.0.5) : seule la ligne `COMPOSE_PROFILES` du `.env` change (copie gardée),
   J-ed est relancé depuis son dossier en service, un journal `ia-locale-….log` est écrit ; retirer l'IA locale garde
   ses modèles. Voir [Argos et IA locale](aide:moteurs-locaux).
+- **Désinstaller…** (2.0.5) : toujours une dernière sauvegarde d'abord (dossier de migration ou copie), puis « en
+  gardant les données » ou « tout effacer » (taper `SUPPRIMER`). Voir [Désinstaller J-ed](aide:desinstaller).
 
 ## Derrière un proxy
 

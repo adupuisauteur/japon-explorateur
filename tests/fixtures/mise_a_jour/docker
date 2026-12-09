@@ -235,6 +235,17 @@ case "$*" in
   "compose up -d --force-recreate") echo "Container essai-web-1 Recreated"; exit "${FAKE_UP:-0}" ;;
   "ps -a -q --filter volume="*) [ -n "${FAKE_PS_VOLUME:-}" ] && echo "$FAKE_PS_VOLUME"; exit 0 ;;
   "volume rm "*) exit "${FAKE_VOLUME_RM_CODE:-0}" ;;
+  # 2.0.5 (lot 4) : désinstaller. Conteneurs du projet (FAKE_PS_IDS, « \n » compris) jusqu'à « rm -f », puis plus
+  # aucun (sauf FAKE_RM_CODE : retrait refusé, ils restent).
+  "ps -a -q --filter label=com.docker.compose.project="*)
+    [ -f "${FAKE_DOCKER_LOG%/*}/conteneurs-retires" ] && exit 0
+    [ -n "${FAKE_PS_IDS:-}" ] && printf '%b\n' "$FAKE_PS_IDS"
+    exit 0 ;;
+  "rm -f "*)
+    [ -n "${FAKE_RM_CODE:-}" ] && { echo "Error response from daemon: refusé (essai)" >&2; exit "$FAKE_RM_CODE"; }
+    touch "${FAKE_DOCKER_LOG%/*}/conteneurs-retires"; exit 0 ;;
+  "network ls -q --filter label=com.docker.compose.project="*) echo "0123456789ab"; exit 0 ;;
+  "network rm "*) exit 0 ;;
   "compose exec -T web python manage.py etat_installation --json")
     niveau=ok; [ "${FAKE_ETAT:-ok}" = ko ] && niveau=error
     echo "{\"version\": \"$(cat VERSION)\", \"etat\": \"warning\", \"controles\": [{\"cle\": \"base\", \"libelle\": \"Base de données et migrations\", \"niveau\": \"$niveau\", \"resume\": \"À jour\", \"details\": []}]}"
