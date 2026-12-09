@@ -331,6 +331,7 @@ function Show-Maintenance {
         Write-Host '   8. Exporter l''installation (vers un autre ordinateur)'
         Write-Host '   9. Importer une installation (dossier de migration)'
         Write-Host '  10. Place occupée (installations, sauvegardes, Docker)'
+        Write-Host '  11. Faire du ménage (anciens dossiers, images inutilisées)'
         Write-Host '   0. Retour'
         switch (Read-Choix) {
             '1' { New-Sauvegarde }
@@ -350,6 +351,7 @@ function Show-Maintenance {
             '8' { Export-Installation }
             '9' { Import-Installation }
             '10' { Show-PlaceOccupee }
+            '11' { Start-Menage }
             '0' { return }
             default { Write-Host 'Choix inconnu.' }
         }
@@ -367,6 +369,52 @@ function Show-PlaceOccupee {
     foreach ($ligne in (Format-PlaceOccupeeJed $place)) { Write-Host $ligne }
     Write-Host ''
     Write-Host 'Rien n''a été modifié.'
+    Wait-Entree
+}
+
+# --- Faire du ménage (2.0.5, lot 2) -------------------------------------------------------------------------
+
+function Start-Menage {
+    <# Comme la fenêtre : recherche (Find-MenageJed), liste à cocher, confirmation, puis Invoke-MenageJed. #>
+    Write-Titre 'Faire du ménage'
+    Write-Host 'Recherche de ce qui peut être enlevé (Docker peut mettre un moment à répondre)…'
+    $trouve = Find-MenageJed $script:Installations
+    if (-not $trouve.Ok) { Write-Niveau 'erreur' $trouve.Message; Wait-Entree; return }
+    foreach ($avisMenage in $trouve.Avis) { Write-Niveau 'attention' $avisMenage }
+    $cands = @($trouve.Candidats)
+    if (-not $cands.Count) {
+        Write-Niveau 'ok' 'Rien à enlever : pas d''ancien dossier, d''image inutilisée ni de cache.'
+        Wait-Entree
+        return
+    }
+    while ($true) {
+        Write-Host ''
+        $total = [int64]0
+        for ($n = 0; $n -lt $cands.Count; $n++) {
+            $c = $cands[$n]
+            $case = '[ ]'
+            if ($c.Coche) { $case = '[x]'; if ($c.Taille -gt 0) { $total += $c.Taille } }
+            Write-Host ('{0,3}. {1} {2} ({3})' -f ($n + 1), $case, $c.Libelle, (Format-TailleJed $c.Taille))
+            if ($c.Avertissement) { Write-Niveau 'attention' "        $($c.Avertissement)" }
+        }
+        Write-Host "Place gagnée avec les lignes cochées : $(Format-TailleJed $total)"
+        Write-Host 'Jamais enlevés : les sauvegardes, les données dans Docker, le dossier en service. Les dossiers vont à la Corbeille.'
+        $reponse = Read-Ligne 'Numéros à cocher ou décocher (ex. 2 4), Entrée pour continuer, 0 pour revenir'
+        if ($reponse -eq '0') { return }
+        if (-not $reponse) { break }
+        foreach ($mot in ($reponse -split '[\s,;]+')) {
+            if ($mot -match '^\d+$' -and [int]$mot -ge 1 -and [int]$mot -le $cands.Count) {
+                $cands[[int]$mot - 1].Coche = -not $cands[[int]$mot - 1].Coche
+            } elseif ($mot) {
+                Write-Host "« $mot » : numéro inconnu."
+            }
+        }
+    }
+    if (-not @($cands | Where-Object { $_.Coche }).Count) { Write-Host 'Aucune ligne cochée : rien n''a été fait.'; Wait-Entree; return }
+    if (-not (Read-OuiNon 'Faire le ménage des lignes cochées maintenant ?' $false)) { Write-Host 'Rien n''a été fait.'; Wait-Entree; return }
+    $fait = Invoke-MenageJed $cands (Get-DossierJournalMenageJed $script:Installations) -SurLigne { param($t) Write-Host $t }
+    if ($fait.Journal) { Write-Host "Journal : $($fait.Journal)" }
+    if ($fait.Ok) { Write-Niveau 'ok' 'Ménage terminé.' } else { Write-Niveau 'attention' 'Ménage terminé, mais certaines lignes n''ont pas été faites (voir ci-dessus).' }
     Wait-Entree
 }
 

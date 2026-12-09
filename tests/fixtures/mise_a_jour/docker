@@ -33,6 +33,27 @@ case "$*" in
     # 2.0.2 (assistant) : projets Compose connus de Docker, au format JSON de « docker compose ls ».
     printf '%s\n' "${FAKE_COMPOSE_LS:-[]}"; exit "${FAKE_COMPOSE_LS_CODE:-0}" ;;
   "version --format {{.Server.Version}}") echo "29.9.3"; exit 0 ;;
+  "ps -a --filter label=com.docker.compose.project="*" --format {{.Labels}}")
+    # 2.0.5 (lot 2) : étiquettes des conteneurs d'un projet. FAKE_PS_LABELS (texte, « \n » compris) ; sinon deux
+    # conteneurs venus du dossier FAKE_ACTUEL ; FAKE_PS_CODE : Docker ne répond pas.
+    [ -n "${FAKE_PS_CODE:-}" ] && { echo "Cannot connect to the Docker daemon" >&2; exit "$FAKE_PS_CODE"; }
+    if [ -n "${FAKE_PS_LABELS+x}" ]; then [ -n "$FAKE_PS_LABELS" ] && printf '%b\n' "$FAKE_PS_LABELS"; exit 0; fi
+    if [ -n "${FAKE_ACTUEL:-}" ]; then
+      printf '%s\n' "com.docker.compose.project=${4#label=com.docker.compose.project=},com.docker.compose.project.working_dir=$FAKE_ACTUEL,com.docker.compose.service=web" \
+        "com.docker.compose.service=db,com.docker.compose.project.working_dir=$FAKE_ACTUEL"
+    fi
+    exit 0 ;;
+  "volume ls -q --filter label=com.docker.compose.project="*)
+    [ -n "${FAKE_VOLUMES_PROJET:-}" ] && printf '%b\n' "$FAKE_VOLUMES_PROJET"
+    exit 0 ;;
+  "ps -a --format {{.Image}}")
+    if [ -n "${FAKE_PS_IMAGES+x}" ]; then [ -n "$FAKE_PS_IMAGES" ] && printf '%b\n' "$FAKE_PS_IMAGES"; exit 0; fi
+    printf '%b\n' "japon-explorateur:2.0.5\npostgres:15-bookworm"
+    exit 0 ;;
+  "image rm "*)
+    exit "${FAKE_IMAGE_RM_CODE:-0}" ;;
+  "builder prune --force")
+    echo "Total reclaimed space: 2.345GB"; exit 0 ;;
   "system df --verbose")
     # 2.0.5 (lot 1) : place occupée. Sortie détaillée de Docker (tableaux), ou FAKE_DF (texte, « \n » compris).
     [ -n "${FAKE_DF_CODE:-}" ] && { echo "Cannot connect to the Docker daemon" >&2; exit "$FAKE_DF_CODE"; }
@@ -47,6 +68,7 @@ case "$*" in
       "Build cache usage: 2.345GB" "" "CACHE ID   CACHE TYPE   SIZE   CREATED   LAST USED   USAGE   SHARED"
     exit 0 ;;
   "image ls --format {{.Repository}}|{{.Tag}}|{{.Size}}")
+    if [ -n "${FAKE_IMAGES_LS+x}" ]; then [ -n "$FAKE_IMAGES_LS" ] && printf '%b\n' "$FAKE_IMAGES_LS"; exit 0; fi
     printf '%s\n' "japon-explorateur|2.0.5|1.2GB" "japon-explorateur|2.0.4-avant-maj|1.1GB" \
       "japon-explorateur-argos|2.0.5|800MB" "postgres|15-bookworm|400MB" "<none>|<none>|50MB"
     exit 0 ;;

@@ -12,8 +12,8 @@ occupée** (choix `10` du menu sous Linux). L'assistant compte la place de **tou
 Pour chaque installation, il montre :
 
 - le **dossier en service** (le dossier de l'installation, avec son fichier `.env`) ;
-- les **anciens dossiers** gardés après une mise à jour (ils servent à revenir en arrière ; on pourra les envoyer à
-  la Corbeille avec « Faire du ménage », dans une prochaine version) ;
+- les **anciens dossiers** gardés après une mise à jour (ils servent à revenir en arrière ; vous pouvez les envoyer à
+  la Corbeille avec [Faire du ménage](aide:faire-du-menage)) ;
 - ce que l'installation garde **dans Docker** : les **données** (base, fichiers, sauvegardes internes), la
   **traduction hors ligne** (Argos) et l'**IA locale** (modèles), seulement pour ce qui a été activé ;
 - le **dossier des sauvegardes** (ligne `DOSSIER_SAUVEGARDES` du fichier `.env`), avec les sauvegardes

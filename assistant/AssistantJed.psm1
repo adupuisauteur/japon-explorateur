@@ -236,6 +236,18 @@ function Add-InstallationListeJed {
     [System.IO.File]::AppendAllText($Fichier, "$plein`r`n", $script:Utf8SansBom)
 }
 
+function Remove-InstallationListeJed {
+    <# 2.0.5 (lot 2) : retire un dossier de la liste gardée (après le ménage : il est à la Corbeille). Le dossier
+       lui-même n'est pas touché. Ne renvoie rien. #>
+    param([string]$Fichier, [string]$Dossier)
+    if (-not $Fichier -or -not (Test-Path -LiteralPath $Fichier)) { return }
+    $cle = Get-CleCheminJed $Dossier
+    $gardes = @(Read-ListeInstallationsJed $Fichier | Where-Object { (Get-CleCheminJed $_) -ne $cle })
+    $texte = ''
+    foreach ($g in $gardes) { $texte += "$g`r`n" }
+    [System.IO.File]::WriteAllText($Fichier, $texte, $script:Utf8SansBom)
+}
+
 function Find-InstallationsJed {
     <# Toutes les installations connues : celles que Docker voit (docker compose ls -a) et celles de la liste
        gardée (une installation arrêtée par « down » n'apparaît plus dans Docker). Les nouvelles installations
@@ -1181,6 +1193,258 @@ function Format-PlaceOccupeeJed($Place) {
     }
     if (-not $Place.Ok) { $l.Add(''); $l.Add($Place.Message) }
     return @($l)
+}
+
+
+# --- Faire du ménage (2.0.5, lot 2) ---------------------------------------------------------------------------
+# Décisions D3 (Corbeille) et D4 (cache décoché) ; plan du lot 2 accepté le 09/12. Le dossier en service d'une
+# installation est celui que DOCKER désigne (étiquette « working_dir » de ses conteneurs), jamais une supposition
+# d'après les numéros de version : une mise à jour ratée laisse justement un dossier plus récent qui ne sert pas.
+# Jamais : les sauvegardes, les volumes (données), le dossier en service. Rien n'est fait sans confirmation.
+
+function Get-DossiersConteneursJed([string]$Nom, [scriptblock]$SurAttente) {
+    <# Dossiers d'où viennent les conteneurs (même arrêtés) du projet $Nom, d'après Docker. Ok = $false si Docker ne
+       répond pas. #>
+    $res = [pscustomobject]@{ Ok = $false; Dossiers = @(); Conteneurs = 0 }
+    $r = Invoke-DockerJed '' @('ps', '-a', '--filter', "label=com.docker.compose.project=$Nom", '--format', '{{.Labels}}') -SurAttente $SurAttente
+    if ($r.Code -ne 0) { return $res }
+    $res.Ok = $true
+    $vus = @{}
+    $dossiers = New-Object System.Collections.Generic.List[string]
+    foreach ($ligne in ("$($r.Texte)" -split "`r?`n")) {
+        if (-not $ligne.Trim()) { continue }
+        $res.Conteneurs++
+        $m = [regex]::Match($ligne, '(?:^|,)com\.docker\.compose\.project\.working_dir=([^,]*)')
+        if (-not $m.Success) { continue }
+        $cle = Get-CleCheminJed $m.Groups[1].Value
+        if (-not $vus.ContainsKey($cle)) { $vus[$cle] = $true; $dossiers.Add($m.Groups[1].Value) }
+    }
+    $res.Dossiers = @($dossiers)
+    return $res
+}
+
+function Get-VolumesProjetJed([string]$Nom, [scriptblock]$SurAttente) {
+    <# Volumes Docker du projet $Nom ; $null si Docker ne répond pas. #>
+    $r = Invoke-DockerJed '' @('volume', 'ls', '-q', '--filter', "label=com.docker.compose.project=$Nom") -SurAttente $SurAttente
+    if ($r.Code -ne 0) { return $null }
+    # « , » : un tableau vide reste un tableau (sinon la fonction rendrait $null, pris pour « Docker muet »).
+    return ,@("$($r.Texte)" -split "`r?`n" | Where-Object { $_.Trim() })
+}
+
+function Test-CorbeilleJed([string]$Chemin) {
+    <# Ce dossier peut-il aller à la Corbeille (et non être effacé pour de bon) ? Renvoie '' si oui, sinon la raison. #>
+    if ($script:SousLinux) {
+        if (-not (Get-Command gio -ErrorAction SilentlyContinue)) {
+            return "la commande « gio » (Corbeille d'Ubuntu) est introuvable : sudo apt install libglib2.0-bin"
+        }
+        return ''
+    }
+    try {
+        $racine = [System.IO.Path]::GetPathRoot([System.IO.Path]::GetFullPath($Chemin))
+        $d = New-Object System.IO.DriveInfo($racine)
+        if ("$($d.DriveType)" -ne 'Fixed') { return "le disque $racine n'a pas de Corbeille (clé USB ou disque réseau) : le dossier serait effacé pour de bon" }
+    } catch { return "disque du dossier illisible ($($_.Exception.Message))" }
+    return ''
+}
+
+function Send-CorbeilleJed([string]$Chemin) {
+    <# Envoie un dossier à la Corbeille (Windows : Microsoft.VisualBasic ; Ubuntu : gio trash). Jamais d'effacement
+       définitif : si la Corbeille est impossible, rien n'est fait. Renvoie Ok et Message. #>
+    $res = [pscustomobject]@{ Ok = $false; Message = '' }
+    $raison = Test-CorbeilleJed $Chemin
+    if ($raison) { $res.Message = $raison; return $res }
+    if (-not (Test-Path -LiteralPath $Chemin -PathType Container)) { $res.Message = 'dossier introuvable'; return $res }
+    try {
+        if ($script:SousLinux) {
+            $sortie = & gio trash -- $Chemin 2>&1
+            if ($LASTEXITCODE -ne 0) { $res.Message = "gio trash : $(@($sortie) -join ' ')"; return $res }
+        } else {
+            Add-Type -AssemblyName Microsoft.VisualBasic
+            [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($Chemin, [Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs,
+                [Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin)
+        }
+    } catch { $res.Message = $_.Exception.Message; return $res }
+    if (Test-Path -LiteralPath $Chemin) { $res.Message = 'le dossier est toujours là'; return $res }
+    $res.Ok = $true
+    return $res
+}
+
+function Test-DossierSansSauvegardeJed([string]$Chemin, $Installations) {
+    <# Un dossier proposé au ménage ne doit contenir aucune sauvegarde ni le dossier des sauvegardes d'une
+       installation. Renvoie '' s'il n'en contient pas, sinon la raison. #>
+    $cle = Get-CleCheminJed $Chemin
+    foreach ($i in @($Installations)) {
+        if (-not $i -or -not $i.DossierSauvegardes) { continue }
+        $s = Get-CleCheminJed $i.DossierSauvegardes
+        if ($s -eq $cle -or $s.StartsWith($cle + [System.IO.Path]::DirectorySeparatorChar)) {
+            return "il contient le dossier des sauvegardes de « $($i.Nom) »"
+        }
+    }
+    $tar = @(Get-ChildItem -LiteralPath $Chemin -Recurse -File -Filter 'sauvegarde-*.tar' -ErrorAction SilentlyContinue | Select-Object -First 1)
+    if ($tar.Count) { return "il contient une sauvegarde ($($tar[0].Name))" }
+    return ''
+}
+
+function Find-MenageJed {
+    <# Cherche ce que le ménage peut enlever. Renvoie Ok, Message, Candidats (Type : dossier, image, cache ; Libelle,
+       Cible, Taille, Coche, Nom, Avertissement) et Avis (ce qui n'est pas proposé, et pourquoi). Ne modifie rien.
+       $SurAttente : appelé pendant les attentes de Docker (la fenêtre Windows reste vivante). #>
+    param($Installations, [scriptblock]$SurAttente)
+    $res = [pscustomobject]@{ Ok = $true; Message = ''; Candidats = @(); Avis = @() }
+    $candidats = New-Object System.Collections.Generic.List[object]
+    $avis = New-Object System.Collections.Generic.List[string]
+    $valides = @($Installations | Where-Object { $_ -and $_.Valide })
+    foreach ($nom in @($valides | ForEach-Object { $_.Nom } | Select-Object -Unique)) {
+        $groupe = @($valides | Where-Object { $_.Nom -eq $nom })
+        $protegee = @($groupe | Where-Object { $_.Protegee }).Count -gt 0
+        $c = Get-DossiersConteneursJed $nom -SurAttente $SurAttente
+        if (-not $c.Ok) {
+            $res.Ok = $false
+            $res.Message = "Docker ne répond pas : impossible de savoir quel dossier est en service. Rien n'est proposé. Si l'ordinateur vient de démarrer, Docker peut mettre plusieurs minutes à être prêt : recommencez un peu plus tard."
+            $res.Candidats = @()
+            $res.Avis = @()
+            return $res
+        }
+        $aProposer = @()
+        $type = 'non utilisé'
+        if ($c.Dossiers.Count -gt 1) {
+            $avis.Add("« $nom » : ses conteneurs viennent de plusieurs dossiers ($($c.Dossiers -join ' ; ')). Rien n'est proposé pour elle : démarrez-la depuis son dossier en service.")
+            continue
+        } elseif ($c.Dossiers.Count -eq 1) {
+            $cleService = Get-CleCheminJed $c.Dossiers[0]
+            $aProposer = @($groupe | Where-Object { (Get-CleCheminJed $_.Dossier) -ne $cleService })
+        } else {
+            $vol = Get-VolumesProjetJed $nom -SurAttente $SurAttente
+            if ($null -eq $vol) { $res.Ok = $false; $res.Message = "Docker ne répond pas (volumes). Rien n'est proposé."; $res.Candidats = @(); $res.Avis = @(); return $res }
+            if ($vol.Count -gt 0) {
+                $avis.Add("« $nom » : aucun conteneur, mais des données dans Docker. Rien n'est proposé : démarrez-la une fois, depuis son dossier en service, pour que Docker le désigne.")
+                continue
+            }
+            $aProposer = $groupe
+            $type = 'jamais démarrée'
+        }
+        foreach ($i in $aProposer) {
+            $raison = Test-DossierSansSauvegardeJed $i.Dossier $valides
+            if (-not $raison) { $raison = Test-CorbeilleJed $i.Dossier }
+            if ($raison) { $avis.Add("$($i.Dossier) : pas proposé, $raison."); continue }
+            $libelle = "Dossier de « $nom » (J-ed $($i.Version)), non utilisé : $($i.Dossier)"
+            if ($type -eq 'jamais démarrée') { $libelle = "Dossier de « $nom » (J-ed $($i.Version)), installation jamais démarrée (aucune donnée dans Docker) : $($i.Dossier)" }
+            $avert = ''
+            if ($protegee) { $avert = "Installation protégée (données réelles) : cochez seulement si vous êtes sûr. Le dossier part à la Corbeille, les données dans Docker ne sont pas touchées." }
+            $candidats.Add([pscustomobject]@{ Type = 'dossier'; Libelle = $libelle; Cible = $i.Dossier; Taille = (Get-TailleDossierJed $i.Dossier)
+                Coche = (-not $protegee); Nom = $nom; Avertissement = $avert })
+        }
+    }
+    # Images de J-ed qu'aucun conteneur n'utilise (Docker refuse de toute façon d'enlever une image utilisée).
+    $utilisees = @{}
+    $versions = @{}
+    foreach ($i in $valides) { if ($i.Version) { $versions["$($i.Version)"] = $true } }
+    $ps = Invoke-DockerJed '' @('ps', '-a', '--format', '{{.Image}}') -SurAttente $SurAttente
+    $img = Invoke-DockerJed '' @('image', 'ls', '--format', '{{.Repository}}|{{.Tag}}|{{.Size}}') -SurAttente $SurAttente
+    if ($ps.Code -eq 0 -and $img.Code -eq 0) {
+        foreach ($l in ("$($ps.Texte)" -split "`r?`n")) { if ($l.Trim()) { $utilisees[$l.Trim()] = $true } }
+        foreach ($ligne in ("$($img.Texte)" -split "`r?`n")) {
+            $m = @($ligne.Trim() -split '\|')
+            if ($m.Count -lt 3 -or $m[0] -notmatch '^japon-explorateur' -or $m[1] -eq '<none>') { continue }
+            $image = "$($m[0]):$($m[1])"
+            if ($utilisees.ContainsKey($image)) { continue }
+            $quoi = "image de J-ed $($m[1]) qu'aucun conteneur n'utilise"
+            $coche = $true
+            $avert = ''
+            if ($m[1] -match 'avant-maj') { $quoi = "image gardée avant une mise à jour ($($m[1]))" }
+            elseif ($versions.ContainsKey($m[1])) {
+                # Une installation arrêtée (sans conteneur) de cette version en aurait besoin pour redémarrer sans
+                # reconstruire : proposée, mais décochée.
+                $coche = $false
+                $avert = "Une installation de la liste est en version $($m[1]) : sans cette image, elle devra la reconstruire à son prochain démarrage (plus long, sans perte de données)."
+            }
+            $tailleImage = ConvertFrom-TailleDockerJed $m[2]
+            if ($tailleImage -lt 0) { $tailleImage = [int64]0 }
+            $candidats.Add([pscustomobject]@{ Type = 'image'; Libelle = "Image $($image) : $quoi"; Cible = $image
+                Taille = $tailleImage; Coche = $coche; Nom = ''; Avertissement = $avert })
+        }
+    } else {
+        $avis.Add("Images : Docker n'a pas répondu, aucune image proposée.")
+    }
+    $df = Invoke-DockerJed '' @('system', 'df', '--verbose') -SurAttente $SurAttente
+    if ($df.Code -eq 0) {
+        $cache = (Read-DfDockerJed $df.Texte).Cache
+        if ($cache -gt 0) {
+            $candidats.Add([pscustomobject]@{ Type = 'cache'; Libelle = 'Cache de construction de Docker (commun à tout l''ordinateur ; la prochaine mise à jour sera plus longue)'
+                Cible = 'cache'; Taille = $cache; Coche = $false; Nom = ''; Avertissement = '' })
+        }
+    }
+    $res.Candidats = $candidats.ToArray()
+    $res.Avis = $avis.ToArray()
+    return $res
+}
+
+function Get-DossierJournalMenageJed($Installations) {
+    <# Journal du ménage : dans le dossier qui contient les installations (par exemple D:\JaponEssai ou ~/J-ed), à côté
+       d'elles ; '' si aucune installation valide. #>
+    foreach ($i in @($Installations)) {
+        if ($i -and $i.Valide -and -not $i.Ancien -and $i.Dossier) {
+            $parent = Split-Path -Parent $i.Dossier
+            if ($parent -and (Test-Path -LiteralPath $parent -PathType Container)) { return $parent }
+        }
+    }
+    return ''
+}
+
+function Invoke-MenageJed {
+    <# Fait le ménage des candidats cochés (Find-MenageJed) : dossiers à la Corbeille, images enlevées sans forcer,
+       cache vidé. Avant chaque dossier, Docker est interrogé de nouveau : un dossier devenu « en service » n'est pas
+       touché. Journal « menage-<date>.log » dans $DossierJournal. Renvoie Ok, Faits, Echecs, Gagne, Journal. #>
+    param($Candidats, [string]$DossierJournal, [scriptblock]$SurLigne, [scriptblock]$SurAttente, [string]$FichierListe = (Get-FichierListeJed))
+    $res = [pscustomobject]@{ Ok = $true; Faits = 0; Echecs = 0; Gagne = [int64]0; Journal = ''; Lignes = @() }
+    $menageJournal = New-JournalOperationJed $DossierJournal 'menage' 'Faire du ménage'
+    $res.Journal = $menageJournal
+    $menageEncodage = New-Object System.Text.UTF8Encoding($true)
+    $lignes = New-Object System.Collections.Generic.List[string]
+    $noter = {
+        param([string]$Texte)
+        $lignes.Add($Texte)
+        if ($menageJournal) { try { [System.IO.File]::AppendAllText($menageJournal, "$Texte`r`n", $menageEncodage) } catch { } }
+        if ($SurLigne) { & $SurLigne $Texte }
+    }
+    foreach ($c in @($Candidats | Where-Object { $_.Coche })) {
+        $ok = $false
+        $detail = ''
+        if ($c.Type -eq 'dossier') {
+            $verif = Get-DossiersConteneursJed $c.Nom -SurAttente $SurAttente
+            $enService = @($verif.Dossiers | Where-Object { (Get-CleCheminJed $_) -eq (Get-CleCheminJed $c.Cible) })
+            if (-not $verif.Ok) { $detail = 'Docker ne répond pas : dossier gardé' }
+            elseif ($enService.Count) { $detail = 'un conteneur vient de ce dossier : gardé' }
+            else {
+                $r = Send-CorbeilleJed $c.Cible
+                $ok = $r.Ok
+                $detail = $r.Message
+                if ($ok) { Remove-InstallationListeJed $FichierListe $c.Cible }
+            }
+        } elseif ($c.Type -eq 'image') {
+            $r = Invoke-DockerJed '' @('image', 'rm', $c.Cible) -SurAttente $SurAttente
+            $ok = ($r.Code -eq 0)
+            if (-not $ok) { $detail = "$($r.Texte)".Trim() }
+        } elseif ($c.Type -eq 'cache') {
+            $r = Invoke-DockerJed '' @('builder', 'prune', '--force') -SurAttente $SurAttente
+            $ok = ($r.Code -eq 0)
+            if (-not $ok) { $detail = "$($r.Texte)".Trim() }
+        }
+        if ($ok) {
+            $res.Faits++
+            if ($c.Taille -gt 0) { $res.Gagne += $c.Taille }
+            $quoi = 'enlevé'
+            if ($c.Type -eq 'dossier') { $quoi = 'envoyé à la Corbeille' }
+            & $noter "OK : $($c.Libelle) — $quoi ($(Format-TailleJed $c.Taille))"
+        } else {
+            $res.Echecs++
+            $res.Ok = $false
+            & $noter "PAS FAIT : $($c.Libelle) — $detail"
+        }
+    }
+    & $noter "Place gagnée : environ $(Format-TailleJed $res.Gagne). Sauvegardes et données dans Docker : non touchées."
+    $res.Lignes = @($lignes)
+    return $res
 }
 
 function Invoke-SauvegardeJed {

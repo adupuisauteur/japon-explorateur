@@ -24,6 +24,21 @@ Note de version : décisions D1 à D8 prises par l'utilisateur le 8 décembre 20
   (automatiques, manuelles, sans indication), images de J-ed, cache de construction, place libre. Lecture seule.
 - Aide : « Place occupée » (nouvelle page), « Sauvegardes et restauration », « L'assistant J-ed ».
 
+**Lot 2 — faire du ménage**
+- **« Faire du ménage »** dans les Opérations de maintenance (fenêtre Windows, menu Linux, choix 11) : une liste à
+  cocher, avec la place gagnée ; rien n'est fait sans confirmation. Proposés : les dossiers non utilisés d'une
+  installation (anciennes versions, mises à jour ratées) et ceux d'une installation jamais démarrée (aucune donnée
+  dans Docker), à la **Corbeille** (D3) ; les images de J-ed qu'aucun conteneur n'utilise ; le cache de construction
+  de Docker, décoché (D4). Journal `menage-<date>.log`.
+- Le **dossier en service** est celui que **Docker** désigne (dossier d'où viennent les conteneurs), jamais une
+  supposition d'après les versions : une mise à jour ratée laisse un dossier plus récent qui ne sert pas. Rien n'est
+  proposé si les conteneurs viennent de plusieurs dossiers, si Docker ne répond pas, ou pour une installation sans
+  conteneur mais avec des données ; Docker est interrogé de nouveau juste avant chaque dossier.
+- **Jamais** : les sauvegardes, les volumes (données), le dossier en service, un dossier qui contient une sauvegarde
+  ou le dossier des sauvegardes. Pas de Corbeille (clé USB, disque réseau, `gio` absent sous Ubuntu) : pas proposé.
+  Installation protégée : ses dossiers sont montrés décochés, avec un avertissement.
+- Aide « Faire du ménage » (nouvelle page). Essais : E12 (vrai Docker) et W11 (Corbeille de Windows, PowerShell 5.1).
+
 ## 2.0.4 — 8 décembre 2026
 
 **J-ed sur le réseau local, sur un autre ordinateur, et des sessions maîtrisées.** « Montrer J-ed sur le réseau

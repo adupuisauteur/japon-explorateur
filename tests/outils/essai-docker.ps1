@@ -683,4 +683,40 @@ Write-Host $texte
 Verifier ($texte -match 'jed-essai-ci\s+\S+\s+port\s+\d+\s+en marche') 'le menu liste les installations, en marche'
 Verifier ($texte -match 'Prérequis') 'le menu affiche les prérequis'
 
+# --- E12 Faire du ménage (2.0.5, lot 2) ----------------------------------------------------------------------
+# En dernier : l'ancien dossier $A (avant la mise à jour E7) doit être proposé et partir à la Corbeille ; le dossier
+# en service $B, les volumes, les sauvegardes et J-ed lui-même ne doivent pas bouger.
+Etape 'E12 Faire du ménage : ancien dossier à la Corbeille, images inutilisées ; dossier en service, données et sauvegardes intacts'
+$installationsMenage = Find-InstallationsJed
+$trouve = Find-MenageJed $installationsMenage
+Write-Host "Avis : $($trouve.Avis -join ' | ')"
+foreach ($c in $trouve.Candidats) { Write-Host ("  [{0}] {1} ({2})" -f $(if ($c.Coche) { 'x' } else { ' ' }), $c.Libelle, (Format-TailleJed $c.Taille)) }
+Verifier ([bool]$trouve.Ok) 'ménage : Docker a répondu'
+$propA = @($trouve.Candidats | Where-Object { $_.Type -eq 'dossier' -and (Get-CleCheminJed $_.Cible) -eq (Get-CleCheminJed $A) })
+Verifier ($propA.Count -eq 1 -and $propA[0].Coche) 'ménage : l''ancien dossier (avant la mise à jour) est proposé, coché'
+Verifier (-not @($trouve.Candidats | Where-Object { $_.Type -eq 'dossier' -and (Get-CleCheminJed $_.Cible) -eq (Get-CleCheminJed $B) }).Count) 'ménage : le dossier en service n''est pas proposé'
+$avantSauv = @(Get-ChildItem -LiteralPath $SauvA -Filter 'sauvegarde-*.tar' -File).Count
+$avantVol = @(Get-VolumesProjetJed 'jed-essai-ci').Count
+# Seulement les lignes de cette installation, les images gardées avant une mise à jour et le cache.
+foreach ($c in $trouve.Candidats) {
+    $c.Coche = (($c.Type -eq 'dossier' -and $c.Nom -eq 'jed-essai-ci') -or ($c.Type -eq 'image' -and $c.Cible -match 'avant-maj') -or $c.Type -eq 'cache')
+}
+$aGio = [bool](Get-Command gio -ErrorAction SilentlyContinue)
+$fait = Invoke-MenageJed $trouve.Candidats $Dossier
+$fait.Lignes | ForEach-Object { Write-Host "  $_" }
+if ($aGio) {
+    Verifier (-not (Test-Path -LiteralPath $A)) 'ménage : l''ancien dossier n''est plus là'
+    $corbeille = [System.IO.Path]::Combine($HOME, '.local', 'share', 'Trash', 'files', (Split-Path -Leaf $A))
+    Verifier (Test-Path -LiteralPath $corbeille) "ménage : il est dans la Corbeille d'Ubuntu ($corbeille)"
+} else {
+    Write-Host 'gio absent sur cette machine : le ménage doit refuser sans rien effacer.'
+    Verifier ((Test-Path -LiteralPath $A) -and ($fait.Lignes -join ' ') -match 'gio') 'ménage : sans Corbeille, le dossier est gardé et la raison est dite'
+}
+Verifier (Test-Path -LiteralPath ([System.IO.Path]::Combine($B, '.env'))) 'ménage : le dossier en service est intact'
+Verifier (@(Get-ChildItem -LiteralPath $SauvA -Filter 'sauvegarde-*.tar' -File).Count -eq $avantSauv) "ménage : sauvegardes intactes ($avantSauv)"
+Verifier (@(Get-VolumesProjetJed 'jed-essai-ci').Count -eq $avantVol -and $avantVol -gt 0) "ménage : volumes intacts ($avantVol)"
+$imagesApres = (Invoke-DockerJed '' @('image', 'ls', '--format', '{{.Repository}}:{{.Tag}}')).Texte
+Verifier ($imagesApres -notmatch 'avant-maj') 'ménage : images gardées avant une mise à jour enlevées'
+Verifier (Test-Sante $B) 'ménage : J-ed répond toujours (page de santé)'
+
 Terminer

@@ -1134,9 +1134,12 @@ function Show-MaintenanceJed {
     $bExporter.Add_Click({ Show-ExportJed })
     $bImporter.Add_Click({ Show-ImportJed })
     # 2.0.5 (lot 1) : place occupée par toutes les installations de la liste (lecture seule).
-    $bPlace = New-BoutonJed 'Place occupée (installations, sauvegardes, Docker)' 16 276 570 36
+    $bPlace = New-BoutonJed 'Place occupée (installations, sauvegardes, Docker)' 16 276 280 36
     $bPlace.Add_Click({ Start-PlaceOccupeeJed })
-    $note = New-EtiquetteJed 'Restaurer : choisissez d''abord, dans la liste, l''installation dont vient la sauvegarde (son dossier des sauvegardes s''ouvre). Réinitialiser l''essai : seulement une installation d''essai. Exporter / Importer : passer J-ed sur un autre ordinateur. Place occupée : toutes les installations de la liste, rien n''est modifié.' 16 324 570 76
+    # 2.0.5 (lot 2) : faire du ménage (anciens dossiers à la Corbeille, images inutilisées, cache de Docker).
+    $bMenage = New-BoutonJed 'Faire du ménage…' 306 276 280 36
+    $bMenage.Add_Click({ Show-MenageJed })
+    $note = New-EtiquetteJed 'Restaurer : choisissez d''abord, dans la liste, l''installation dont vient la sauvegarde (son dossier des sauvegardes s''ouvre). Réinitialiser l''essai : seulement une installation d''essai. Exporter / Importer : passer J-ed sur un autre ordinateur. Place occupée : rien n''est modifié. Ménage : une liste à cocher, rien n''est fait sans votre accord.' 16 324 570 76
     $bRestaurer.Add_Click({ Show-RestaurationJed })
     $bMotDePasse.Add_Click({ Show-MotDePasseJed })
     $bMigration.Add_Click({ Start-VerificationMigrationJed })
@@ -1153,8 +1156,84 @@ function Show-MaintenanceJed {
         }
         Open-DossierJed $i.DossierSauvegardes
     })
-    $f.Controls.AddRange(@($bSauver, $bDossier, $bRestaurer, $bMotDePasse, $bMigration, $bEssai, $bReseau, $bExporter, $bImporter, $bPlace, $note, $bFermer))
+    $f.Controls.AddRange(@($bSauver, $bDossier, $bRestaurer, $bMotDePasse, $bMigration, $bEssai, $bReseau, $bExporter, $bImporter, $bPlace, $bMenage, $note, $bFermer))
     [void]$f.ShowDialog()
+}
+
+function Show-MenageJed {
+    <# 2.0.5 (lot 2) : « Faire du ménage ». Recherche (Find-MenageJed, lecture seule), liste à cocher avec la place
+       gagnée, confirmation, puis Invoke-MenageJed dans la fenêtre de déroulement habituelle. #>
+    $installationsMenage = @($script:Installations)
+    $attenteMenage = { [System.Windows.Forms.Application]::DoEvents() }
+    $ancienCurseur = [System.Windows.Forms.Cursor]::Current
+    [System.Windows.Forms.Cursor]::Current = [System.Windows.Forms.Cursors]::WaitCursor
+    try { $trouve = Find-MenageJed $installationsMenage -SurAttente $attenteMenage }
+    finally { [System.Windows.Forms.Cursor]::Current = $ancienCurseur }
+    if (-not $trouve.Ok) { Show-ErreurJed $trouve.Message 'Faire du ménage'; return }
+    $cands = @($trouve.Candidats)
+    if (-not $cands.Count) {
+        $texte = 'Rien à enlever : pas d''ancien dossier, d''image inutilisée ni de cache.'
+        if ($trouve.Avis.Count) { $texte += "`n`n" + ($trouve.Avis -join "`n`n") }
+        Show-InfoJed $texte 'Faire du ménage'
+        return
+    }
+    $f = New-FenetreJed 'Faire du ménage' 820 600
+    $intro = New-EtiquetteJed 'Cochez ce que vous voulez enlever. Les dossiers vont à la Corbeille (récupérables). Jamais enlevés : les sauvegardes, les données dans Docker, le dossier en service.' 16 12 770 44
+    $liste = New-Object System.Windows.Forms.CheckedListBox
+    $liste.Location = New-Object System.Drawing.Point(16, 60)
+    $liste.Size = New-Object System.Drawing.Size(770, 250)
+    $liste.CheckOnClick = $true
+    $liste.HorizontalScrollbar = $true
+    foreach ($c in $cands) { [void]$liste.Items.Add("$($c.Libelle) ($(Format-TailleJed $c.Taille))", [bool]$c.Coche) }
+    $total = New-EtiquetteJed '' 16 318 770 24
+    $detail = New-Object System.Windows.Forms.TextBox
+    $detail.Location = New-Object System.Drawing.Point(16, 348)
+    $detail.Size = New-Object System.Drawing.Size(770, 150)
+    $detail.Multiline = $true
+    $detail.ReadOnly = $true
+    $detail.ScrollBars = 'Vertical'
+    $lignesAvis = @()
+    foreach ($c in $cands) { if ($c.Avertissement) { $lignesAvis += "• $($c.Libelle) : $($c.Avertissement)" } }
+    foreach ($a in $trouve.Avis) { $lignesAvis += "• Pas proposé : $a" }
+    if (-not $lignesAvis.Count) { $lignesAvis = @('Rien à signaler.') }
+    $detail.Text = $lignesAvis -join "`r`n`r`n"
+    $majTotal = {
+        param($index, $coche)
+        $somme = [int64]0
+        for ($n = 0; $n -lt $cands.Count; $n++) {
+            $estCoche = $liste.GetItemChecked($n)
+            if ($n -eq $index) { $estCoche = $coche }
+            if ($estCoche -and $cands[$n].Taille -gt 0) { $somme += $cands[$n].Taille }
+        }
+        $total.Text = "Place gagnée avec les lignes cochées : $(Format-TailleJed $somme)"
+    }
+    & $majTotal -1 $false
+    # ItemCheck arrive avant le changement : la nouvelle valeur est dans NewValue.
+    $liste.Add_ItemCheck({ param($s, $e) & $majTotal $e.Index ($e.NewValue -eq 'Checked') })
+    $bFaire = New-BoutonJed 'Faire le ménage des lignes cochées' 16 512 330 40
+    $bAnnuler = New-BoutonJed 'Annuler' 616 512 170 40
+    $bAnnuler.Add_Click({ $f.Close() })
+    $bFaire.Add_Click({
+        $n = 0
+        for ($k = 0; $k -lt $cands.Count; $k++) { $cands[$k].Coche = $liste.GetItemChecked($k); if ($cands[$k].Coche) { $n++ } }
+        if (-not $n) { Show-InfoJed 'Aucune ligne cochée : rien n''est fait.' 'Faire du ménage'; return }
+        if (-not (Confirm-ChoixJed "Enlever les $n ligne(s) cochée(s) ? Les dossiers vont à la Corbeille." 'Faire du ménage')) { return }
+        $f.Tag = 'faire'
+        $f.Close()
+    })
+    $f.Controls.AddRange(@($intro, $liste, $total, $detail, $bFaire, $bAnnuler))
+    [void]$f.ShowDialog()
+    if ($f.Tag -ne 'faire') { return }
+    $candidatsMenage = $cands
+    $journalMenage = Get-DossierJournalMenageJed $installationsMenage
+    [void](Start-OperationJed 'Faire du ménage' {
+        param($surLigne, $surAttente, $surEtape)
+        & $surEtape 'Ménage en cours (dossiers à la Corbeille, images, cache)…'
+        $faitMenage = Invoke-MenageJed $candidatsMenage $journalMenage -SurLigne $surLigne -SurAttente $surAttente
+        if ($faitMenage.Ok) { return New-ResultatJed 'ok' 'Ménage terminé' "Place gagnée : environ $(Format-TailleJed $faitMenage.Gagne). Journal : $($faitMenage.Journal)" }
+        return New-ResultatJed 'attention' 'Ménage terminé, avec des lignes non faites' "Voir le détail ci-dessus. Journal : $($faitMenage.Journal)"
+    })
+    Update-ListeJed
 }
 
 function Start-PlaceOccupeeJed {

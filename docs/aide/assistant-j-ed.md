@@ -95,6 +95,8 @@ jeu d'essai** (notices fictives ; voir [Essayer J-ed](aide:essayer-j-ed)).
   migration, mot de passe conseillé). Voir [Passer J-ed sur un autre ordinateur](aide:changer-d-ordinateur).
 - **Place occupée** (2.0.5) : la place que prennent les installations de la liste, leurs sauvegardes, la
   traduction hors ligne, l'IA locale et les images de Docker. Rien n'est modifié. Voir [Place occupée](aide:place-occupee).
+- **Faire du ménage** (2.0.5) : anciens dossiers à la Corbeille, images inutilisées, cache de Docker ; une liste à
+  cocher, rien n'est fait sans votre accord. Voir [Faire du ménage](aide:faire-du-menage).
 
 ## Derrière un proxy
 

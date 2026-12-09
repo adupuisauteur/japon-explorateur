@@ -1307,6 +1307,8 @@ jeu d'essai** (notices fictives ; voir [Essayer J-ed](#essayer-j-ed)).
   migration, mot de passe conseillé). Voir [Passer J-ed sur un autre ordinateur](#changer-d-ordinateur).
 - **Place occupée** (2.0.5) : la place que prennent les installations de la liste, leurs sauvegardes, la
   traduction hors ligne, l'IA locale et les images de Docker. Rien n'est modifié. Voir [Place occupée](#place-occupee).
+- **Faire du ménage** (2.0.5) : anciens dossiers à la Corbeille, images inutilisées, cache de Docker ; une liste à
+  cocher, rien n'est fait sans votre accord. Voir [Faire du ménage](#faire-du-menage).
 
 ### Derrière un proxy
 
@@ -1620,8 +1622,8 @@ occupée** (choix `10` du menu sous Linux). L'assistant compte la place de **tou
 Pour chaque installation, il montre :
 
 - le **dossier en service** (le dossier de l'installation, avec son fichier `.env`) ;
-- les **anciens dossiers** gardés après une mise à jour (ils servent à revenir en arrière ; on pourra les envoyer à
-  la Corbeille avec « Faire du ménage », dans une prochaine version) ;
+- les **anciens dossiers** gardés après une mise à jour (ils servent à revenir en arrière ; vous pouvez les envoyer à
+  la Corbeille avec [Faire du ménage](#faire-du-menage)) ;
 - ce que l'installation garde **dans Docker** : les **données** (base, fichiers, sauvegardes internes), la
   **traduction hors ligne** (Argos) et l'**IA locale** (modèles), seulement pour ce qui a été activé ;
 - le **dossier des sauvegardes** (ligne `DOSSIER_SAUVEGARDES` du fichier `.env`), avec les sauvegardes
@@ -1646,6 +1648,62 @@ régulièrement. Vous pouvez y faire le tri vous-même : gardez au moins les plu
 mise à jour. Une règle pour effacer automatiquement les plus anciennes copies est prévue plus tard, avec votre accord.
 
 Voir aussi [Sauvegardes et restauration](#sauvegardes) et [L'assistant J-ed](#assistant-j-ed).
+
+## Faire du ménage
+
+Envoyer à la Corbeille les anciens dossiers de J-ed et enlever les images Docker inutilisées, sans jamais toucher aux sauvegardes ni aux données.
+
+Après plusieurs mises à jour, l'ordinateur garde des **anciens dossiers** de J-ed (gardés exprès, pour pouvoir
+revenir en arrière), parfois le dossier d'une **mise à jour ratée**, et des **images Docker** qui ne servent plus.
+L'**assistant J-ed** les cherche pour vous : **Opérations de maintenance**, puis **Faire du ménage** (choix `11` du
+menu sous Linux). Voyez d'abord la place qu'ils prennent avec [Place occupée](#place-occupee).
+
+### Comment ça se passe
+
+1. L'assistant cherche ce qui peut être enlevé. **Rien n'est modifié** pendant la recherche.
+2. Il montre une **liste à cocher**, avec la place gagnée pour chaque ligne et au total.
+3. Vous cochez ou décochez (sous Linux : tapez les numéros des lignes, par exemple `2 4`, puis Entrée).
+4. Vous confirmez. L'assistant fait le ménage et écrit un journal (par exemple `menage-20261209-101500.log`) à côté de vos installations.
+
+Ce qui peut être proposé :
+
+- **Dossiers non utilisés** d'une installation : anciennes versions, mises à jour ratées. Ils vont à la
+  **Corbeille** : vous pouvez les récupérer tant que la Corbeille n'est pas vidée.
+- **Dossiers d'une installation qui n'a jamais démarré** (aucune donnée dans Docker), à la Corbeille.
+- **Images de J-ed** que plus aucun conteneur n'utilise, en particulier celles gardées avant une mise à jour.
+- **Cache de construction** de Docker : proposé **non coché** ; le vider fait gagner de la place, mais la prochaine
+  mise à jour sera plus longue.
+
+### Ce qui n'est jamais touché
+
+- les **sauvegardes** (ni dans Docker, ni dans le dossier des sauvegardes) ;
+- les **données dans Docker** (base, fichiers, traduction hors ligne, IA locale) ;
+- le **dossier en service** de chaque installation : c'est **Docker** qui le désigne (le dossier d'où ses conteneurs
+  ont été lancés), jamais une supposition d'après les numéros de version ;
+- un dossier qui contient une sauvegarde ou le dossier des sauvegardes d'une installation.
+
+### Pourquoi un dossier n'est pas proposé
+
+- **Les conteneurs d'une installation viennent de plusieurs dossiers** : l'assistant ne sait pas lequel est en
+  service. Arrêtez puis démarrez l'installation depuis son dossier en service, puis recommencez.
+- **L'installation n'a plus de conteneurs, mais des données dans Docker** : démarrez-la une fois, puis recommencez.
+- **Le disque n'a pas de Corbeille** (clé USB, disque réseau) : le dossier serait effacé pour de bon, il n'est donc
+  pas proposé. Sous Ubuntu, la Corbeille passe par la commande `gio` ; si elle manque :
+
+```
+sudo apt install libglib2.0-bin
+```
+
+[la commande s'installe ; recommencez le ménage]
+
+- **Docker ne répond pas** (par exemple juste après l'allumage : Docker peut mettre plusieurs minutes à démarrer) :
+  rien n'est proposé. Recommencez un peu plus tard.
+
+Les anciens dossiers d'une **installation protégée** (celle de vos données réelles) sont montrés **non cochés**, avec
+un avertissement : cochez-les seulement si vous êtes sûr. Même alors, seuls les dossiers vont à la Corbeille ; les
+données dans Docker ne sont pas touchées.
+
+Voir aussi [L'assistant J-ed](#assistant-j-ed) et [Sauvegardes et restauration](#sauvegardes).
 
 ## Montrer J-ed depuis un autre PC
 

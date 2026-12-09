@@ -301,4 +301,18 @@ try {
     Verifier ($v.Ok -and $v.Texte.Contains('AI_KEYS_ENCRYPTION_KEY=hifh3TxoJnRl9jVI7BqIrVRJ7e1DNU-dF_kCws0JKLw=')) 'fichier chiffré sous Linux relu sous Windows'
 } catch { Verifier $false "W10 : $($_.Exception.Message)" }
 
+Etape 'W11 Ménage : un dossier envoyé à la Corbeille de Windows (récupérable), jamais effacé pour de bon'
+try {
+    $dossierMenage = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), 'jed-menage-essai-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    [void](New-Item -ItemType Directory -Path $dossierMenage)
+    [System.IO.File]::WriteAllText([System.IO.Path]::Combine($dossierMenage, 'fichier-fictif.txt'), 'essai')
+    Verifier ((Test-CorbeilleJed $dossierMenage) -eq '') "le disque du dossier temporaire a une Corbeille ($([System.IO.Path]::GetPathRoot($dossierMenage)))"
+    $r = Send-CorbeilleJed $dossierMenage
+    Verifier ($r.Ok -and -not (Test-Path -LiteralPath $dossierMenage)) "dossier envoyé à la Corbeille ($($r.Message))"
+    $nomMenage = Split-Path -Leaf $dossierMenage
+    $dansCorbeille = @((New-Object -ComObject Shell.Application).NameSpace(10).Items() | Where-Object { $_.Name -eq $nomMenage })
+    Verifier ($dansCorbeille.Count -ge 1) 'il est bien dans la Corbeille (récupérable)'
+    Verifier ((Send-CorbeilleJed ([System.IO.Path]::Combine($dossierMenage, 'absent'))).Ok -eq $false) 'dossier absent : refusé, sans erreur'
+} catch { Verifier $false "W11 : $($_.Exception.Message)" }
+
 Terminer
